@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#141a40">
+<title>랜선아파트 릴스</title>
+<!--
+  🎬 릴스 장면 — 화면을 누르면 25초 장면이 재생되고, 끝나면 마지막 장면에서 멈춰요.
+  · 주소 끝 ?t=8  → 8초 장면을 바로 보여줘요 (누르면 거기서부터 재생)
+  · window.renderAt(초) → 원하는 순간을 그려요 (mp4로 뽑을 때)
+  · 주민은 data/residents.js, 설정은 config.js (index.html과 같은 파일)
+  · GitHub Pages 같은 웹 주소로 열어요 (더블클릭으로 열면 3D 파일을 못 읽어요)
+-->
+<style>
+@font-face{font-family:Pretendard;font-weight:500;font-display:block;src:url(vendor/pretendard/Pretendard-Medium.subset.woff2) format('woff2')}
+@font-face{font-family:Pretendard;font-weight:700;font-display:block;src:url(vendor/pretendard/Pretendard-Bold.subset.woff2) format('woff2')}
+@font-face{font-family:Pretendard;font-weight:800;font-display:block;src:url(vendor/pretendard/Pretendard-ExtraBold.subset.woff2) format('woff2')}
+@font-face{font-family:Pretendard;font-weight:900;font-display:block;src:url(vendor/pretendard/Pretendard-Black.subset.woff2) format('woff2')}
+html,body{margin:0;height:100%;overflow:hidden;background:#141a40}
+body{font-family:Pretendard,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+#wrap{position:fixed;left:0;top:0;right:0;bottom:0;overflow:hidden}
+#stage{position:absolute;left:0;top:0;width:1080px;height:1920px;transform-origin:0 0;overflow:hidden;background:#2c2b66;cursor:pointer}
+#gl{position:absolute;left:0;top:0;width:1080px;height:1920px;display:block}
+/* 글자 자리: 위 14%(269px)·아래 25%(1440px~)·오른쪽 15%(918px~)는 비워요 → 왼쪽 64px ~ 894px, 세로 290px ~ 1420px */
+.ov{position:absolute;left:64px;width:830px;visibility:hidden;opacity:0;color:#fff;will-change:opacity,transform}
+.ln{white-space:nowrap;line-height:1.2}
+em{font-style:normal;color:#ffc061}
+.cap{top:300px;font-weight:900;letter-spacing:-.025em;text-shadow:0 4px 0 rgba(20,26,64,.55),0 10px 28px rgba(20,26,64,.75)}
+#stat{top:300px}
+.pill{display:inline-block;padding:20px 38px;border-radius:999px;background:rgba(20,26,64,.72);border:4px solid #ffc061;font-size:50px;font-weight:700;letter-spacing:-.02em;box-shadow:0 10px 30px rgba(20,26,64,.45);white-space:nowrap}
+.pill b{font-weight:900;color:#ffc061}
+#tag{bottom:530px}   /* 카드 아래쪽을 1390px에 맞춰요 (칩이 두 줄이 돼도, 올라오는 중에도 아래 25%를 침범하지 않게) */
+.card{background:rgba(20,26,64,.8);border-radius:40px;padding:30px 34px 32px;box-shadow:0 16px 40px rgba(20,26,64,.5);border:3px solid rgba(255,192,97,.55)}
+#tagNo{display:inline-block;padding:10px 26px;border-radius:999px;background:#ff7a45;color:#fff;font-size:44px;font-weight:900;letter-spacing:-.01em;margin-bottom:14px}
+#tagName{white-space:nowrap;font-weight:900;letter-spacing:-.03em;line-height:1.15}
+#tagName .nim{font-weight:700;color:#ffe3a6}
+#tagChips{margin-top:18px;display:flex;flex-wrap:wrap;gap:14px}
+.chip{display:inline-block;max-width:100%;white-space:nowrap;padding:10px 24px;border-radius:999px;border:3px solid #ffc061;background:rgba(255,192,97,.14);font-weight:800;color:#fff;font-size:46px;box-sizing:border-box}
+#count{top:300px}
+#countNew{font-size:48px;font-weight:800;color:#ffc061;margin-bottom:6px}
+#countBig{font-size:150px;font-weight:900;letter-spacing:-.04em;line-height:1;text-shadow:0 8px 30px rgba(20,26,64,.7)}
+#countBig small{font-size:72px;font-weight:800;margin-left:6px}
+#goal{top:300px}
+#goal .lab{font-size:42px;font-weight:800;color:#ffe3a6;margin-bottom:10px}
+#goalText{font-size:70px;font-weight:900;line-height:1.2;letter-spacing:-.03em}
+.bar{margin-top:30px;height:44px;border-radius:999px;background:rgba(255,227,166,.18);border:3px solid rgba(255,227,166,.5);overflow:hidden}
+#goalFill{height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,#ff7a45,#ffc061)}
+#goalNum{margin-top:16px;font-size:46px;font-weight:800}
+#hint{position:absolute;left:0;right:0;bottom:120px;text-align:center;color:#ffe3a6;font-size:42px;font-weight:800;opacity:0;transition:opacity .4s}
+.ready #hint{opacity:.95}
+</style>
+<script src="config.js"></script>
+<script src="data/residents.js"></script>
+<script src="data/excluded.js"></script>
+<script src="js/apt-core.js"></script>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+</script>
+</head>
+<body>
+<div id="wrap"><div id="stage">
+  <canvas id="gl" width="1080" height="1920"></canvas>
+  <div class="ov cap" id="cap"></div>
+  <div class="ov" id="stat"></div>
+  <div class="ov" id="tag"><div class="card"><div id="tagNo"></div><div id="tagName"></div><div id="tagChips"></div></div></div>
+  <div class="ov" id="count"><div class="card"><div id="countNew"></div><div id="countBig"><span id="countNum">0</span><small>세대</small></div></div></div>
+  <div class="ov" id="goal"><div class="card"><div class="lab">🎯 다음 목표</div><div id="goalText"></div><div class="bar"><div id="goalFill"></div></div><div id="goalNum"></div></div></div>
+  <div class="ov cap" id="end"></div>
+  <div id="hint">▶ 화면을 누르면 25초 장면이 시작돼요</div>
+</div></div>
+<script type="module" src="js/reel.js"></script>
+</body>
+</html>
