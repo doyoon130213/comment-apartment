@@ -73,7 +73,25 @@ const hlSet = new Set(highlights);
 // 16~20초에 하나씩 켜질 새 주민 (너무 많으면 최근 24명만, 나머지는 처음 2초에 같이 켜져요)
 const P4MAX = 24;
 const p4 = newOnes.filter(r => !hlSet.has(r)).slice(-P4MAX);
-const hlNew = highlights.filter(isNew);              // 방 공개 때 창문이 켜지는 주민
+// 층수 = 창문 절반 이상이 불 켜져 있는 가장 높은 층 (빈 집은 늘 하나 이상 남겨요)
+const Fneed = m => m <= 0 ? 0 : Math.min(FMAX, Math.max(Math.floor(m / PER) + 1, Math.floor(2 * m / PER)));
+// 오늘 들어온 하이라이트는 방 공개 때 창문이 켜져요. 다만 그 집이 높은 층이라 처음부터 층을 올려야 하면
+// 처음 장면에 빈 창이 절반을 넘을 수 있어서, 그런 집은 처음부터 켜 두고 방 공개 때 반짝여요
+const early = new Set();
+{
+  const nd = N ? dongOf(N - 1) + 1 : 1, hl0 = highlights.filter(isNew), lateP4 = new Set(p4);
+  for (let guard = 0; guard <= hl0.length; guard++) {
+    const m = Array(nd).fill(0), hf = Array(nd).fill(0);
+    residents.forEach(r => { if (!lateP4.has(r) && (!hl0.includes(r) || early.has(r))) m[dongOf(r.i)]++; });
+    hl0.forEach(r => { if (!early.has(r)) hf[dongOf(r.i)] = Math.max(hf[dongOf(r.i)], floorOf(r.i) + 1); });
+    const lit = m.reduce((a, b) => a + b, 0), wins = m.reduce((a, x, d) => a + Math.max(Fneed(x), hf[d]) * PER, 0);
+    if (lit * 2 >= wins) break;
+    const top = hl0.filter(r => !early.has(r)).sort((a, b) => floorOf(b.i) - floorOf(a.i) || b.i - a.i)[0];
+    if (!top) break;
+    early.add(top);
+  }
+}
+const hlNew = highlights.filter(r => isNew(r) && !early.has(r));   // 방 공개 때 창문이 켜지는 주민
 const late = new Set([...hlNew, ...p4]);
 const introList = residents.filter(r => !late.has(r));   // 처음 2초에 '탁탁탁' 켜지는 집
 
@@ -111,7 +129,7 @@ list4.forEach((r, j) => {
 const labDur = n4 > 2 ? Math.min(clamp(1.8 * step4, .38, 1.1), 2 * step4 - .02) : 1.1;   // 위·아래 번갈아 → 두 개까지만 겹쳐요
 
 // 창문이 켜지는 시각 (-1 = 꺼짐)
-const onTime = new Float32Array(N).fill(-1), flashT = new Float32Array(N).fill(-1);
+const onTime = new Float32Array(N).fill(-1), flashT = new Float32Array(N).fill(-1), flashH = new Float32Array(N).fill(-1);
 {
   const order = introList.slice().sort((a, b) => (core ? core.hash('on|' + a.key) - core.hash('on|' + b.key) : a.i - b.i));
   const nI = order.length, BEATS = 12;
@@ -122,15 +140,14 @@ const onTime = new Float32Array(N).fill(-1), flashT = new Float32Array(N).fill(-
     onTime[r.i] = .35 + 1.85 * x;
   });
 }
-slots.forEach(s => { if (late.has(s.r)) onTime[s.r.i] = s.won; });
+slots.forEach(s => { if (late.has(s.r)) onTime[s.r.i] = s.won; else flashH[s.r.i] = s.won; });   // 이미 켜진 집은 방 공개 때 반짝
 list4.forEach((r, j) => { if (flash4) flashT[r.i] = t4[j]; else onTime[r.i] = t4[j]; });
 const isOn = (i, t) => onTime[i] >= 0 && t >= onTime[i];
 const litCount = t => { let n = 0; for (let i = 0; i < N; i++) if (isOn(i, t)) n++; return n; };
 
 /* ================= 동·층: 주민 수에 맞춰요 =================
    한 동 = 최대 FMAX층 × 한 층 PER세대. 처음엔 1동 하나, 주민이 늘면 층이 올라가고 꽉 차면 다음 동.
-   층수 = 창문 절반 이상이 불 켜져 있는 가장 높은 층 (빈 집은 늘 하나 이상 남겨요) */
-const Fneed = m => m <= 0 ? 0 : Math.min(FMAX, Math.max(Math.floor(m / PER) + 1, Math.floor(2 * m / PER)));
+   층수는 위의 Fneed (창문 절반 이상이 불 켜져 있게) */
 const ND = Math.max(1, (N ? dongOf(N - 1) + 1 : 1) + (N > 0 && N % PER_DONG === 0 ? 1 : 0));
 const mIntro = Array(ND).fill(0), mAll = Array(ND).fill(0), hlF = Array(ND).fill(0);
 introList.forEach(r => mIntro[dongOf(r.i)]++);
@@ -311,6 +328,7 @@ function updateWindows(t){
     if (on) {   // 켜질 때(또는 다시 반짝일 때) 잠깐 더 밝게
       let e = Math.exp(-(t - onTime[i]) * 5);
       if (flashT[i] >= 0 && t >= flashT[i]) e = Math.max(e, Math.exp(-(t - flashT[i]) * 5));
+      if (flashH[i] >= 0 && t >= flashH[i]) e = Math.max(e, Math.exp(-(t - flashH[i]) * 5));
       level = e < .001 ? 1 : 1 + 1.6 * e;
     }
     if (D.state[k] === level) continue;
@@ -627,12 +645,12 @@ function placeIds(t, st, yMin = 290){   // yMin: 세대수 카드 아래부터 (
 }
 
 /* ================= 한 장면 그리기 ================= */
-let curT = 0;
+let curT = 0, winsShown = 0;
 function renderAt(tIn){
   const t = clamp(+tIn || 0, 0, DUR);
   curT = t;
   // 동·층 (새 주민이 들어오면 층이 올라가고, 꽉 차면 다음 동이 지어져요)
-  let winTotal = 0;
+  let winTotal = 0;   // 지금 보이는 창문 수
   dongs.forEach((D, d) => {
     const vis = dongVisible(d, t);
     D.g.visible = vis;
@@ -642,6 +660,7 @@ function renderAt(tIn){
     D.base.scale.y = F0[d] > 0 ? 1 : Math.max(.001, smr(seg(t, GROW0, GROW0 + .3)));
     winTotal += clamp(Math.floor(f + .15), 0, FMAX) * PER;
   });
+  winsShown = winTotal;
   const L = layoutAt(t);
   ground.position.set(L.x, 0, L.z); ground.scale.set(L.S, clamp(.45 + L.S / 36, .7, 1), L.S);
   const ndDeco = dongsEnd > dongsStart && t >= GROW1 ? dongsEnd : dongsStart;
@@ -753,7 +772,7 @@ window.REEL = { duration: DUR, demo: DEMO, residents: N, newToday: newOnes.lengt
   floors: { start: F0.slice(), end: F1.slice() }, day: dayNo, nextGoal, emptyUnit: unitName(emptyIdx),
   timeline: { slots: slots.map(s => ({ id: s.r.id, unit: unitName(s.r.i), roomFull: s.p1, tagIn: s.tagIn })), newWindows: list4.map((r, j) => ({ id: r.id, t: +t4[j].toFixed(2), label: lab4[j] })), flash: flash4 },
   roomRect: () => roomRect && { ...roomRect },
-  info: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, t: curT, playing }) };
+  info: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, t: curT, playing, lit: litCount(curT), windows: winsShown }) };
 
 (async () => {
   try { await Promise.all(['500', '700', '800', '900'].map(w => document.fonts.load(w + ' 60px Pretendard', '랜선아파트세대'))); } catch (e) {}
