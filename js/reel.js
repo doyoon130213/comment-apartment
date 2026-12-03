@@ -113,6 +113,7 @@ const slots = highlights.map((r, k) => {
   const s0 = T3 + SLOT * k, arrive = s0 + (k ? .45 : .7), p0 = arrive + (k ? .02 : .05), p1 = p0 + .5;
   return { r, k, s0, mv0: k ? s0 - .3 : s0, arrive, won: arrive - .12, p0, p1, tagIn: p1 - .3, q0: s0 + SLOT - .4, q1: s0 + SLOT - .05 };
 });
+const STAT_END = nH ? slots[0].p0 + .15 : T4 + .1;   // 세대수 칩은 첫 방이 화면 위쪽까지 커지기 전에 들어가요
 
 // 16~20초: 새로 켜지는 창문 (없으면 오늘 새 주민 창문을 한 번 더 반짝)
 const list4 = (p4.length ? p4 : newOnes.length ? newOnes : highlights).slice().sort((a, b) => a.i - b.i);
@@ -130,9 +131,12 @@ const labDur = n4 > 2 ? Math.min(clamp(1.8 * step4, .38, 1.1), 2 * step4 - .02) 
 
 // 창문이 켜지는 시각 (-1 = 꺼짐)
 const onTime = new Float32Array(N).fill(-1), flashT = new Float32Array(N).fill(-1), flashH = new Float32Array(N).fill(-1);
+const flashAmp = new Float32Array(N).fill(1.6);   // 켜지는 순간 얼마나 더 밝게
 {
   const order = introList.slice().sort((a, b) => (core ? core.hash('on|' + a.key) - core.hash('on|' + b.key) : a.i - b.i));
   const nI = order.length, BEATS = 12;
+  const amp = 1.6 * clamp(BEATS / Math.max(1, nI), .25, 1);   // 한꺼번에 많이 켜지면 반짝임을 약하게 (하얗게 뭉개지지 않게)
+  order.forEach(r => { flashAmp[r.i] = amp; });
   order.forEach((r, j) => {
     let x;
     if (nI <= BEATS) x = nI > 1 ? Math.pow(j / (nI - 1), .85) : 0;            // 한 집씩 탁, 탁, 탁 (점점 빠르게)
@@ -326,10 +330,10 @@ function updateWindows(t){
     const k = i % PER_DONG, on = isOn(i, t);
     let level = 0;
     if (on) {   // 켜질 때(또는 다시 반짝일 때) 잠깐 더 밝게
-      let e = Math.exp(-(t - onTime[i]) * 5);
-      if (flashT[i] >= 0 && t >= flashT[i]) e = Math.max(e, Math.exp(-(t - flashT[i]) * 5));
-      if (flashH[i] >= 0 && t >= flashH[i]) e = Math.max(e, Math.exp(-(t - flashH[i]) * 5));
-      level = e < .001 ? 1 : 1 + 1.6 * e;
+      let e = Math.exp(-(t - onTime[i]) * 5) * flashAmp[i];
+      if (flashT[i] >= 0 && t >= flashT[i]) e = Math.max(e, Math.exp(-(t - flashT[i]) * 5) * 1.6);
+      if (flashH[i] >= 0 && t >= flashH[i]) e = Math.max(e, Math.exp(-(t - flashH[i]) * 5) * 1.6);
+      level = e < .002 ? 1 : 1 + e;
     }
     if (D.state[k] === level) continue;
     D.state[k] = level; D.dirty = true;
@@ -459,6 +463,25 @@ function focusState(P, px, py, H, az){
   return { T: B.r.clone().multiplyScalar(XT).addScaledVector(B.u, YT).addScaledVector(B.d, P.dot(B.d)), H, az };
 }
 const lerpSt = (A, B, k) => ({ T: A.T.clone().lerp(B.T, k), H: Math.exp(lerp(Math.log(A.H), Math.log(B.H), k)), az: lerp(A.az, B.az, k) });
+// 줌과 이동을 한 번에 (van Wijk & Nuij): 멀리 갈수록 중간에 위로 빠지며 줌아웃했다가 다가가요.
+// 가까이서 전경으로 돌아갈 때는 먼저 물러나고 나중에 자리를 잡아서, 지붕만 크게 잡히는 순간이 없어요
+const RHO = 1.3;
+function zoomSt(A, B, k){
+  if (k <= 0) return A;
+  if (k >= 1) return B;
+  const az = lerp(A.az, B.az, k), Bs = basis((A.az + B.az) / 2), D = B.T.clone().sub(A.T);
+  const dx = D.dot(Bs.r), dy = D.dot(Bs.u), d1 = Math.hypot(dx, dy);
+  const w0 = 2 * A.H * W / HPX, w1 = 2 * B.H * W / HPX, r2 = RHO * RHO, r4 = r2 * r2;   // 화면 가로 폭 기준
+  let u, w;
+  if (d1 < 1e-4) { u = k; w = w0 * Math.pow(w1 / w0, k); }
+  else {
+    const b0 = (w1 * w1 - w0 * w0 + r4 * d1 * d1) / (2 * w0 * r2 * d1), b1 = (w1 * w1 - w0 * w0 - r4 * d1 * d1) / (2 * w1 * r2 * d1);
+    const R0 = Math.log(Math.sqrt(b0 * b0 + 1) - b0), R1 = Math.log(Math.sqrt(b1 * b1 + 1) - b1), sk = k * (R1 - R0) / RHO;
+    u = w0 / (r2 * d1) * (Math.cosh(R0) * Math.tanh(RHO * sk + R0) - Math.sinh(R0));
+    w = w0 * Math.cosh(R0) / Math.cosh(RHO * sk + R0);
+  }
+  return { T: A.T.clone().addScaledVector(D, u), H: w / 2 * HPX / W, az };
+}
 function toScreen(P, st){
   const B = basis(st.az), k = pxK(st);
   return { x: W / 2 + (P.dot(B.r) - st.T.dot(B.r)) / k, y: HPX / 2 - (P.dot(B.u) - st.T.dot(B.u)) / k };
@@ -484,9 +507,24 @@ function wideState(t){
   const zoom = 1 + .5 * (1 - easeOut(seg(t, 0, 2.8)));   // 처음 2초: 단지 쪽으로 천천히 다가가요
   return fitState(pts, azAt(t), WIDE, zoom);
 }
+// 낮은 동(층이 적은 동)은 창문만 가까이 잡으면 지붕이 화면을 덮어요
+// → 동이 통째로 들어오게 물러나서 화면 아래쪽에 두고, 창문 쪽으로는 조금만 다가가요
+const DONG_RECT = { x0: 70, x1: 1010, y0: 560, y1: 1500 };
+function dongShot(d, t, zoom = 1){
+  const p = dongPos(d), top = PL + floorsAt(d, t) * FH + 1.0, pts = [];
+  for (const dx of [-BW / 2 - .1, BW / 2 + .7]) for (const dz of [-BD / 2 - .1, BD / 2 + .1]) for (const y of [0, top]) pts.push(new THREE.Vector3(p.x + dx, y, p.z + dz));
+  return fitState(pts, azAt(t), DONG_RECT, zoom);
+}
+const lowK = (d, t) => 1 - smr(seg(floorsAt(d, t), 6, 9));   // 6층 이하 = 동 전체, 9층 이상 = 창문 가까이
+function nearWin(close, P, d, t, zoom){
+  const w = lowK(d, t);
+  if (w <= 0) return close;
+  const D = dongShot(d, t, zoom), q = toScreen(P, D);
+  return lerpSt(close, focusState(P, lerp(q.x, W / 2, .35), lerp(q.y, 1000, .35), D.H, D.az), w);
+}
 // 하이라이트 창문: F = 창문 앞으로 다가감, R = 방이 나왔을 때 (조금 물러나서 건물이 뒤에 보이게)
-const Fst = (s, t) => focusState(winWorld(s.r.i), W / 2, 960, 3.0, azAt(t));
-const Rst = (s, t) => focusState(winWorld(s.r.i), W / 2, 700, 5.4 * (1 - .025 * seg(t, s.p1, s.q1)), azAt(t));
+const Fst = (s, t) => nearWin(focusState(winWorld(s.r.i), W / 2, 960, 3.0, azAt(t)), winWorld(s.r.i), dongOf(s.r.i), t, .9);
+const Rst = (s, t) => nearWin(focusState(winWorld(s.r.i), W / 2, 700, 5.4 * (1 - .025 * seg(t, s.p1, s.q1)), azAt(t)), winWorld(s.r.i), dongOf(s.r.i), t, .96 - .03 * seg(t, s.p1, s.q1));
 // 16~20초: 새 창문들을 따라가요 (부드럽게 이어지는 길)
 const pos4 = list4.map(r => winWorld(r.i));
 const sig4 = Math.max(.3, .75 * step4);
@@ -496,23 +534,24 @@ function path4(t){
   return v.multiplyScalar(1 / ws);
 }
 const H4 = t => n4 > LABEL_MAX ? lerp(3.9, 5.2, smr(seg(t, t4[PACED], B4))) : 3.9;
-const st4 = t => focusState(path4(t), W / 2, 1000, H4(t), azAt(t));
+const d4 = n4 && list4.every(r => dongOf(r.i) === dongOf(list4[0].i)) ? dongOf(list4[0].i) : -1;   // 새 창이 한 동에만 있으면 그 동
+const st4 = t => { const P = path4(t), c = focusState(P, W / 2, 1000, H4(t), azAt(t)); return d4 < 0 ? c : nearWin(c, P, d4, t, .96); };
 // 마지막: 빈 창문 크게
 const Est = t => focusState(winWorld(emptyIdx), W / 2, 1060, 1.65 * (1 - .06 * seg(t, T6 + .5, DUR)), azAt(t));
 
 function camAt(t, wide){
-  if (t >= T6 - .15) return lerpSt(wide, Est(t), smr(seg(t, T6 - .15, T6 + .5)));
-  if (!n4 && t >= T4 - .25) return lerpSt(nH ? Rst(slots[nH - 1], t) : wide, wide, smr(seg(t, T4 - .25, T4 + .6)));
+  if (t >= T6 - .15) return zoomSt(wide, Est(t), smr(seg(t, T6 - .15, T6 + .5)));
+  if (!n4 && t >= T4 - .25) return zoomSt(nH ? Rst(slots[nH - 1], t) : wide, wide, smr(seg(t, T4 - .25, T4 + .7)));
   if (n4 && t >= T4 - .25) {
     const from = nH ? Rst(slots[nH - 1], t) : wide;
-    const near = lerpSt(from, st4(t), smr(seg(t, T4 - .25, T4 + .6)));
-    return t < T5 - .45 ? near : lerpSt(near, wide, smr(seg(t, T5 - .45, T5 + .35)));
+    const near = zoomSt(from, st4(t), smr(seg(t, T4 - .25, T4 + .6)));
+    return t < T5 - .55 ? near : zoomSt(near, wide, smr(seg(t, T5 - .55, T5 + .4)));   // 위로 빠지며 줌아웃 → 전경
   }
   for (let k = nH - 1; k >= 0; k--) {
     const s = slots[k];
     if (t < s.mv0) continue;
     const from = k ? Rst(slots[k - 1], t) : wide;
-    if (t < s.arrive) return lerpSt(from, Fst(s, t), smr(seg(t, s.mv0, s.arrive)));
+    if (t < s.arrive) return zoomSt(from, Fst(s, t), smr(seg(t, s.mv0, s.arrive)));
     return lerpSt(Fst(s, t), Rst(s, t), smr(seg(t, s.p0, s.p1 + .3)));
   }
   return wide;
@@ -619,28 +658,73 @@ function showTag(k){
 function measureTags(){ tagShown = -2; slots.forEach((s, k) => showTag(k)); tagShown = -2; }
 const show = (node, a, dy = 24) => { node.style.opacity = a.toFixed(3); node.style.transform = 'translateY(' + ((1 - a) * dy).toFixed(1) + 'px)'; node.style.visibility = a > .001 ? 'visible' : 'hidden'; };
 
-// 새 주민 아이디 (창문 위·아래에 번갈아 잠깐 떴다 사라져요)
+// 새 주민 아이디 (창문 위·아래에 번갈아 잠깐 떴다 사라져요). 다른 라벨과 겹치면 위아래로 비켜서 띄워요
 const idEls = Array.from({ length: 6 }, () => { const e = document.createElement('div'); e.className = 'idtag'; stage.appendChild(e); return e; });
-function placeIds(t, st, yMin = 290){   // yMin: 세대수 카드 아래부터 (카드와 안 겹치게)
-  let used = 0;
-  const k = pxK(st);
-  for (let j = 0; j < n4 && used < idEls.length; j++) {
-    if (!lab4[j]) continue;
-    const a = fadeWin(t, t4[j] - .02, t4[j] + labDur, .14, .22);
-    if (a <= .001) continue;
-    const e = idEls[used++];
-    if (e.dataset.j !== String(j)) {
-      e.dataset.j = j; e.textContent = '@' + list4[j].id; e.style.fontSize = '52px';
-      if (e.offsetWidth > 780) e.style.fontSize = Math.max(20, Math.floor(52 * 780 / e.offsetWidth)) + 'px';   // 긴 아이디도 자르지 않아요
-    }
-    const w = e.offsetWidth, h = e.offsetHeight, P = toScreen(winWorld(list4[j].i), st);
-    const yUp = P.y - .2 * cE / k - 16 - h, yDown = P.y + .3 * cE / k + 14;
-    let x = P.x - w / 2, y = j % 2 === 0 && yUp >= yMin ? yUp : yDown;   // 위·아래 번갈아 (위가 모자라면 아래로)
-    x = clamp(x, 64, 894 - w); y = clamp(y, yMin, 1420 - h);
-    const pop = .82 + .18 * easeOut(seg(t, t4[j], t4[j] + .18));
-    e.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) scale(' + pop.toFixed(3) + ')';
-    e.style.opacity = a.toFixed(3); e.style.visibility = 'visible';
+const idRuler = document.createElement('div'); idRuler.className = 'idtag'; stage.appendChild(idRuler);
+const idSize = [];   // 라벨 크기 (글꼴이 다 온 뒤 한 번씩 재요)
+function idBox(j){
+  if (!idSize[j]) {
+    idRuler.textContent = '@' + list4[j].id; idRuler.style.fontSize = '52px';
+    let fs = 52;
+    if (idRuler.offsetWidth > 780) { fs = Math.max(20, Math.floor(52 * 780 / idRuler.offsetWidth)); idRuler.style.fontSize = fs + 'px'; }   // 긴 아이디도 자르지 않아요
+    idSize[j] = { w: idRuler.offsetWidth, h: idRuler.offsetHeight, fs };
   }
+  return idSize[j];
+}
+const idAlive = (j, t) => lab4[j] && t >= t4[j] - .02 && t <= t4[j] + labDur;
+const ID_GAP = 14, ID_YMAX = 1420;
+const idTop = t => fadeWin(t, T4 + .1, T5 - .05, .3, .3) > .02 ? 300 + el.count.offsetHeight + 16 : 290;   // 세대수 카드 아래부터
+// 라벨 자리는 그 라벨이 뜨는 순간의 화면에서 한 번 정해요 (창문 위·아래 번갈아, 이미 떠 있는 라벨과 겹치면 위아래로 비켜서).
+// 그 뒤엔 창문을 따라가기만 해서 자리가 튀지 않아요
+const idPlan = [];
+function idPlanOf(j){
+  if (idPlan[j]) return idPlan[j];
+  const tb = t4[j], stB = camAt(tb, wideState(tb)), k = pxK(stB), yMin = idTop(tb), { w, h } = idBox(j);
+  const P = toScreen(winWorld(list4[j].i), stB), x = clamp(P.x - w / 2, 64, 894 - w);
+  const obs = [];
+  for (let i = 0; i < j; i++) {
+    if (!idAlive(i, tb)) continue;
+    const pi = idPlanOf(i), bi = idBox(i), Q = toScreen(winWorld(list4[i].i), stB);
+    const ox = clamp(Q.x + pi.dx, 64, 894 - bi.w), oy = clamp(Q.y + pi.dy, yMin, ID_YMAX - bi.h);
+    if (ox < x + w + ID_GAP && ox + bi.w + ID_GAP > x) obs.push({ i, y: oy, h: bi.h });
+  }
+  const over = y => obs.reduce((n, o) => n + Math.max(0, Math.min(o.y + o.h + ID_GAP, y + h) - Math.max(o.y - ID_GAP, y)), 0);
+  const up = P.y - .2 * cE / k - 16 - h, down = P.y + .3 * cE / k + 14;
+  const pref = j % 2 === 0 && up >= yMin ? up : down;   // 위·아래 번갈아 (위가 모자라면 아래로)
+  const near = [];
+  obs.forEach(o => near.push(o.y - ID_GAP - h, o.y + o.h + ID_GAP));   // 겹치는 라벨의 바로 위 / 바로 아래
+  near.sort((a, b) => Math.abs(a - pref) - Math.abs(b - pref));
+  const cands = [pref, pref === up ? down : up, ...near].map(y => clamp(y, yMin, ID_YMAX - h));
+  let y = cands.find(c => over(c) <= 0);
+  if (y === undefined) y = cands.reduce((b, c) => over(c) < over(b) ? c : b);
+  return (idPlan[j] = { dx: x - P.x, dy: y - P.y, obs: obs.map(o => ({ i: o.i, above: y + h / 2 < o.y + o.h / 2 })) });
+}
+function placeIds(t, st, yMin = 290){   // yMin: 세대수 카드 아래부터 (카드와 안 겹치게)
+  const vis = [];
+  for (let j = 0; j < n4; j++) if (lab4[j] && fadeWin(t, t4[j] - .02, t4[j] + labDur, .14, .22) > .001) vis.push(j);
+  const need = new Set(), add = j => { if (need.has(j)) return; need.add(j); for (let i = 0; i < j; i++) if (idAlive(i, t4[j])) add(i); };
+  vis.forEach(add);
+  const box = [];
+  [...need].sort((a, b) => a - b).forEach(j => {
+    const pl = idPlanOf(j), { w, h } = idBox(j), P = toScreen(winWorld(list4[j].i), st);
+    const x = clamp(P.x + pl.dx, 64, 894 - w);
+    let y = P.y + pl.dy;
+    pl.obs.forEach(({ i, above }) => {   // 화면이 움직이며 다시 가까워지면 같은 쪽으로 부드럽게 밀어요
+      const o = box[i];
+      if (!o || o.x >= x + w + ID_GAP || o.x + o.w + ID_GAP <= x) return;
+      y = above ? Math.min(y, o.y - ID_GAP - h) : Math.max(y, o.y + o.h + ID_GAP);
+    });
+    box[j] = { x, y: clamp(y, yMin, ID_YMAX - h), w, h };
+  });
+  let used = 0;
+  vis.forEach(j => {
+    if (used >= idEls.length) return;
+    const e = idEls[used++], b = box[j];
+    if (e.dataset.j !== String(j)) { e.dataset.j = j; e.textContent = '@' + list4[j].id; e.style.fontSize = idBox(j).fs + 'px'; }
+    const a = fadeWin(t, t4[j] - .02, t4[j] + labDur, .14, .22), pop = .82 + .18 * easeOut(seg(t, t4[j], t4[j] + .18));
+    e.style.transform = 'translate(' + b.x.toFixed(1) + 'px,' + b.y.toFixed(1) + 'px) scale(' + pop.toFixed(3) + ')';
+    e.style.opacity = a.toFixed(3); e.style.visibility = 'visible';
+  });
   for (let i = used; i < idEls.length; i++) { idEls[i].style.visibility = 'hidden'; idEls[i].style.opacity = '0'; idEls[i].dataset.j = ''; }
 }
 
@@ -699,13 +783,14 @@ function renderAt(tIn){
     dimPlane.scale.set(hw * 2.4, st.H * 2.4, 1); dimMat.opacity = .45 * clamp01(a); dimPlane.visible = true;
   } else { roomLight.intensity = 0; dimPlane.visible = false; }
   updateWindows(t);
-  // 불 켜진 창이 많을수록, 창문에 가까이 갈수록 번짐을 줄여요 (가까이선 창이 커서 화면이 뿌옇게 돼요)
-  bloom.strength = (.85 - .5 * litCount(t) / Math.max(1, winTotal)) * Math.pow(clamp(st.H / wide.H, .12, 1), .7);
+  // 불 켜진 창이 많을수록 번짐을 약하게 (빽빽한 창의 빛이 겹치면 하얗게 뭉개져요), 창문에 가까이 갈수록도 약하게
+  const litN = litCount(t);
+  bloom.strength = Math.max(.04, (.85 - .5 * litN / Math.max(1, winTotal)) * Math.pow(1 / (1 + litN / 45), .8)) * Math.pow(clamp(st.H / wide.H, .12, 1), .7);
 
   // 글자
   show(el.cap1, fadeWin(t, .1, 1.3, .22, .14), 30);
   show(el.cap2, fadeWin(t, 1.3, 2.5, .18, .3), 30);
-  show(el.stat, fadeWin(t, 2.55, 4.0, .3, .25), 16);
+  show(el.stat, fadeWin(t, 2.5, STAT_END, .25, .22), 16);   // 자막이 끝나자마자 이어서, 첫 방이 커지기 전까지
   let tagA = 0, tagK = -1;
   slots.forEach((s, k) => { const a = easeOut(seg(t, s.tagIn, s.tagIn + .25)) * (1 - seg(t, s.q0 - .05, s.q0 + .2)); if (a > tagA) { tagA = a; tagK = k; } });
   if (tagK >= 0) showTag(tagK);
@@ -713,7 +798,7 @@ function renderAt(tIn){
   const cA = n4 ? fadeWin(t, T4 + .1, T5 - .05, .3, .3) : 0;
   show(el.count, cA, 16);
   if (cA > 0) el.countNum.textContent = litCount(t).toLocaleString('ko-KR');
-  placeIds(t, st, cA > .02 ? 300 + el.count.offsetHeight + 16 : 290);
+  placeIds(t, st, idTop(t));
   const gA = fadeWin(t, T5 + .1, T6 - .1, .3, .3);
   show(el.goal, gA, 16);
   if (gA > 0) {
@@ -781,6 +866,7 @@ window.REEL = { duration: DUR, demo: DEMO, residents: N, newToday: newOnes.lengt
   dongs.forEach((D, d) => { D.label.material.map.dispose(); D.label.material.map = dongTexture((d + 1) + '동'); });
   setCaptions();
   measureTags();
+  idSize.length = 0; idPlan.length = 0;
   renderAt(Number.isFinite(tParam) ? tParam : 0);
   if (Number.isFinite(tParam)) el.hint.style.display = 'none';
   document.body.classList.add('ready');
