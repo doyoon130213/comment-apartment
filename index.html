@@ -155,6 +155,16 @@ input,textarea{user-select:text;-webkit-user-select:text}
 .scene::-webkit-scrollbar{display:none}
 .stage{min-height:100%;display:flex;flex-direction:column;justify-content:flex-end;padding-top:calc(var(--hdr,120px) + 24px)}
 .tower{position:relative;left:calc(var(--side) / -2);width:calc(100% - 52px);max-width:380px;margin:0 auto;--per:3}
+/* 주민 0명일 때만: 건물 위 하늘 가운데 안내 카드 */
+.vacancy{align-self:center;margin:auto 16px;max-width:330px;padding:16px 24px 15px;border-radius:22px;background:var(--panel);color:var(--panel-ink);text-align:center;box-shadow:0 10px 28px rgba(40,30,20,.16);transition:background .6s,color .6s}
+.vacancy[hidden]{display:none}
+.vacancy:not([hidden]) + .tower{margin-top:14px}
+.vacancy .ve{font-family:var(--emoji);font-size:30px;line-height:1;margin-bottom:6px}
+.vacancy b{display:block;font-size:22px;line-height:1.25}
+.vacancy span{display:block;margin-top:3px;font-size:16px;font-weight:800;color:var(--accent)}
+.vacancy small{display:block;margin-top:8px;font-size:12px;line-height:1.45;opacity:.68}
+.night .vacancy span{color:#ffb547}
+@media (max-height:720px){.vacancy{padding:11px 20px 10px}.vacancy .ve{display:none}.vacancy small{margin-top:5px}}
 
 .roof{position:relative;height:92px}
 /* 옥상 난간: 앞면 + 윗면(옥상 바닥, 위로 기울임) + 오른쪽 옆면. z-index 1 → 바로 아래층 옆벽보다 앞 */
@@ -475,6 +485,12 @@ button.nbtn:hover{background:#ffeee6}
 
   <main class="scene" id="scene">
     <div class="stage">
+      <div class="vacancy" id="vacancy" hidden>
+        <div class="ve" aria-hidden="true">🏗️</div>
+        <b class="fun">아직 빈 아파트예요</b>
+        <span>1호 입주자가 되어보세요</span>
+        <small id="vacHow"></small>
+      </div>
       <div class="tower" id="tower">
         <div class="roof" id="roof">
           <div class="bubble">입주 신청은<br>댓글로! 💬</div>
@@ -770,13 +786,14 @@ function renderUpTo(upto, pending){
   refreshBoard();
 }
 function refreshCount(bump){
+  $('vacancy').hidden = residents.length > 0;   // 주민 0명이면 "아직 빈 아파트예요" 카드
   cntEl.textContent = floorsEl.querySelectorAll('.unit.filled').length;
   flrEl.textContent = floorsEl.children.length + '층 · ' + CFG.dong;
   if (bump) { cntEl.classList.remove('bump'); void cntEl.offsetWidth; cntEl.classList.add('bump'); }
 }
 function refreshBoard(r){
   const show = r || [...residents].reverse().find(isShown);
-  boardName.textContent = show ? '@' + show.id : '첫 주민 기다려요';
+  boardName.textContent = show ? '@' + show.id : '1호 모집 중';
 }
 
 /* ================= 카메라 ================= */
@@ -991,7 +1008,7 @@ function startWith(fresh, intro){
   residents.forEach((r, i) => { if (!pend.has(r.key)) lastOld = i; });
   renderUpTo(lastOld + 1, pend);
   if (intro) { towerEl.classList.add('intro'); setTimeout(() => towerEl.classList.remove('intro'), 2300); }
-  requestAnimationFrame(scrollBottom);
+  requestAnimationFrame(residents.length ? scrollBottom : () => { scene.scrollTop = 0; });   // 주민 0명: 안내 카드가 보이게 위에서부터
   if (fresh.length) setTimeout(() => play(fresh, 'new'), intro ? 1500 : 400);
 }
 
@@ -1039,7 +1056,9 @@ function runSearch(){
   results.innerHTML = hits.length
     ? hits.slice(0, 8).map(r => '<button class="ri" type="button" data-i="' + r.i + '"><span class="re">' + esc(r.jobE) + '</span><span class="rt"><b>@' + esc(r.id) + '</b><small>' + esc(r.jobL || '직업 비밀') + ' · ' + esc(r.hobL || '취미 비밀') + '</small></span><span class="rn">' + unitNo(r.i) + '호</span></button>').join('') +
       (hits.length > 8 ? '<div class="rmore">외 ' + (hits.length - 8) + '세대 더 있어요 · 건물에 표시했어요</div>' : '')
-    : '<div class="rnone">🙈 <b>' + esc(raw.trim()) + '</b> 님은 아직 입주 전이에요<small>' + esc(applyText()) + '</small></div>';
+    : !residents.length
+      ? '<div class="rnone">🏗️ <b>아직 빈 아파트예요</b><br>1호 입주자가 되어보세요<small>' + esc(applyText()) + '</small></div>'
+      : '<div class="rnone">🙈 <b>' + esc(raw.trim()) + '</b> 님은 아직 입주 전이에요<small>' + esc(applyText()) + '</small></div>';
   results.hidden = false;
 }
 function goTo(r, openAfter){
@@ -1246,6 +1265,7 @@ function init(){
   measure();
   setNight(!!store.get('night', false));
   residents = buildResidents();
+  $('vacHow').textContent = applyText();
   if (typeof window.RESIDENTS !== 'string' && !Array.isArray(window.RESIDENTS)) setTimeout(() => toast('⚠️ data/residents.js를 불러오지 못했어요', 6000), 400);
   const s = store.get('seen', null);
   let fresh;

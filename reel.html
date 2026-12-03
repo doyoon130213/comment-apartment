@@ -7,9 +7,10 @@
 <title>랜선아파트 릴스</title>
 <!--
   🎬 릴스 장면 — 화면을 누르면 25초 장면이 재생되고, 끝나면 마지막 장면에서 멈춰요.
+  · 주민이 0명이면 '오픈 편'(28초): 불 꺼진 1동 → 예시 방으로 규칙 설명 → 선착순 1호 → 첫 목표 → 마무리
   · 주소 끝 ?t=8  → 8초 장면을 바로 보여줘요 (누르면 거기서부터 재생)
-  · 주소 끝 ?demo=150 → 가짜 주민 150명으로 미리 보기 (실제 명단은 그대로), ?demo=150&t=18 처럼 같이 써도 돼요
-  · window.renderAt(초) → 원하는 순간을 그려요 (mp4로 뽑을 때)
+  · 주소 끝 ?demo=150 → 가짜 주민 150명으로 미리 보기 (실제 명단은 그대로), ?demo=150&t=18 처럼 같이 써도 돼요. ?demo=0 → 오픈 편
+  · window.renderAt(초) → 원하는 순간을 그려요 (mp4로 뽑을 때: npm run render → out/episode-날짜.mp4, 확인 캡처: npm run shots)
   · 주민은 data/residents.js, 설정은 config.js (index.html과 같은 파일)
   · GitHub Pages 같은 웹 주소로 열어요 (더블클릭으로 열면 3D 파일을 못 읽어요)
 -->
@@ -50,6 +51,13 @@ em{font-style:normal;color:#ffc061}
 #goalFill{height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,#ff7a45,#ffc061)}
 #goalNum{margin-top:16px;font-size:46px;font-weight:800}
 .idtag{position:absolute;left:0;top:0;visibility:hidden;opacity:0;padding:8px 20px;border-radius:999px;background:rgba(20,26,64,.86);border:3px solid #ffc061;color:#fff;font-size:52px;font-weight:800;letter-spacing:-.01em;white-space:nowrap;box-shadow:0 8px 22px rgba(20,26,64,.5);will-change:transform,opacity}   /* 새 주민 아이디 (창문 옆) */
+/* 오픈 편: 가까이 갈 때 위쪽을 살짝 어둡게 (밝은 벽 위에서도 자막이 또렷하게) · 예시 댓글 · 1호 자리 */
+#scrim{position:absolute;left:0;top:0;width:1080px;height:900px;background:linear-gradient(180deg,rgba(20,26,64,.8) 0%,rgba(20,26,64,.55) 48%,rgba(20,26,64,0) 100%);opacity:0;pointer-events:none}
+#cmt{position:absolute;left:0;top:0;display:flex;align-items:center;gap:24px;padding:22px 42px 24px 24px;border-radius:40px;background:rgba(20,26,64,.9);border:4px solid #ffc061;box-shadow:0 14px 36px rgba(20,26,64,.5);color:#fff;white-space:nowrap;visibility:hidden;opacity:0;transform-origin:50% 50%;will-change:transform,opacity}
+#cmt .av{width:92px;height:92px;flex:none;border-radius:50%;background:linear-gradient(135deg,#ff7a45,#ffc061);box-shadow:inset 0 0 0 9px rgba(20,26,64,.9)}   /* 프로필 사진 자리 (비워둬요) */
+#cmt .who{font-size:38px;font-weight:800;color:#ffe3a6;line-height:1.15}
+#cmt .txt{font-size:72px;font-weight:900;letter-spacing:-.02em;line-height:1.15}
+#no1{background:#ff7a45;border-color:#ffe3a6;font-weight:900}
 #hint{position:absolute;left:0;right:0;bottom:120px;text-align:center;color:#ffe3a6;font-size:42px;font-weight:800;opacity:0;transition:opacity .4s}
 .ready #hint{opacity:.95}
 </style>
@@ -64,14 +72,21 @@ em{font-style:normal;color:#ffc061}
 <body>
 <div id="wrap"><div id="stage">
   <canvas id="gl" width="1080" height="1920"></canvas>
+  <div id="scrim"></div>
   <div class="ov cap big" id="cap1"></div>
   <div class="ov cap big" id="cap2"></div>
   <div class="ov" id="stat"></div>
   <div class="ov" id="tag"><div class="card"><div id="tagNo"></div><div id="tagName"></div><div id="tagChips"></div></div></div>
   <div class="ov" id="count"><div class="card"><div id="countNew"></div><div id="countBig"><span id="countNum">0</span><small>세대</small></div></div></div>
-  <div class="ov" id="goal"><div class="card"><div class="lab">🎯 다음 목표</div><div id="goalText"></div><div class="bar"><div id="goalFill"></div></div><div id="goalNum"></div></div></div>
+  <div class="ov" id="goal"><div class="card"><div class="lab" id="goalLab">🎯 다음 목표</div><div id="goalText"></div><div class="bar"><div id="goalFill"></div></div><div id="goalNum"></div></div></div>
   <div class="ov cap" id="empty"></div>
   <div class="ov cap" id="end"></div>
+  <!-- 오픈 편(주민 0명)에서만 써요 -->
+  <div class="ov cap" id="rule1"></div>
+  <div class="ov cap" id="rule2"></div>
+  <div class="ov cap" id="first"></div>
+  <div id="cmt"><i class="av"></i><div><div class="who">예시 댓글</div><div class="txt" id="cmtTxt"></div></div></div>
+  <div class="idtag" id="no1">1호</div>
   <div id="hint">▶ 화면을 누르면 25초 장면이 시작돼요</div>
 </div></div>
 <script type="module" src="js/reel.js"></script>
