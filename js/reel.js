@@ -1,6 +1,7 @@
 /* 🎬 랜선아파트 릴스 장면 (reel.html)
    모든 움직임은 시간 t(초) 하나로 계산해요 → ?t=8 이면 8초 장면, window.renderAt(초)로 아무 순간이나 그릴 수 있어요.
-   자막·카운터·게이지도 CSS 애니메이션 없이 t로 계산해요 (나중에 mp4로 뽑을 때 프레임마다 같은 그림이 나오게). */
+   자막·카운터·게이지도 CSS 애니메이션 없이 t로 계산해요 (나중에 mp4로 뽑을 때 프레임마다 같은 그림이 나오게).
+   ?demo=150 → 가짜 주민 150명으로 보여줘요 (data/residents.js는 그대로 둬요) */
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -9,33 +10,74 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { C, kit, mat, boost, buildRoom } from './reel-props.js';
 
+/* ================= 작은 도구 ================= */
+const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+const clamp01 = x => clamp(x, 0, 1);
+const seg = (t, a, b) => clamp01((t - a) / (b - a));
+const smr = x => x * x * x * (x * (x * 6 - 15) + 10);
+const easeOut = x => 1 - Math.pow(1 - x, 3);
+const backOut = x => { const c1 = 1.0, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };   // 4%만 살짝 튕겨요
+const fadeWin = (t, a, b, fi = .3, fo = .3) => Math.min(seg(t, a, a + fi), 1 - seg(t, b - fo, b));
+const lerp = (a, b, k) => a + (b - a) * k;
+const deg = Math.PI / 180;
+const dayMs = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); return m ? Date.UTC(+m[1], m[2] - 1, +m[3]) : NaN; };
+
 /* ================= 설정·주민 ================= */
 const CFG = Object.assign({ name: '랜선아파트', startDate: '', milestones: [], highlight: [], reel: {} }, window.APT_CONFIG || {});
-const RC = Object.assign({ floors: 20, perFloor: 5, minDongs: 3 }, CFG.reel || {});
-const FLOORS = Math.max(5, Math.min(30, RC.floors | 0)), PER = Math.max(3, Math.min(8, RC.perFloor | 0)), PER_DONG = FLOORS * PER;
+const RC = Object.assign({ floors: 20, perFloor: 5 }, CFG.reel || {});
+const FMAX = clamp(RC.floors | 0 || 20, 5, 30), PER = clamp(RC.perFloor | 0 || 5, 3, 8), PER_DONG = FMAX * PER;
 const core = window.AptCore;
-const residents = core ? core.loadResidents() : [];
+const qs = new URLSearchParams(location.search);
+const DEMO = qs.has('demo') ? clamp(parseInt(qs.get('demo'), 10) || 150, 1, 2000) : 0;
+
+// ?demo=150 → 가짜 주민 (아이디에 '-'를 넣어서 실제 인스타 계정과 겹치지 않아요)
+function makeDemo(n){
+  const R = core.rng(7919 * n + 13), pick = a => a[Math.floor(R() * a.length)];
+  const A = ['sunny', 'mint', 'cloud', 'moon', 'blue', 'tiny', 'happy', 'lazy', 'soft', 'cozy', 'pink', 'lemon', 'honey', 'night', 'dawn', 'star', 'snow', 'maple', 'peach', 'mango', 'cocoa', 'berry', 'misty', 'salty', 'sweet', 'olive', 'coral', 'jelly', 'pine', 'rainy', 'windy', 'sleepy', 'fluffy', 'lucky', 'silver', 'golden', 'purple', 'velvet', 'paper', 'tofu'];
+  const B = ['cat', 'bear', 'fox', 'otter', 'panda', 'whale', 'rabbit', 'owl', 'duck', 'tiger', 'frog', 'toast', 'latte', 'mochi', 'cookie', 'pudding', 'bagel', 'noodle', 'pickle', 'turtle', 'koala', 'penguin', 'hamster', 'puppy', 'donut', 'muffin', 'dumpling', 'waffle', 'squid', 'seal', 'deer', 'sparrow', 'lamb', 'kiwi', 'plum', 'bean', 'cheese', 'taco', 'ramen', 'cactus'];
+  const JOBS = ['디자이너', '개발자', '간호사', '바리스타', '초등학교 선생님', '대학생', '회사원', '헬스 트레이너', '택배 기사', '사진작가', '요리사', '승무원', '공무원', '마케터', '웹툰 작가', '수의사', '약사', '경찰', '소방관', '연구원', '유튜버', '피아니스트', '드러머', '제빵사', '플로리스트', '농부', '취준생', '프리랜서', '영상 편집자', '회계사', '변호사', '미용사', '배우', '댄서', '치위생사', '기관사', '건축가', '작곡가', '파일럿', '사서'];
+  const HOBS = ['캠핑', '고양이 집사', '식물 키우기', '달리기', '낚시', '보드게임', '넷플릭스 정주행', '사진 찍기', '별 보기', '피아노', '기타', '드럼', '요가', '헬스', '자전거', '게임', '독서', '베이킹', '요리', '커피', '뜨개질', '강아지 산책', '등산', '서핑', '노래방', '그림 그리기', '와인', '여행', '레고', '축구', '농구', '테니스', '골프', '볼링', '어항 꾸미기', '바이올린', '향초 만들기', '춤', '영화', '복싱'];
+  const day0 = dayMs(CFG.startDate) || Date.UTC(2026, 11, 1);
+  const nNew = Math.min(n, Math.max(3, Math.round(n * .08))), days = clamp(Math.ceil(n / 11), 2, 40);
+  const used = new Set(), out = [];
+  for (let i = 0; i < n; i++) {
+    let id = pick(A) + '-' + pick(B);
+    while (used.has(id)) id = pick(A) + '-' + pick(B) + '-' + Math.floor(R() * 90 + 10);
+    used.add(id);
+    const day = i >= n - nNew ? days - 1 : Math.floor(i / Math.max(1, n - nNew) * (days - 1));
+    const job = pick(JOBS), hobby = pick(HOBS);
+    out.push(Object.assign({ id, key: id, job, hobby, tags: Math.floor(R() * R() * 9), date: new Date(day0 + day * 864e5).toISOString().slice(0, 10), i }, core.matchEmojis(job, hobby)));
+  }
+  return out;
+}
+const residents = DEMO && core ? makeDemo(DEMO) : core ? core.loadResidents() : [];
 const N = residents.length;
 const DUR = 25;
 
 const dongOf = i => Math.floor(i / PER_DONG);
-const unitName = i => (dongOf(i) + 1) + '동 ' + (Math.floor(i % PER_DONG / PER) + 1) + String(i % PER + 1).padStart(2, '0') + '호';
+const floorOf = i => Math.floor(i % PER_DONG / PER);
+const unitName = i => (dongOf(i) + 1) + '동 ' + (floorOf(i) + 1) + String(i % PER + 1).padStart(2, '0') + '호';
 
 // 새 주민 = 가장 최근 입주일 주민
 const dates = residents.map(r => r.date).filter(Boolean).sort();
 const lastDate = dates.length ? dates[dates.length - 1] : '';
-const isNew = r => lastDate ? r.date === lastDate : false;
+const isNew = r => !!lastDate && r.date === lastDate;
 const newOnes = residents.filter(isNew);
 // 하이라이트: config.highlight 목록 → 없으면 가장 최근 입주일 주민 (친구태그 많은 순) 최대 3명
-let highlights = (Array.isArray(CFG.highlight) ? CFG.highlight : [CFG.highlight]).map(core ? core.idNorm : String)
+let highlights = DEMO ? [] : (Array.isArray(CFG.highlight) ? CFG.highlight : [CFG.highlight]).filter(Boolean).map(core ? core.idNorm : String)
   .map(k => residents.find(r => r.key === k)).filter(Boolean);
 highlights = [...new Set(highlights)].slice(0, 3);
 if (!highlights.length) highlights = (newOnes.length ? newOnes : residents.slice(-3)).slice().sort((a, b) => b.tags - a.tags || a.i - b.i).slice(0, 3);
+const nH = highlights.length;
 const hlSet = new Set(highlights);
-const restNew = newOnes.filter(r => !hlSet.has(r));
+// 16~20초에 하나씩 켜질 새 주민 (너무 많으면 최근 24명만, 나머지는 처음 2초에 같이 켜져요)
+const P4MAX = 24;
+const p4 = newOnes.filter(r => !hlSet.has(r)).slice(-P4MAX);
+const hlNew = highlights.filter(isNew);              // 방 공개 때 창문이 켜지는 주민
+const late = new Set([...hlNew, ...p4]);
+const introList = residents.filter(r => !late.has(r));   // 처음 2초에 '탁탁탁' 켜지는 집
 
 // ○일차: 시작일(config.startDate) ~ 가장 최근 입주일
-const dayMs = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); return m ? Date.UTC(+m[1], m[2] - 1, +m[3]) : NaN; };
 const startD = dayMs(CFG.startDate) || dayMs(dates[0]);
 const dayNo = Number.isFinite(startD) && Number.isFinite(dayMs(lastDate)) ? Math.max(1, Math.round((dayMs(lastDate) - startD) / 864e5) + 1) : 1;
 
@@ -45,31 +87,68 @@ const goals = (CFG.milestones || []).filter(m => m && +m.at > 0).map(m => ({ at:
 const nextGoal = goals.find(g => g.at > N) || null;
 const prevAt = (goals.filter(g => g.at <= N).pop() || { at: 0 }).at;
 
-/* ================= 타임라인 ================= */
-const T = { intro: 2.5, stat: 4, hl: 16, light: 20, goal: 23, end: 25 };
-const clamp01 = x => x < 0 ? 0 : x > 1 ? 1 : x;
-const seg = (t, a, b) => clamp01((t - a) / (b - a));
-const sm = x => x * x * (3 - 2 * x);
-const smr = x => x * x * x * (x * (x * 6 - 15) + 10);
-const backOut = x => { const c1 = 1.5, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
-const fadeWin = (t, a, b, fi = .3, fo = .3) => Math.min(seg(t, a, a + fi), 1 - seg(t, b - fo, b));
-const lerp = (a, b, k) => a + (b - a) * k;
-
-const nH = highlights.length;
-const slotLen = (T.hl - T.stat) / Math.max(1, nH);
+/* ================= 타임라인 =================
+   0~2.5 전경·자막·창문 탁탁탁 → 2.5~4 세대수 칩 → 4~16 방 공개(한 명당 4초, 전경 없이 바로 다음 방)
+   → 16~20 새 주민 창문 가까이 → 20~22.6 다음 목표 → 22.6~25 빈 창문 + 마무리 자막 */
+const T3 = 4, SLOT = 4, T4 = T3 + SLOT * nH, T5 = 20, T6 = 22.6;
 const slots = highlights.map((r, k) => {
-  const s0 = T.stat + k * slotLen, app = Math.min(1.0, slotLen * .23), ret = Math.min(1.0, slotLen * .25);
-  return { r, s0, s1: s0 + slotLen, a1: s0 + app, r0: s0 + slotLen - ret };
+  const s0 = T3 + SLOT * k, arrive = s0 + (k ? .45 : .7), p0 = arrive + (k ? .02 : .05), p1 = p0 + .5;
+  return { r, k, s0, mv0: k ? s0 - .3 : s0, arrive, won: arrive - .12, p0, p1, tagIn: p1 - .3, q0: s0 + SLOT - .4, q1: s0 + SLOT - .05 };
 });
-// 창문이 켜지는 시각
-const onTime = new Float32Array(N).fill(-1);
-residents.forEach(r => { if (!isNew(r)) onTime[r.i] = -10; });
-slots.forEach(s => { if (onTime[s.r.i] !== -10) onTime[s.r.i] = s.a1 - .2; });
-restNew.forEach((r, j) => { onTime[r.i] = lerp(16.4, 19.5, restNew.length > 1 ? j / (restNew.length - 1) : .5); });
-const litCount = t => { let n = 0; for (let i = 0; i < N; i++) if (onTime[i] > -1 && t >= onTime[i] || onTime[i] === -10) n++; return n; };
+
+// 16~20초: 새로 켜지는 창문 (없으면 오늘 새 주민 창문을 한 번 더 반짝)
+const list4 = (p4.length ? p4 : newOnes.length ? newOnes : highlights).slice().sort((a, b) => a.i - b.i);
+const flash4 = !p4.length, n4 = list4.length;
+const A4 = T4 + .8, LABEL_MAX = 12, PACED = 8;
+const B4 = Math.min(T5 - .65, A4 + Math.max(1, n4 - 1) * .95);
+const step4 = n4 <= 1 ? 1 : n4 <= LABEL_MAX ? (B4 - A4) / (n4 - 1) : Math.min(.24, (B4 - A4) * .62 / PACED);
+const t4 = [], lab4 = [];
+list4.forEach((r, j) => {
+  if (n4 <= LABEL_MAX) t4.push(n4 > 1 ? A4 + j * step4 : A4 + .3);
+  else t4.push(j < PACED ? A4 + j * step4 : lerp(A4 + PACED * step4, B4, (j - PACED + 1) / (n4 - PACED)));
+  lab4.push(n4 <= LABEL_MAX || j < PACED);   // 아이디는 창문마다 (12명이 넘으면 앞의 8명만)
+});
+const labDur = n4 > 2 ? Math.min(clamp(1.8 * step4, .38, 1.1), 2 * step4 - .02) : 1.1;   // 위·아래 번갈아 → 두 개까지만 겹쳐요
+
+// 창문이 켜지는 시각 (-1 = 꺼짐)
+const onTime = new Float32Array(N).fill(-1), flashT = new Float32Array(N).fill(-1);
+{
+  const order = introList.slice().sort((a, b) => (core ? core.hash('on|' + a.key) - core.hash('on|' + b.key) : a.i - b.i));
+  const nI = order.length, BEATS = 12;
+  order.forEach((r, j) => {
+    let x;
+    if (nI <= BEATS) x = nI > 1 ? Math.pow(j / (nI - 1), .85) : 0;            // 한 집씩 탁, 탁, 탁 (점점 빠르게)
+    else x = Math.min(BEATS - 1, Math.floor(Math.pow((j + .5) / nI, .75) * BEATS)) / (BEATS - 1);   // 박자마다 한 무더기씩 (뒤로 갈수록 많이)
+    onTime[r.i] = .35 + 1.85 * x;
+  });
+}
+slots.forEach(s => { if (late.has(s.r)) onTime[s.r.i] = s.won; });
+list4.forEach((r, j) => { if (flash4) flashT[r.i] = t4[j]; else onTime[r.i] = t4[j]; });
+const isOn = (i, t) => onTime[i] >= 0 && t >= onTime[i];
+const litCount = t => { let n = 0; for (let i = 0; i < N; i++) if (isOn(i, t)) n++; return n; };
+
+/* ================= 동·층: 주민 수에 맞춰요 =================
+   한 동 = 최대 FMAX층 × 한 층 PER세대. 처음엔 1동 하나, 주민이 늘면 층이 올라가고 꽉 차면 다음 동.
+   층수 = 창문 절반 이상이 불 켜져 있는 가장 높은 층 (빈 집은 늘 하나 이상 남겨요) */
+const Fneed = m => m <= 0 ? 0 : Math.min(FMAX, Math.max(Math.floor(m / PER) + 1, Math.floor(2 * m / PER)));
+const ND = Math.max(1, (N ? dongOf(N - 1) + 1 : 1) + (N > 0 && N % PER_DONG === 0 ? 1 : 0));
+const mIntro = Array(ND).fill(0), mAll = Array(ND).fill(0), hlF = Array(ND).fill(0);
+introList.forEach(r => mIntro[dongOf(r.i)]++);
+residents.forEach(r => mAll[dongOf(r.i)]++);
+hlNew.forEach(r => { const d = dongOf(r.i); hlF[d] = Math.max(hlF[d], floorOf(r.i) + 1); });
+const F0 = mIntro.map((m, d) => Math.max(Fneed(m), hlF[d]));        // 시작할 때 층수
+const F1 = mAll.map((m, d) => Math.max(F0[d], Fneed(m)));            // 새 주민이 다 들어온 뒤 층수
+F1[ND - 1] = Math.max(F1[ND - 1], floorOf(N) + 1);                   // 마지막에 보여줄 빈 집(다음 입주 자리)
+if (!N) F0[0] = F1[0] = 1;
+for (let d = 0; d < ND; d++) if (F0[d] === 0 && F0.slice(d + 1).some(f => f > 0)) F0[d] = 1;
+const dongsStart = Math.max(1, F0.filter(f => f > 0).length), dongsEnd = ND;
+const GROW0 = T4 - .05, GROW1 = T4 + .65;                            // 층이 올라가는 시간 (새 주민이 켜지기 직전)
+const growK = t => smr(seg(t, GROW0, GROW1));
+const floorsAt = (d, t) => F0[d] === F1[d] ? F0[d] : lerp(F0[d], F1[d], growK(t));
+const dongVisible = (d, t) => F0[d] > 0 || t >= GROW0;
 
 /* ================= 렌더러 ================= */
-const W = 1080, H = 1920;
+const W = 1080, HPX = 1920;
 const canvas = document.getElementById('gl');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -101,24 +180,32 @@ const sunL = new THREE.DirectionalLight('#ffd9b0', 2.2); sunL.position.set(9, 5,
 const fill = new THREE.DirectionalLight('#9a97ad', .55); fill.position.set(-3, 4, 8);
 scene.add(hemi, sunL, fill);
 const roomLight = new THREE.PointLight('#ffd98f', 0, 7, 1.2); scene.add(roomLight);
+// 방이 나올 때 뒤 배경을 살짝 어둡게 (방이 또렷하게)
+const dimMat = new THREE.MeshBasicMaterial({ color: '#141a40', transparent: true, opacity: 0, depthWrite: false, toneMapped: false });
+const dimPlane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), dimMat); dimPlane.visible = false; scene.add(dimPlane);
 
 /* ================= 단지 ================= */
-const UW = 1.05, FH = .6, PL = .35, BW = PER * UW + .5, BD = 2.0, BH = PL + FLOORS * FH;
+const UW = 1.05, FH = .6, PL = .35, BW = PER * UW + .5, BD = 2.0;
 const SPACING = 4.6;   // 동 사이 (대각선)
-const nOld = N - newOnes.length;
-const dongsFor = n => Math.max(RC.minDongs | 0 || 3, Math.ceil(n / PER_DONG));
-const hlMaxDong = highlights.reduce((m, r) => Math.max(m, dongOf(r.i) + 1), 0);
-const dongsStart = Math.max(dongsFor(nOld), hlMaxDong), dongsEnd = Math.max(dongsStart, dongsFor(N));
-// 동 자리: 한 줄에 3동씩 대각선으로, 다음 줄은 뒤로 반 칸 엇갈려
+// 동 자리: 한 줄에 3동씩 대각선으로, 다음 줄은 앞(카메라 쪽)으로 반 칸 엇갈려 → 제일 새 동이 늘 앞에 보여요
 const dongPos = d => {
   const row = Math.floor(d / 3), col = d % 3 - 1 + (row % 2 ? .5 : 0);
-  return new THREE.Vector3(col * SPACING - row * 5.2, 0, -col * SPACING - row * 5.2);
+  return new THREE.Vector3(col * SPACING + row * 5.2, 0, -col * SPACING + row * 5.2);
 };
-const islandSize = n => {
-  let m = 0;
-  for (let d = 0; d < n; d++) { const p = dongPos(d); m = Math.max(m, Math.abs(p.x) + BW / 2, Math.abs(p.z) + BD / 2); }
-  return 2 * m + 4.2;
-};
+// 땅(정사각형): 지어진 동들을 감싸는 크기 — 1동뿐이면 작게, 동이 늘면 넓어져요
+function layoutFor(nd){
+  let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+  for (let d = 0; d < nd; d++) {
+    const p = dongPos(d);
+    x0 = Math.min(x0, p.x - BW / 2 - 1.5); x1 = Math.max(x1, p.x + BW / 2 + 1.9);
+    z0 = Math.min(z0, p.z - BD / 2 - 1.4); z1 = Math.max(z1, p.z + BD / 2 + 3.8);
+  }
+  const S = Math.max(x1 - x0, z1 - z0);
+  return { x: (x0 + x1) / 2, z: (z0 + z1) / 2, S };
+}
+const LAY0 = layoutFor(dongsStart), LAY1 = layoutFor(dongsEnd);
+const layoutAt = t => { const k = dongsEnd > dongsStart ? growK(t) : 1; return { x: lerp(LAY0.x, LAY1.x, k), z: lerp(LAY0.z, LAY1.z, k), S: lerp(LAY0.S, LAY1.S, k) }; };
+const plotPos = L => new THREE.Vector3(L.x + L.S / 2 - 1.55, 0, L.z + L.S / 2 - 1.55);   // 다음 목표 시설 자리 (앞쪽 모서리)
 
 const unitBox = new THREE.BoxGeometry(1, 1, 1);
 const winGeo = new THREE.PlaneGeometry(.74, .36);
@@ -151,43 +238,66 @@ function mergeStatic(g){
   byMat.forEach((list, mt) => { const merged = mergeGeometries(list.map(x => { ['uv', 'uv1'].forEach(a => x.deleteAttribute(a)); return x; })); g.add(new THREE.Mesh(merged, mt)); list.forEach(x => x.dispose()); });
 }
 
-const dongs = [];
+// 동 하나: 로비(고정) + 몸통(층수만큼 늘어남) + 옥상(몸통 꼭대기를 따라감) + 층마다 창문
+// 이번 편에 층수가 안 변하는 동은 전부 한 덩어리로 합쳐요 (그리기 횟수를 줄여서 휴대폰에서 가볍게)
 function buildDong(d){
   const g = new THREE.Group(); g.position.copy(dongPos(d)); scene.add(g);
-  const K = kit(g);
-  K.b(C.mold, BW + .14, PL, BD + .14, 0, PL / 2, 0);
-  K.b(C.cream, BW, BH - PL, BD, 0, PL + (BH - PL) / 2, 0);
-  // 옥상
-  K.b(C.roof || '#a69d97', BW + .16, .14, BD + .16, 0, BH + .07, 0);
-  K.b(C.mold, BW + .2, .3, .1, 0, BH + .29, BD / 2 + .05); K.b(C.mold, BW + .2, .3, .1, 0, BH + .29, -BD / 2 - .05);
-  K.b(C.mold, .1, .3, BD + .2, BW / 2 + .05, BH + .29, 0); K.b(C.mold, .1, .3, BD + .2, -BW / 2 - .05, BH + .29, 0);
-  K.b(C.cream, 1.3, .75, 1.0, -BW / 2 + 1.2, BH + .52, -.2); K.b('#a69d97', 1.4, .1, 1.1, -BW / 2 + 1.2, BH + .94, -.2);
-  K.c(C.lilac, .32, .5, BW / 2 - 1.0, BH + .45, -.3, 0, 0, 0, 10); K.c('#a69d97', .34, .06, BW / 2 - 1.0, BH + .73, -.3, 0, 0, 0, 10);
-  K.b(C.gray, .03, .7, .03, BW / 2 - .5, BH + .5, .5); K.s('*' + C.orange, .045, BW / 2 - .5, BH + .87, .5);
-  // 옆벽: 동 이름 + 출입구
+  const grows = F0[d] !== F1[d], hFix = F1[d] * FH;
+  const base = new THREE.Group(); g.add(base);
+  const body = grows ? new THREE.Group() : base, top = grows ? new THREE.Group() : base;
+  if (grows) { body.position.y = PL; g.add(body, top); }
+  { const K = kit(base);
+    K.b(C.mold, BW + .14, PL, BD + .14, 0, PL / 2, 0);
+    // 옆벽 출입구 (뒤쪽 절반) — 앞쪽 절반은 동 이름 자리
+    K.b(C.mold, .5, .8, .95, BW / 2 + .25, .4, -.38); K.b(C.orange, .78, .07, 1.25, BW / 2 + .4, .84, -.38);
+    K.b('*' + C.warm2, .02, .55, .46, BW / 2 + .505, .3, -.38); }
+  { const K = kit(body), y0 = grows ? 0 : PL, hh = grows ? 1 : hFix;   // 몸통: 늘어나는 동은 높이 1짜리를 늘려요
+    K.b(C.cream, BW, hh, BD, 0, y0 + hh / 2, 0);
+    for (let k = 0; k <= PER; k++) K.b(C.mold, .09, hh, .06, (k - PER / 2) * UW, y0 + hh / 2, BD / 2 + .025); }
+  { const K = kit(top), y = grows ? 0 : PL + hFix;   // 옥상
+    K.b('#a69d97', BW + .16, .14, BD + .16, 0, y + .07, 0);
+    K.b(C.mold, BW + .2, .3, .1, 0, y + .29, BD / 2 + .05); K.b(C.mold, BW + .2, .3, .1, 0, y + .29, -BD / 2 - .05);
+    K.b(C.mold, .1, .3, BD + .2, BW / 2 + .05, y + .29, 0); K.b(C.mold, .1, .3, BD + .2, -BW / 2 - .05, y + .29, 0);
+    K.b(C.cream, 1.3, .75, 1.0, -BW / 2 + 1.2, y + .52, -.2); K.b('#a69d97', 1.4, .1, 1.1, -BW / 2 + 1.2, y + .94, -.2);
+    K.c(C.lilac, .32, .5, BW / 2 - 1.0, y + .45, -.3, 0, 0, 0, 10); K.c('#a69d97', .34, .06, BW / 2 - 1.0, y + .73, -.3, 0, 0, 0, 10);
+    K.b(C.gray, .03, .7, .03, BW / 2 - .5, y + .5, .5); K.s('*' + C.orange, .045, BW / 2 - .5, y + .87, .5); }
+  mergeStatic(base); if (grows) { mergeStatic(body); mergeStatic(top); }
   const label = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 1.31), new THREE.MeshLambertMaterial({ map: dongTexture((d + 1) + '동') }));
-  label.position.set(BW / 2 + .008, BH - 1.15, 0); label.rotation.y = Math.PI / 2; g.add(label);
-  K.b(C.mold, .5, 1.0, 1.1, BW / 2 + .25, .5, 0); K.b(C.orange, .8, .08, 1.4, BW / 2 + .4, 1.04, 0);
-  K.b('*' + C.warm2, .02, .66, .56, BW / 2 + .505, .38, 0);
-  // 층 띠 · 기둥 · 창턱 (InstancedMesh)
+  label.rotation.y = Math.PI / 2; g.add(label);
+  // 층 띠 + 창턱 (층마다 [띠 1개 + 창턱 PER개] 순서 → 보이는 층수만큼만 그려요) · 창문
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3();
-  const ledges = new THREE.InstancedMesh(unitBox, mat(C.mold), FLOORS);
-  for (let f = 1; f <= FLOORS; f++) ledges.setMatrixAt(f - 1, m4.compose(v.set(0, PL + f * FH - .02, 0), q, s.set(BW + .08, .05, BD + .08)));
-  const pil = new THREE.InstancedMesh(unitBox, mat(C.mold), PER + 1);
-  for (let k = 0; k <= PER; k++) pil.setMatrixAt(k, m4.compose(v.set((k - PER / 2) * UW, PL + (BH - PL) / 2, BD / 2 + .025), q, s.set(.09, BH - PL, .06)));
-  const sills = new THREE.InstancedMesh(unitBox, mat(C.mold), PER_DONG);
+  const trims = new THREE.InstancedMesh(unitBox, mat(C.mold), FMAX * (PER + 1));
   const wins = new THREE.InstancedMesh(winGeo, winMat, PER_DONG);
-  for (let f = 0; f < FLOORS; f++) for (let u = 0; u < PER; u++) {
-    const k = f * PER + u, x = (u - (PER - 1) / 2) * UW, y = PL + (f + .5) * FH + .03;
-    wins.setMatrixAt(k, m4.compose(v.set(x, y, BD / 2 + .012), q, s.set(1, 1, 1)));
-    sills.setMatrixAt(k, m4.compose(v.set(x, y - .22, BD / 2 + .06), q, s.set(.86, .05, .12)));
-    wins.setColorAt(k, DARK);
+  for (let f = 0; f < FMAX; f++) {
+    trims.setMatrixAt(f * (PER + 1), m4.compose(v.set(0, PL + (f + 1) * FH - .02, 0), q, s.set(BW + .08, .05, BD + .08)));
+    for (let u = 0; u < PER; u++) {
+      const k = f * PER + u, x = (u - (PER - 1) / 2) * UW, y = PL + (f + .5) * FH + .03;
+      wins.setMatrixAt(k, m4.compose(v.set(x, y, BD / 2 + .012), q, s.set(1, 1, 1)));
+      trims.setMatrixAt(f * (PER + 1) + 1 + u, m4.compose(v.set(x, y - .22, BD / 2 + .06), q, s.set(.86, .05, .12)));
+      wins.setColorAt(k, DARK);
+    }
   }
-  mergeStatic(g);
-  g.add(ledges, pil, sills, wins);
-  return { g, wins, state: new Float32Array(PER_DONG).fill(-1) };
+  [trims, wins].forEach(m => { m.frustumCulled = false; });
+  g.add(trims, wins);
+  return { d, g, grows, base, body, top, label, trims, wins, state: new Float32Array(PER_DONG).fill(-1), fl: -1 };
 }
-for (let d = 0; d < dongsEnd; d++) dongs.push(buildDong(d));
+// 층수 바꾸기 (몸통 늘이기 · 옥상 올리기 · 보이는 창문 수)
+function setFloors(D, f){
+  if (D.fl === f) return;
+  D.fl = f;
+  const h = Math.max(.001, f * FH);
+  if (D.grows) { D.body.scale.y = h; D.top.position.y = PL + h; }
+  const shown = clamp(Math.floor(f + .15), 0, FMAX);
+  D.trims.count = shown * (PER + 1); D.wins.count = shown * PER;
+  // 옆벽 동 이름: 출입구 차양 위 → 낮은 건물이면 앞쪽 절반에 작게
+  const topY = PL + h - .22, sTall = (topY - 1.0) / 1.31;
+  if (sTall >= .55) { const sc = Math.min(1, sTall); D.label.scale.set(sc, sc, 1); D.label.position.set(BW / 2 + .008, topY - 1.31 * sc / 2, 0); }
+  else { const sc = Math.max(.05, Math.min(.46, (topY - PL - .06) / 1.31)); D.label.scale.set(sc, sc, 1); D.label.position.set(BW / 2 + .008, (PL + .04 + topY) / 2, .58); }
+}
+const dongs = [];
+for (let d = 0; d < ND; d++) dongs.push(buildDong(d));
+const winLocal = k => new THREE.Vector3((k % PER - (PER - 1) / 2) * UW, PL + (Math.floor(k / PER) + .5) * FH + .03, BD / 2);
+const winWorld = i => winLocal(i % PER_DONG).add(dongPos(dongOf(i)));
 
 // 집마다 불빛 색 (아이디로 정해요, 가끔 TV빛)
 const litColor = residents.map(r => { const h = core ? core.hash('win|' + r.key) : r.i * 7; return h % 10 === 0 ? TV : LIT[h % 4]; });
@@ -196,9 +306,13 @@ function updateWindows(t){
   dongs.forEach(D => { D.dirty = false; });
   for (let i = 0; i < N; i++) {
     const D = dongs[dongOf(i)]; if (!D) continue;
-    const k = i % PER_DONG, on = onTime[i] === -10 || (onTime[i] > -1 && t >= onTime[i]);
-    let level = on ? 1 : 0;
-    if (on && onTime[i] > -1) { const dt = t - onTime[i]; level = 1 + 1.6 * Math.exp(-dt * 5); }   // 켜질 때 반짝
+    const k = i % PER_DONG, on = isOn(i, t);
+    let level = 0;
+    if (on) {   // 켜질 때(또는 다시 반짝일 때) 잠깐 더 밝게
+      let e = Math.exp(-(t - onTime[i]) * 5);
+      if (flashT[i] >= 0 && t >= flashT[i]) e = Math.max(e, Math.exp(-(t - flashT[i]) * 5));
+      level = e < .001 ? 1 : 1 + 1.6 * e;
+    }
     if (D.state[k] === level) continue;
     D.state[k] = level; D.dirty = true;
     if (!on) D.wins.setColorAt(k, DARK);
@@ -211,66 +325,54 @@ function updateWindows(t){
 const ground = new THREE.Group(); scene.add(ground);
 {
   const K = kit(ground);
-  K.b(C.grass || '#5b8f74', 1, .3, 1, 0, -.15, 0);
+  K.b('#5b8f74', 1, .3, 1, 0, -.15, 0);
   K.b(C.brown, 1, 1.6, 1, 0, -1.1, 0);
   K.b(C.brown, .9, .7, .9, 0, -2.2, 0);
   K.k(C.brown, .6, 6, 0, -5.5, 0, Math.PI, Math.PI / 4, 0, 4);
 }
-ground.children[0].material = mat('#5b8f74');
-const deco = new THREE.Group(); scene.add(deco);   // 길·나무·가로등·빈 터 (땅 크기에 맞춰 다시 그려요)
+// 길·나무·가로등·빈 터 (땅 크기에 맞춰 다시 그려요)
+const deco = new THREE.Group(); scene.add(deco);
 let decoFor = -1;
 function buildDeco(nd){
   deco.clear();
-  const S = islandSize(nd), half = S / 2;
-  const K = kit(deco);
-  // 길: 동들 앞을 잇는 대각선 길 + 동마다 들어가는 길
+  const L = layoutFor(nd), hs = L.S / 2, K = kit(deco), plot = plotPos(L);
+  const walks = [];   // 나무가 못 들어가는 곳 [x0, x1, z0, z1]
   for (let d = 0; d < nd; d++) {
-    const p = dongPos(d);
-    K.b(C.lilac, 1.1, .03, 1.5, p.x + BW / 2 + .4, .015, p.z + .2, 0, 0, 0);
-    K.b(C.lilac, 1.0, .03, 2.6, p.x, .015, p.z + BD / 2 + 1.3);
+    const p = dongPos(d), zW = p.z + BD / 2 + .8, xS = p.x + BW / 2 + .75;
+    K.b(C.lilac, BW + 1.6, .03, .9, p.x + .1, .015, zW);   // 앞 보도
+    walks.push([p.x - BW / 2 - .8, p.x + BW / 2 + 1.0, zW - .45, zW + .45]);
+    let zBack = p.z - .9;   // 옆 출입구 길 (같은 줄 다음 동 보도까지 이어요)
+    if (d % 3 < 2 && d + 1 < nd) zBack = dongPos(d + 1).z + BD / 2 + .8;
+    K.b(C.lilac, .8, .03, zW - zBack, xS, .016, (zW + zBack) / 2);
+    walks.push([xS - .4, xS + .4, zBack, zW]);
+    // 가로등 (보도 앞)
+    [-BW / 2 + .2, BW / 2 - .6].forEach(dx => { K.c(C.dark, .04, 1.1, p.x + dx, .55, zW + .62); K.s('*' + C.gold, .11, p.x + dx, 1.15, zW + .62); walks.push([p.x + dx - .3, p.x + dx + .3, zW + .3, zW + .9]); });
   }
-  const rows = Math.ceil(nd / 3), FRONT = BD / 2 + 2.6;
-  for (let r = 0; r < rows; r++) {
-    const a = dongPos(r * 3), b = dongPos(Math.min(r * 3 + 2, nd - 1));
-    const len = Math.hypot(b.x - a.x, b.z - a.z) + BW + 2;
-    K.b(C.lilac, len, .03, 1.05, (a.x + b.x) / 2, .016, (a.z + b.z) / 2 + FRONT, 0, Math.PI / 4, 0);
-  }
-  // 빈 터 (다음 목표 시설 자리)
-  K.b(C.brown, 2.6, .05, 2.6, half - 2.6, .025, half - 2.6);
-  // 나무·가로등 (자리 고르기: 건물·길을 피해서)
+  K.b(C.brown, 2.2, .05, 2.2, plot.x, .025, plot.z);   // 빈 터 (다음 목표 시설 자리)
   const sr = core ? core.rng(1234 + nd) : Math.random;
   const blocked = (x, z) => {
-    for (let d = 0; d < nd; d++) { const p = dongPos(d); if (Math.abs(x - p.x) < BW / 2 + 1.6 && Math.abs(z - p.z) < BD / 2 + 3.2) return true; }
-    if (Math.abs(x - (half - 2.6)) < 2.2 && Math.abs(z - (half - 2.6)) < 2.2) return true;
-    for (let r = 0; r < rows; r++) if (Math.abs(x + z - (-10.4 * r + FRONT)) / Math.SQRT2 < 1.0) return true;
-    return false;
+    for (let d = 0; d < ND; d++) { const p = dongPos(d); if (Math.abs(x - p.x) < BW / 2 + .75 && Math.abs(z - p.z) < BD / 2 + .7) return true; }
+    if (Math.abs(x - plot.x) < 1.6 && Math.abs(z - plot.z) < 1.6) return true;
+    return walks.some(([a, b, c, e]) => x > a - .35 && x < b + .35 && z > c - .35 && z < e + .35);
   };
   const trees = [];
-  for (let tries = 0; tries < 900 && trees.length < 26 + nd * 6; tries++) {
-    const x = (sr() * 2 - 1) * (half - .7), z = (sr() * 2 - 1) * (half - .7);
-    if (blocked(x, z) || trees.some(t => Math.hypot(t.x - x, t.z - z) < 1.1)) continue;
-    trees.push({ x, z, s: .75 + sr() * .55, k: sr() < .5 });
+  for (let tries = 0; tries < 1500 && trees.length < Math.round(L.S * L.S * .11); tries++) {
+    const x = L.x + (sr() * 2 - 1) * (hs - .6), z = L.z + (sr() * 2 - 1) * (hs - .6);
+    if (blocked(x, z) || trees.some(t => Math.hypot(t.x - x, t.z - z) < 1.05)) continue;
+    trees.push({ x, z, s: .7 + sr() * .55, k: sr() < .5 });
   }
-  const cone = new THREE.InstancedMesh(new THREE.ConeGeometry(.55, 1.5, 6), mat(C.dg), trees.length);
-  const ball = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(.62, 0), mat(C.lg), trees.length);
-  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(.09, .12, .5, 6), mat(C.brown), trees.length);
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3();
+  const cone = new THREE.InstancedMesh(new THREE.ConeGeometry(.55, 1.5, 6), mat(C.dg), Math.max(1, trees.length));
+  const ball = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(.62, 0), mat(C.lg), Math.max(1, trees.length));
+  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(.09, .12, .5, 6), mat(C.brown), Math.max(1, trees.length));
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3(), e = new THREE.Euler();
   let nc = 0, nb = 0;
   trees.forEach((t, i) => {
-    trunk.setMatrixAt(i, m4.compose(v.set(t.x, .25 * t.s, t.z), q, s.setScalar(t.s)));
-    if (t.k) cone.setMatrixAt(nc++, m4.compose(v.set(t.x, (.5 + .75) * t.s, t.z), q, s.setScalar(t.s)));
-    else ball.setMatrixAt(nb++, m4.compose(v.set(t.x, (.5 + .5) * t.s, t.z), q.setFromEuler(new THREE.Euler(0, t.x, 0)), s.set(t.s, t.s * 1.1, t.s)));
-    q.identity();
+    trunk.setMatrixAt(i, m4.compose(v.set(t.x, .25 * t.s, t.z), q.identity(), s.setScalar(t.s)));
+    if (t.k) cone.setMatrixAt(nc++, m4.compose(v.set(t.x, 1.25 * t.s, t.z), q.identity(), s.setScalar(t.s)));
+    else ball.setMatrixAt(nb++, m4.compose(v.set(t.x, t.s, t.z), q.setFromEuler(e.set(0, t.x, 0)), s.set(t.s, t.s * 1.1, t.s)));
   });
-  cone.count = nc; ball.count = nb;
+  cone.count = nc; ball.count = nb; trunk.count = trees.length;
   deco.add(cone, ball, trunk);
-  // 가로등 (길을 따라)
-  for (let d = 0; d < Math.min(nd, 3); d++) {
-    const p = dongPos(d);
-    [[-BW / 2 - .2, BD / 2 + 3.4], [BW / 2 + .2, BD / 2 + 3.4]].forEach(([dx, dz]) => {
-      K.c(C.dark, .04, 1.1, p.x + dx, .55, p.z + dz - (dx > 0 ? .9 : 0)); K.s('*' + C.gold, .11, p.x + dx, 1.15, p.z + dz - (dx > 0 ? .9 : 0));
-    });
-  }
   mergeStatic(deco);
   decoFor = nd;
 }
@@ -278,11 +380,21 @@ function buildDeco(nd){
 const plotMark = new THREE.Group(); scene.add(plotMark);
 {
   const K = kit(plotMark);
-  [[0, 1.3, 2.7, .12], [0, -1.3, 2.7, .12], [1.3, 0, .12, 2.7], [-1.3, 0, .12, 2.7]].forEach(([x, z, w, d]) => K.b('*' + C.gold, w, .1, d, x, .05, z));
-  K.c(C.gray, .03, 1.2, -1.2, .6, -1.2); K.b(C.orange, .5, .32, .03, -.94, 1.02, -1.2);
+  [[0, 1.1, 2.3, .12], [0, -1.1, 2.3, .12], [1.1, 0, .12, 2.3], [-1.1, 0, .12, 2.3]].forEach(([x, z, w, d]) => K.b('*' + C.gold, w, .1, d, x, .05, z));
+  K.c(C.gray, .03, 1.2, -1.0, .6, -1.0); K.b(C.orange, .5, .32, .03, -.74, 1.02, -1.0);
 }
+plotMark.position.copy(plotPos(LAY1));
+// 마지막 빈 창문 테두리 (반짝여요)
+const emptyIdx = N;   // 다음 입주자 자리
+const emptyMat = new THREE.MeshBasicMaterial({ toneMapped: false, color: '#ffc061' });
+const emptyMark = new THREE.Group(); scene.add(emptyMark);
+[[0, .25, .92, .06], [0, -.25, .92, .06], [.43, 0, .06, .56], [-.43, 0, .06, .56]].forEach(([x, y, w, h]) => {
+  const m = new THREE.Mesh(unitBox, emptyMat); m.position.set(x, y, 0); m.scale.set(w, h, .04); emptyMark.add(m);
+});
+emptyMark.position.copy(winWorld(emptyIdx)).add(new THREE.Vector3(0, 0, .1));
+const GOLD = boost(new THREE.Color('#ffc061'), 2.4);
 
-// 구름 (낮게 떠다니는 보랏빛·주홍빛 덩어리)
+// 구름 (섬 둘레, 섬보다 낮게 떠 있어요)
 const clouds = [];
 {
   const sr = core ? core.rng(99) : Math.random;
@@ -290,9 +402,7 @@ const clouds = [];
     const g = new THREE.Group(), col = [C.peach, C.coral, C.plum, C.pale][i % 4];
     const cm = new THREE.MeshLambertMaterial({ color: col, emissive: col, emissiveIntensity: .55, flatShading: true });
     for (let j = 0; j < 4; j++) { const m = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 0), cm); const r = .9 + sr() * .8; m.scale.set(r * 1.2, r * .62, r); m.position.set(j * 1.1 - 1.6, sr() * .5, sr() * .6); g.add(m); }
-    const a = i / 7 * Math.PI * 2 + sr() * .5, dist = 19 + sr() * 9;   // 섬 둘레, 섬보다 낮게 떠 있어요
-    g.userData = { base: new THREE.Vector3(Math.cos(a) * dist, -9 + sr() * 9, Math.sin(a) * dist), speed: .25 + sr() * .3, s: .8 + sr() * .7 };
-    g.scale.setScalar(g.userData.s);
+    g.userData = { a: (-100 + i * 200 / 6 + (sr() - .5) * 14) * deg, rf: sr(), hf: sr(), speed: .25 + sr() * .3, s: .8 + sr() * .7 };
     mergeStatic(g);
     scene.add(g); clouds.push(g);
   }
@@ -301,55 +411,149 @@ const clouds = [];
 /* ================= 방 (하이라이트 주민) ================= */
 const rooms = slots.map(s => {
   const rr = buildRoom(s.r, core ? core.rng(core.hash('reel-room|' + s.r.key)) : Math.random);
+  rr.group.updateMatrixWorld(true);
+  const bx = new THREE.Box3().setFromObject(rr.group);
+  rr.corners = [];
+  for (const x of [bx.min.x, bx.max.x]) for (const y of [bx.min.y, bx.max.y]) for (const z of [bx.min.z, bx.max.z]) rr.corners.push(new THREE.Vector3(x, y, z));
   rr.group.visible = false; scene.add(rr.group);
   return rr;
 });
 
-/* ================= 카메라 ================= */
+/* ================= 카메라 =================
+   정사영 카메라 상태 = { T: 화면 한가운데에 오는 점, H: 화면 세로 절반 길이, az: 방향 } */
 const ELEV = Math.atan2(.8, Math.SQRT2);   // 방향 1 : 0.8 : 1
-const camDir = az => new THREE.Vector3(Math.cos(ELEV) * Math.sin(az), Math.sin(ELEV), Math.cos(ELEV) * Math.cos(az));
-const deg = Math.PI / 180;
+const cE = Math.cos(ELEV), sE = Math.sin(ELEV);
+const basis = az => ({ r: new THREE.Vector3(Math.cos(az), 0, -Math.sin(az)), u: new THREE.Vector3(-sE * Math.sin(az), cE, -sE * Math.cos(az)), d: new THREE.Vector3(cE * Math.sin(az), sE, cE * Math.cos(az)) });
 const azAt = t => (36 + 3 * seg(t, 0, 2.5) + 13 * smr(seg(t, 2.5, 4.6)) - 9 * smr(seg(t, 16, 25))) * deg;
-// 전경 구도: 땅이 아니라 건물들이 화면에 꽉 차게 (동이 많아져도 건물이 작아지지 않게)
-const frames = {};
-function frameFor(n){
-  if (frames[n]) return frames[n];
-  const cE = Math.cos(ELEV), sE = Math.sin(ELEV), R2 = Math.SQRT2;
-  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, mx = 0, mz = 0;
-  for (let d = 0; d < n; d++) {
-    const p = dongPos(d); mx += p.x / n; mz += p.z / n;
-    for (const dx of [-BW / 2, BW / 2]) for (const dz of [-BD / 2, BD / 2]) for (const y of [0, BH + 1]) {
-      const sx = (p.x + dx - p.z - dz) / R2, sy = y * cE - (p.x + dx + p.z + dz) / R2 * sE;
-      x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
-    }
-  }
-  const ty = ((y0 + y1) / 2 + (mx + mz) / R2 * sE) / cE;
-  return (frames[n] = { x: mx, y: ty, z: mz, H: Math.max((x1 - x0) / 2 / (W / H) * 1.15, (y1 - y0) / 2 * 1.25) });
+const pxK = st => st.H * 2 / HPX;   // 화면 1px = 몇 m
+// 점들이 화면의 rect(px) 안에 꽉 차게
+function fitState(pts, az, R, zoom = 1){
+  const B = basis(az); let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, zs = 0;
+  pts.forEach(p => { const X = p.dot(B.r), Y = p.dot(B.u); x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y); zs += p.dot(B.d); });
+  const k = Math.max((x1 - x0) / (R.x1 - R.x0), (y1 - y0) / (R.y1 - R.y0)) * zoom;
+  const XT = (x0 + x1) / 2 - ((R.x0 + R.x1) / 2 - W / 2) * k, YT = (y0 + y1) / 2 + ((R.y0 + R.y1) / 2 - HPX / 2) * k;
+  return { T: B.r.clone().multiplyScalar(XT).addScaledVector(B.u, YT).addScaledVector(B.d, zs / pts.length), H: k * HPX / 2, az };
 }
-function wideState(t, grow){
-  const A = frameFor(dongsStart), B = frameFor(dongsEnd), k = grow;
-  const zoom = (1 + .1 * (1 - smr(seg(t, 0, 3)))) * (1 + .035 * seg(t, 16, 25));
-  return { x: lerp(A.x, B.x, k), y: lerp(A.y, B.y, k), z: lerp(A.z, B.z, k), H: Math.exp(lerp(Math.log(A.H), Math.log(B.H), k)) * zoom, sh: .17, az: azAt(t) };
+// 점 P가 화면 (px, py)에 오게
+function focusState(P, px, py, H, az){
+  const B = basis(az), k = H * 2 / HPX;
+  const XT = P.dot(B.r) - (px - W / 2) * k, YT = P.dot(B.u) + (py - HPX / 2) * k;
+  return { T: B.r.clone().multiplyScalar(XT).addScaledVector(B.u, YT).addScaledVector(B.d, P.dot(B.d)), H, az };
 }
-const lerpSt = (A, B, k) => ({ x: lerp(A.x, B.x, k), y: lerp(A.y, B.y, k), z: lerp(A.z, B.z, k), H: Math.exp(lerp(Math.log(A.H), Math.log(B.H), k)), sh: lerp(A.sh, B.sh, k), az: lerp(A.az, B.az, k) });
+const lerpSt = (A, B, k) => ({ T: A.T.clone().lerp(B.T, k), H: Math.exp(lerp(Math.log(A.H), Math.log(B.H), k)), az: lerp(A.az, B.az, k) });
+function toScreen(P, st){
+  const B = basis(st.az), k = pxK(st);
+  return { x: W / 2 + (P.dot(B.r) - st.T.dot(B.r)) / k, y: HPX / 2 - (P.dot(B.u) - st.T.dot(B.u)) / k };
+}
 function applyCam(st){
-  const tgt = new THREE.Vector3(st.x, st.y, st.z);
-  cam.position.copy(tgt).addScaledVector(camDir(st.az), 150);
-  cam.up.set(0, 1, 0); cam.lookAt(tgt);
-  const hw = st.H * W / H, off = st.sh * st.H;
-  cam.left = -hw; cam.right = hw; cam.top = st.H + off; cam.bottom = -st.H + off;
+  const B = basis(st.az);
+  cam.position.copy(st.T).addScaledVector(B.d, 150);
+  cam.up.set(0, 1, 0); cam.lookAt(st.T);
+  const hw = st.H * W / HPX;
+  cam.left = -hw; cam.right = hw; cam.top = st.H; cam.bottom = -st.H;
   cam.updateProjectionMatrix();
 }
-const winWorld = i => {
-  const D = dongs[dongOf(i)], k = i % PER_DONG, f = Math.floor(k / PER), u = k % PER;
-  return D.g.localToWorld(new THREE.Vector3((u - (PER - 1) / 2) * UW, PL + (f + .5) * FH + .03, BD / 2));
-};
+// 전경: 섬과 건물이 자막 아래 칸에 꽉 차게
+const WIDE = { x0: -50, x1: 1130, y0: 690, y1: 1620 };   // 섬 양쪽 모서리는 조금 잘려도 건물이 크게
+function wideState(t){
+  const L = layoutAt(t), hs = L.S / 2, pts = [];
+  [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b]) => pts.push(new THREE.Vector3(L.x + a * hs, 0, L.z + b * hs)));
+  for (let d = 0; d < ND; d++) {
+    if (!dongVisible(d, t)) continue;
+    const p = dongPos(d), top = PL + floorsAt(d, t) * FH + 1.0;
+    for (const dx of [-BW / 2, BW / 2]) for (const dz of [-BD / 2, BD / 2]) for (const y of [0, top]) pts.push(new THREE.Vector3(p.x + dx, y, p.z + dz));
+  }
+  const zoom = 1 + .5 * (1 - easeOut(seg(t, 0, 2.8)));   // 처음 2초: 단지 쪽으로 천천히 다가가요
+  return fitState(pts, azAt(t), WIDE, zoom);
+}
+// 하이라이트 창문: F = 창문 앞으로 다가감, R = 방이 나왔을 때 (조금 물러나서 건물이 뒤에 보이게)
+const Fst = (s, t) => focusState(winWorld(s.r.i), W / 2, 960, 3.0, azAt(t));
+const Rst = (s, t) => focusState(winWorld(s.r.i), W / 2, 700, 5.4 * (1 - .025 * seg(t, s.p1, s.q1)), azAt(t));
+// 16~20초: 새 창문들을 따라가요 (부드럽게 이어지는 길)
+const pos4 = list4.map(r => winWorld(r.i));
+const sig4 = Math.max(.3, .75 * step4);
+function path4(t){
+  const tc = clamp(t, t4[0], t4[n4 - 1]), v = new THREE.Vector3(); let ws = 0;
+  for (let j = 0; j < n4; j++) { const w = Math.exp(-Math.pow((tc - t4[j]) / sig4, 2)); v.addScaledVector(pos4[j], w); ws += w; }
+  return v.multiplyScalar(1 / ws);
+}
+const H4 = t => n4 > LABEL_MAX ? lerp(3.9, 5.2, smr(seg(t, t4[PACED], B4))) : 3.9;
+const st4 = t => focusState(path4(t), W / 2, 1000, H4(t), azAt(t));
+// 마지막: 빈 창문 크게
+const Est = t => focusState(winWorld(emptyIdx), W / 2, 1060, 1.65 * (1 - .06 * seg(t, T6 + .5, DUR)), azAt(t));
+
+function camAt(t, wide){
+  if (t >= T6 - .15) return lerpSt(wide, Est(t), smr(seg(t, T6 - .15, T6 + .5)));
+  if (!n4 && t >= T4 - .25) return lerpSt(nH ? Rst(slots[nH - 1], t) : wide, wide, smr(seg(t, T4 - .25, T4 + .6)));
+  if (n4 && t >= T4 - .25) {
+    const from = nH ? Rst(slots[nH - 1], t) : wide;
+    const near = lerpSt(from, st4(t), smr(seg(t, T4 - .25, T4 + .6)));
+    return t < T5 - .45 ? near : lerpSt(near, wide, smr(seg(t, T5 - .45, T5 + .35)));
+  }
+  for (let k = nH - 1; k >= 0; k--) {
+    const s = slots[k];
+    if (t < s.mv0) continue;
+    const from = k ? Rst(slots[k - 1], t) : wide;
+    if (t < s.arrive) return lerpSt(from, Fst(s, t), smr(seg(t, s.mv0, s.arrive)));
+    return lerpSt(Fst(s, t), Rst(s, t), smr(seg(t, s.p0, s.p1 + .3)));
+  }
+  return wide;
+}
+
+// 지금 카메라가 보고 있는 창문 (가까이 볼 때만)
+function focusAt(t){
+  if (t >= T6 - .15) return { P: winWorld(emptyIdx), d: dongOf(emptyIdx) };
+  if (n4 && t >= T4 - .25) { const P = path4(t); let best = 0, bd = 1e9; pos4.forEach((q, j) => { const e = q.distanceToSquared(P); if (e < bd) { bd = e; best = j; } }); return { P, d: dongOf(list4[best].i) }; }
+  for (let k = nH - 1; k >= 0; k--) if (t >= slots[k].mv0) return { P: winWorld(slots[k].r.i), d: dongOf(slots[k].r.i) };
+  return null;
+}
+function hideOccluders(st, wide, t){
+  if (st.H > .5 * wide.H) return;
+  const F = focusAt(t); if (!F) return;
+  const B = basis(st.az), pz = F.P.dot(B.d), ps = toScreen(F.P, st), v = new THREE.Vector3();
+  dongs.forEach((D, d) => {
+    if (d === F.d || !D.g.visible) return;
+    const p = dongPos(d), top = PL + Math.max(0, D.fl) * FH + 1.1;
+    let zmax = -1e9, x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    for (const dx of [-BW / 2 - .1, BW / 2 + .6]) for (const dz of [-BD / 2 - .1, BD / 2 + .1]) for (const y of [0, top]) {
+      v.set(p.x + dx, y, p.z + dz); zmax = Math.max(zmax, v.dot(B.d));
+      const q = toScreen(v, st); x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y);
+    }
+    if (zmax > pz + .3 && ps.x > x0 - 60 && ps.x < x1 + 60 && ps.y > y0 - 60 && ps.y < y1 + 60) D.g.visible = false;
+  });
+}
+
+/* ================= 방 배치 =================
+   방은 화면 가로의 75% (튕길 때도 80%를 넘지 않게), 가로 한가운데, 이름표 위 칸의 세로 가운데 */
+const ROOM_W = .75;
+let roomRect = null;
+function placeRoom(rm, s, st, t, cardTop){
+  const B = basis(st.az), k = pxK(st);
+  const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), st.az - Math.PI / 4 + (-.08 + .16 * seg(t, s.p1, s.q0)));
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; const v = new THREE.Vector3();
+  rm.corners.forEach(c => { v.copy(c).applyQuaternion(q); const X = v.dot(B.r), Y = v.dot(B.u); x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y); });
+  const top = 300, bot = cardTop - 34;
+  const full = Math.min(ROOM_W * W * k / (x1 - x0), (bot - top) * k / (y1 - y0));
+  const XT = st.T.dot(B.r), YT = st.T.dot(B.u), ZT = st.T.dot(B.d);
+  const cx = XT, cy = YT - ((top + bot) / 2 - HPX / 2) * k;
+  const wp = winWorld(s.r.i), wx = wp.dot(B.r), wy = wp.dot(B.u);
+  const out = seg(t, s.q0, s.q1);
+  const a = out > 0 ? 1 - smr(out) : backOut(seg(t, s.p0, s.p1)), m = out > 0 ? 1 - smr(out) : easeOut(seg(t, s.p0, s.p1));
+  const S = Math.max(.001, full * a);
+  const X = lerp(wx, cx, m) - S * (x0 + x1) / 2, Y = lerp(wy, cy, m) - S * (y0 + y1) / 2;
+  rm.group.position.copy(B.r).multiplyScalar(X).addScaledVector(B.u, Y).addScaledVector(B.d, ZT + 40);   // 다른 건물보다 늘 앞에
+  rm.group.quaternion.copy(q); rm.group.scale.setScalar(S);
+  rm.group.updateMatrixWorld(true);
+  roomRect = { l: W / 2 + (X + S * x0 - XT) / k, r: W / 2 + (X + S * x1 - XT) / k, t: HPX / 2 - (Y + S * y1 - YT) / k, b: HPX / 2 - (Y + S * y0 - YT) / k };
+  return a;
+}
 
 /* ================= 글자 (DOM) ================= */
 const $ = id => document.getElementById(id);
-const el = { cap: $('cap'), stat: $('stat'), tag: $('tag'), tagNo: $('tagNo'), tagName: $('tagName'), tagChips: $('tagChips'),
+const el = { cap1: $('cap1'), cap2: $('cap2'), stat: $('stat'), tag: $('tag'), tagNo: $('tagNo'), tagName: $('tagName'), tagChips: $('tagChips'),
   count: $('count'), countNum: $('countNum'), countNew: $('countNew'), goal: $('goal'), goalText: $('goalText'), goalFill: $('goalFill'), goalNum: $('goalNum'),
-  end: $('end'), hint: $('hint') };
+  empty: $('empty'), end: $('end'), hint: $('hint') };
+const stage = $('stage');
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const em = s => esc(s).replace(/\[(.+?)\]/g, '<em>$1</em>');   // [강조] → 노란 글씨
 function fitLine(node, maxW, maxPx, minPx){
@@ -359,24 +563,29 @@ function fitLine(node, maxW, maxPx, minPx){
   if (w > maxW) node.style.fontSize = Math.max(minPx, Math.floor(maxPx * maxW / w)) + 'px';
 }
 const TEXT_W = 830;   // 왼쪽 64px ~ 894px (오른쪽 15%는 비워둬요)
-function setCaption(box, l1, l2){
+function setCaption(box, l1, l2, maxPx = 84){
   box.innerHTML = '<div class="ln">' + em(l1) + '</div>' + (l2 ? '<div class="ln">' + em(l2) + '</div>' : '');
-  box.querySelectorAll('.ln').forEach(n => fitLine(n, TEXT_W, 84, 40));
+  box.querySelectorAll('.ln').forEach(n => fitLine(n, TEXT_W, maxPx, 40));
 }
-setCaption(el.cap, '[불 켜진 창문]은 전부', '[댓글 단 사람] 집이에요');
-setCaption(el.end, '댓글에 [직업+취미] 남기면', '다음 화에 [당신 방] 공개');
+const BIG = 143;   // 첫 2초 자막 = 예전(84px)의 1.7배 → 한 번에 두 줄씩 두 번에 나눠 보여줘요
+function setCaptions(){
+  setCaption(el.cap1, '[불 켜진]', '창문은 전부', BIG);
+  setCaption(el.cap2, '[댓글 단 사람]', '집이에요', BIG);
+  setCaption(el.empty, '이 집,', '아직 [비어 있어요]', 124);
+  setCaption(el.end, '댓글에 [직업+취미] 남기면', '다음 화에 [당신 방] 공개');
+}
+setCaptions();
 el.stat.innerHTML = '<span class="pill">🏠 <b>' + N.toLocaleString('ko-KR') + '세대</b> 입주 · <b>' + dayNo + '일차</b></span>';
-if (nextGoal) {
-  el.goalText.innerHTML = em('[' + nextGoal.at + '세대] 되면') + '<br>' + esc(nextGoal.name + josa(nextGoal.name, '이', '가') + ' ' + nextGoal.verb);
-} else el.goalText.innerHTML = em('[모든 시설 완성!]') + '<br>' + esc('다음 목표를 기다려요');
-el.goalText.querySelectorAll('br').length;
-el.countNew.textContent = newOnes.length ? '오늘 새 이웃 +' + newOnes.length : '';
+if (nextGoal) el.goalText.innerHTML = em('[' + nextGoal.at + '세대] 되면') + '<br>' + esc(nextGoal.name + josa(nextGoal.name, '이', '가') + ' ' + nextGoal.verb);
+else el.goalText.innerHTML = em('[모든 시설 완성!]') + '<br>' + esc('다음 목표를 기다려요');
+el.countNew.textContent = newOnes.length ? '오늘 새 이웃 +' + newOnes.length.toLocaleString('ko-KR') : '';
 
 const tagData = slots.map(s => {
   const r = s.r, jobE = (r.jobList && r.jobList[0]) || '', hobE = (r.hobList && r.hobList[0]) || '';
   return { no: unitName(r.i), name: '@' + r.id, chips: [[jobE, r.jobL], [hobE, r.hobL]].filter(c => c[1]) };
 });
 let tagShown = -1;
+const tagH = [];
 function showTag(k){
   if (tagShown === k) return;
   tagShown = k;
@@ -384,83 +593,119 @@ function showTag(k){
   const d = tagData[k];
   el.tagNo.textContent = d.no;
   el.tagName.innerHTML = '<span class="id">' + esc(d.name) + '</span><span class="nim"> 님의 방</span>';
-  fitLine(el.tagName, TEXT_W - 8, 80, 22);   // 아이디는 자르지 않고 글자를 줄여요
+  fitLine(el.tagName, TEXT_W - 8, 78, 22);   // 아이디는 자르지 않고 글자를 줄여요
   el.tagChips.innerHTML = d.chips.map(c => '<span class="chip">' + esc((c[0] ? c[0] + ' ' : '') + c[1]) + '</span>').join('');
-  el.tagChips.querySelectorAll('.chip').forEach(n => fitLine(n, el.tagChips.clientWidth || TEXT_W - 76, 46, 24));
+  el.tagChips.querySelectorAll('.chip').forEach(n => fitLine(n, el.tagChips.clientWidth || TEXT_W - 70, 42, 22));
+  tagH[k] = el.tag.offsetHeight;
 }
+function measureTags(){ tagShown = -2; slots.forEach((s, k) => showTag(k)); tagShown = -2; }
 const show = (node, a, dy = 24) => { node.style.opacity = a.toFixed(3); node.style.transform = 'translateY(' + ((1 - a) * dy).toFixed(1) + 'px)'; node.style.visibility = a > .001 ? 'visible' : 'hidden'; };
+
+// 새 주민 아이디 (창문 위·아래에 번갈아 잠깐 떴다 사라져요)
+const idEls = Array.from({ length: 6 }, () => { const e = document.createElement('div'); e.className = 'idtag'; stage.appendChild(e); return e; });
+function placeIds(t, st, yMin = 290){   // yMin: 세대수 카드 아래부터 (카드와 안 겹치게)
+  let used = 0;
+  const k = pxK(st);
+  for (let j = 0; j < n4 && used < idEls.length; j++) {
+    if (!lab4[j]) continue;
+    const a = fadeWin(t, t4[j] - .02, t4[j] + labDur, .14, .22);
+    if (a <= .001) continue;
+    const e = idEls[used++];
+    if (e.dataset.j !== String(j)) {
+      e.dataset.j = j; e.textContent = '@' + list4[j].id; e.style.fontSize = '52px';
+      if (e.offsetWidth > 780) e.style.fontSize = Math.max(20, Math.floor(52 * 780 / e.offsetWidth)) + 'px';   // 긴 아이디도 자르지 않아요
+    }
+    const w = e.offsetWidth, h = e.offsetHeight, P = toScreen(winWorld(list4[j].i), st);
+    const yUp = P.y - .2 * cE / k - 16 - h, yDown = P.y + .3 * cE / k + 14;
+    let x = P.x - w / 2, y = j % 2 === 0 && yUp >= yMin ? yUp : yDown;   // 위·아래 번갈아 (위가 모자라면 아래로)
+    x = clamp(x, 64, 894 - w); y = clamp(y, yMin, 1420 - h);
+    const pop = .82 + .18 * easeOut(seg(t, t4[j], t4[j] + .18));
+    e.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) scale(' + pop.toFixed(3) + ')';
+    e.style.opacity = a.toFixed(3); e.style.visibility = 'visible';
+  }
+  for (let i = used; i < idEls.length; i++) { idEls[i].style.visibility = 'hidden'; idEls[i].style.opacity = '0'; idEls[i].dataset.j = ''; }
+}
 
 /* ================= 한 장면 그리기 ================= */
 let curT = 0;
 function renderAt(tIn){
-  const t = Math.max(0, Math.min(DUR, +tIn || 0));
+  const t = clamp(+tIn || 0, 0, DUR);
   curT = t;
-  // 4동이 새로 지어지는 장면 (새 주민 때문에 동이 늘 때)
-  const grow = dongsEnd > dongsStart ? smr(seg(t, 16.0, 17.2)) : 1;
-  const ndNow = dongsEnd > dongsStart && grow < 1 ? dongsStart : dongsEnd;
-  dongs.forEach((D, d) => { const born = d < dongsStart ? 1 : grow; D.g.visible = born > .001; D.g.scale.set(1, Math.max(.001, born), 1); });
-  const S = lerp(islandSize(dongsStart), islandSize(dongsEnd), grow);
-  ground.scale.set(S, 1, S);
-  if (decoFor !== ndNow) buildDeco(ndNow);
-  plotMark.position.set(S / 2 - 2.6, 0, S / 2 - 2.6);
-  const pm = smr(seg(t, 20.2, 20.8)) * (1 - seg(t, 24.6, 25));
+  // 동·층 (새 주민이 들어오면 층이 올라가고, 꽉 차면 다음 동이 지어져요)
+  let winTotal = 0;
+  dongs.forEach((D, d) => {
+    const vis = dongVisible(d, t);
+    D.g.visible = vis;
+    if (!vis) return;
+    const f = floorsAt(d, t);
+    setFloors(D, f);
+    D.base.scale.y = F0[d] > 0 ? 1 : Math.max(.001, smr(seg(t, GROW0, GROW0 + .3)));
+    winTotal += clamp(Math.floor(f + .15), 0, FMAX) * PER;
+  });
+  const L = layoutAt(t);
+  ground.position.set(L.x, 0, L.z); ground.scale.set(L.S, clamp(.45 + L.S / 36, .7, 1), L.S);
+  const ndDeco = dongsEnd > dongsStart && t >= GROW1 ? dongsEnd : dongsStart;
+  if (decoFor !== ndDeco) buildDeco(ndDeco);
+  const phi = Math.PI / 2 - azAt(t);   // 카메라 쪽 방향 (땅 위에서 잰 각도)
+  clouds.forEach(c => { const u = c.userData, dist = L.S * .72 + 4 + u.rf * 6, dr = u.speed * t * .8, a = phi + u.a;
+    c.position.set(L.x + Math.cos(a) * dist + dr, -5 - u.hf * 6 * clamp(L.S / 18, .6, 1.3) + Math.sin(t * .6 + u.a) * .3, L.z + Math.sin(a) * dist - dr);
+    c.scale.setScalar(u.s * clamp(L.S / 18, .6, 1.2)); });
+  // 다음 목표 자리 · 빈 창문 테두리
+  const pm = smr(seg(t, 20.2, 20.8)) * (1 - seg(t, T6 - .2, T6 + .2));
   plotMark.visible = pm > .01 && !!nextGoal; plotMark.scale.set(1, Math.max(.01, pm) * (1 + .25 * Math.sin(t * 6) * pm), 1);
-  clouds.forEach(c => { const u = c.userData, d = u.speed * t * .8; c.position.set(u.base.x + d, u.base.y + Math.sin(t * .6 + u.base.x) * .3, u.base.z - d); });
+  const ek = smr(seg(t, T6 + .15, T6 + .45));
+  emptyMark.visible = ek > .01;
+  emptyMark.scale.setScalar(Math.max(.01, ek) * (1 + .06 * Math.sin((t - T6) * 7)));
+  emptyMat.color.copy(GOLD).multiplyScalar(.75 + .25 * Math.sin((t - T6) * 7));
 
   // 카메라
-  const wide = wideState(t, grow);
-  let st = wide, activeRoom = -1, roomK = 0;
-  slots.forEach((s, k) => {
-    if (t < s.s0 || t > s.s1) return;
-    const wp = winWorld(s.r.i);
-    const F = { x: wp.x, y: wp.y, z: wp.z, H: 3.4, sh: -.16, az: wide.az };
-    const R = { x: wp.x, y: wp.y, z: wp.z, H: 7.0, sh: -.27, az: wide.az };
-    if (t < s.a1) st = lerpSt(wide, F, smr(seg(t, s.s0, s.a1)));
-    else if (t < s.a1 + .55) st = lerpSt(F, R, smr(seg(t, s.a1, s.a1 + .55)));
-    else if (t < s.r0) { st = { ...R, H: R.H * (1 - .03 * seg(t, s.a1 + .55, s.r0)) }; }
-    else st = lerpSt(R, wide, smr(seg(t, s.r0, s.s1)));
-    const up = seg(t, s.a1 - .05, s.a1 + .5), down = seg(t, s.r0, s.r0 + .4);
-    roomK = up < 1 ? backOut(up) * (up > 0 ? 1 : 0) : 1 - smr(down);
-    if (roomK > .002) activeRoom = k;
-  });
+  const wide = wideState(t), st = camAt(t, wide);
   applyCam(st);
-  // 방 튀어나오기
-  rooms.forEach((rm, k) => {
-    const on = k === activeRoom;
-    rm.group.visible = on;
-    if (!on) return;
-    const s = slots[k], wp = winWorld(s.r.i), sc = Math.max(.02, roomK);
-    rm.group.scale.setScalar(sc);
-    rm.group.rotation.y = st.az - 45 * deg + (-.08 + .16 * seg(t, s.a1, s.r0));
-    rm.group.position.copy(wp).addScaledVector(camDir(st.az), 14).add(new THREE.Vector3(0, -1.0 * sc, 0));
-    rm.group.updateMatrixWorld(true);
+  hideOccluders(st, wide, t);
+
+  // 방 튀어나오기 (그 창문에서 나와서 화면 가운데로)
+  let active = -1;
+  slots.forEach((s, k) => { if (t >= s.p0 && t < s.q1) active = k; });
+  roomRect = null;
+  rooms.forEach((rm, k) => { rm.group.visible = k === active; });
+  if (active >= 0) {
+    const rm = rooms[active], s = slots[active];
+    if (!tagH[active]) measureTags();
+    const a = placeRoom(rm, s, st, t, HPX - 530 - (tagH[active] || 320));
+    rm.group.visible = true;
     roomLight.position.copy(rm.group.localToWorld(rm.lamp.clone()));
-    roomLight.intensity = 2.2 * clamp01(roomK); roomLight.distance = 7 * sc;
-  });
-  if (activeRoom < 0) roomLight.intensity = 0;
+    roomLight.intensity = 2.2 * clamp01(a); roomLight.distance = 7 * rm.group.scale.x;
+    const B = basis(st.az), hw = st.H * W / HPX;
+    dimPlane.position.copy(st.T).addScaledVector(B.d, 30); dimPlane.quaternion.copy(cam.quaternion);
+    dimPlane.scale.set(hw * 2.4, st.H * 2.4, 1); dimMat.opacity = .45 * clamp01(a); dimPlane.visible = true;
+  } else { roomLight.intensity = 0; dimPlane.visible = false; }
   updateWindows(t);
-  bloom.strength = .85 - .5 * litCount(t) / (dongsEnd * PER_DONG);   // 불 켜진 창이 많을수록 번짐을 줄여요
+  // 불 켜진 창이 많을수록, 창문에 가까이 갈수록 번짐을 줄여요 (가까이선 창이 커서 화면이 뿌옇게 돼요)
+  bloom.strength = (.85 - .5 * litCount(t) / Math.max(1, winTotal)) * Math.pow(clamp(st.H / wide.H, .12, 1), .7);
 
   // 글자
-  show(el.cap, fadeWin(t, .15, 2.45, .35, .3));
+  show(el.cap1, fadeWin(t, .1, 1.3, .22, .14), 30);
+  show(el.cap2, fadeWin(t, 1.3, 2.5, .18, .3), 30);
   show(el.stat, fadeWin(t, 2.55, 4.0, .3, .25), 16);
   let tagA = 0, tagK = -1;
-  slots.forEach((s, k) => { const a = fadeWin(t, s.a1 + .25, s.r0 + .15, .3, .3); if (a > tagA) { tagA = a; tagK = k; } });
+  slots.forEach((s, k) => { const a = easeOut(seg(t, s.tagIn, s.tagIn + .25)) * (1 - seg(t, s.q0 - .05, s.q0 + .2)); if (a > tagA) { tagA = a; tagK = k; } });
   if (tagK >= 0) showTag(tagK);
-  show(el.tag, tagA, 30);
-  const cA = fadeWin(t, 16.1, 19.95, .3, .3);
+  show(el.tag, tagA, 70);   // 이름표는 방이 다 나오기 0.3초 전에 먼저 올라와요
+  const cA = n4 ? fadeWin(t, T4 + .1, T5 - .05, .3, .3) : 0;
   show(el.count, cA, 16);
   if (cA > 0) el.countNum.textContent = litCount(t).toLocaleString('ko-KR');
-  const gA = fadeWin(t, 20.1, 22.95, .3, .3);
+  placeIds(t, st, cA > .02 ? 300 + el.count.offsetHeight + 16 : 290);
+  const gA = fadeWin(t, T5 + .1, T6 - .1, .3, .3);
   show(el.goal, gA, 16);
   if (gA > 0) {
     const target = nextGoal ? nextGoal.at : Math.max(N, 1);
     const frac = nextGoal ? (N - prevAt) / (target - prevAt) : 1;
-    const k = smr(seg(t, 20.4, 21.8));
+    const k = smr(seg(t, T5 + .4, T5 + 1.8));
     el.goalFill.style.width = (Math.max(.02, clamp01(frac)) * k * 100).toFixed(2) + '%';
     el.goalNum.textContent = Math.round(lerp(prevAt, N, k)).toLocaleString('ko-KR') + ' / ' + target.toLocaleString('ko-KR') + '세대';
   }
-  show(el.end, fadeWin(t, 23.1, 99, .4, .3));
+  show(el.empty, fadeWin(t, T6 + .15, T6 + 1.15, .22, .15), 24);
+  show(el.end, fadeWin(t, T6 + 1.15, 99, .2, .3), 24);
 
   renderer.info.reset();
   composer.render();
@@ -468,24 +713,22 @@ function renderAt(tIn){
 }
 
 /* ================= 화면 크기 · 후처리 ================= */
-const rt = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, samples: 4 });
+const rt = new THREE.WebGLRenderTarget(W, HPX, { type: THREE.HalfFloatType, samples: 4 });
 const composer = new EffectComposer(renderer, rt);
 composer.addPass(new RenderPass(scene, cam));
-const bloom = new UnrealBloomPass(new THREE.Vector2(W / 2, H / 2), .8, .55, .95);
+const bloom = new UnrealBloomPass(new THREE.Vector2(W / 2, HPX / 2), .8, .55, .95);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
-const stage = $('stage');
 function fit(){
   const vw = window.innerWidth, vh = window.innerHeight;
-  const s = Math.min(vw / W, vh / H);
-  stage.style.transform = 'translate(' + ((vw - W * s) / 2).toFixed(1) + 'px,' + ((vh - H * s) / 2).toFixed(1) + 'px) scale(' + s + ')';
+  const s = Math.min(vw / W, vh / HPX);
+  stage.style.transform = 'translate(' + ((vw - W * s) / 2).toFixed(1) + 'px,' + ((vh - HPX * s) / 2).toFixed(1) + 'px) scale(' + s + ')';
   const pr = Math.max(.35, Math.min(window.devicePixelRatio || 1, 2) * s);
-  renderer.setPixelRatio(pr); renderer.setSize(W, H, false);
-  composer.setPixelRatio(pr); composer.setSize(W, H);
+  renderer.setPixelRatio(pr); renderer.setSize(W, HPX, false);
+  composer.setPixelRatio(pr); composer.setSize(W, HPX);
 }
 
 /* ================= 재생 ================= */
-const qs = new URLSearchParams(location.search);
 const tParam = qs.has('t') ? parseFloat(qs.get('t')) : NaN;
 let playing = false, t0 = 0, from = 0;
 function loop(now){
@@ -506,17 +749,19 @@ window.addEventListener('keydown', e => { if (e.code === 'Space' || e.key === 'E
 window.addEventListener('resize', () => { fit(); renderAt(curT); });
 
 window.renderAt = renderAt;
-window.REEL = { duration: DUR, residents: N, highlights: highlights.map(r => r.id), dongs: dongsEnd, day: dayNo, nextGoal,
+window.REEL = { duration: DUR, demo: DEMO, residents: N, newToday: newOnes.length, highlights: highlights.map(r => r.id), dongs: { start: dongsStart, end: dongsEnd },
+  floors: { start: F0.slice(), end: F1.slice() }, day: dayNo, nextGoal, emptyUnit: unitName(emptyIdx),
+  timeline: { slots: slots.map(s => ({ id: s.r.id, unit: unitName(s.r.i), roomFull: s.p1, tagIn: s.tagIn })), newWindows: list4.map((r, j) => ({ id: r.id, t: +t4[j].toFixed(2), label: lab4[j] })), flash: flash4 },
+  roomRect: () => roomRect && { ...roomRect },
   info: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, t: curT, playing }) };
 
 (async () => {
   try { await Promise.all(['500', '700', '800', '900'].map(w => document.fonts.load(w + ' 60px Pretendard', '랜선아파트세대'))); } catch (e) {}
   fit();
-  // 폰트가 늦게 오면 옆벽 글씨를 다시 그려요
-  dongs.forEach((D, d) => { const lab = D.g.children.find(m => m.material && m.material.map && m.geometry.type === 'PlaneGeometry'); if (lab) { lab.material.map.dispose(); lab.material.map = dongTexture((d + 1) + '동'); } });
-  setCaption(el.cap, '[불 켜진 창문]은 전부', '[댓글 단 사람] 집이에요');
-  setCaption(el.end, '댓글에 [직업+취미] 남기면', '다음 화에 [당신 방] 공개');
-  tagShown = -2;
+  // 폰트가 늦게 오면 옆벽 글씨·자막을 다시 그려요
+  dongs.forEach((D, d) => { D.label.material.map.dispose(); D.label.material.map = dongTexture((d + 1) + '동'); });
+  setCaptions();
+  measureTags();
   renderAt(Number.isFinite(tParam) ? tParam : 0);
   if (Number.isFinite(tParam)) el.hint.style.display = 'none';
   document.body.classList.add('ready');
