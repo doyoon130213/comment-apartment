@@ -1,0 +1,357 @@
+/* 🎮 랜선아파트 게임 (game.html) — 1단계: 단지 둘러보기 · 내 집 찾기 · 방 보기 · 공유 링크
+   단지·방은 릴스(reel.html)와 같은 코드(js/world, js/reel-props.js)로 지어요 → 영상에서 본 그 아파트 그대로.
+   서버 없이 GitHub Pages에서만 돌아가요 (로그인·채팅·결제 없음, 기록은 이 휴대폰에만).
+   · ?id=아이디 → 그 사람 방으로 바로 (공유 링크)   · ?demo=150 → 가짜 주민 150명 (실제 명단은 그대로) */
+import * as THREE from 'three';
+import { makeGrid, pickResidents, dayMs, skyTexture, addLights, createRenderer, createComposer, bloomFor, dongTexture, basis, PL, FH, BD } from '../world/index.js';
+import { buildComplex } from './complex.js';
+import { createRig, AZ0 } from './camera.js';
+import { createMinimap } from './minimap.js';
+import { createRoomView } from './room.js';
+import { $, esc, clamp, toast, showSheet, closeSheet, sheetOpen, shareLink } from './ui.js';
+
+const CFG = Object.assign({ name: '랜선아파트', startDate: '', instagram: '', milestones: [], reel: {} }, window.APT_CONFIG || {});
+const core = window.AptCore;
+const qs = new URLSearchParams(location.search);
+const { residents, demoOn, demo } = pickResidents(qs, core, CFG);
+const N = residents.length;
+const G = makeGrid(CFG);
+const idNorm = core ? core.idNorm : s => String(s || '').toLowerCase().trim().replace(/^@+/, '').replace(/\s+/g, '');
+const byKey = new Map(residents.map(r => [r.key, r]));
+const wrapPi = a => Math.atan2(Math.sin(a), Math.cos(a));
+const deg = Math.PI / 180;
+const nowS = () => performance.now() / 1000;
+window.GAME = { started: true, ready: false };
+
+// ○일차 = 오늘 - 시작일(config.startDate) + 1
+const startMs = dayMs(CFG.startDate);
+const today = new Date(), todayMs = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+const dayNo = Number.isFinite(startMs) ? Math.max(1, Math.round((todayMs - startMs) / 864e5) + 1) : 1;
+const dayIn = r => { const d = dayMs(r.date); return Number.isFinite(d) && Number.isFinite(startMs) ? Math.max(1, Math.round((d - startMs) / 864e5) + 1) : 0; };
+
+$('topName').textContent = CFG.name; $('homeName').textContent = CFG.name;
+$('topDay').textContent = dayNo.toLocaleString('ko-KR') + '일차'; $('topPop').textContent = N.toLocaleString('ko-KR') + '명';
+document.title = CFG.name + ' — 단지 둘러보기';
+
+const canvas = $('gl');
+let renderer = null;
+try { renderer = createRenderer(canvas); } catch (e) { renderer = null; }
+if (!renderer) $('loadMsg').innerHTML = '이 기기에서는 3D 단지를 볼 수 없어요<br><small>다른 브라우저로 열어 주세요</small>';
+else {
+  try { boot(); }
+  catch (e) { console.error(e); $('loadMsg').innerHTML = '단지를 짓다가 문제가 생겼어요<br><small>새로고침해 주세요</small>'; }
+}
+
+function boot(){
+  renderer.info.autoReset = false;
+  const scene = new THREE.Scene();
+  addLights(scene);
+  const complex = buildComplex(scene, G, residents, core);
+  const rig = createRig(canvas);
+  const room = createRoomView(scene, rig, core, canvas);
+  const { L } = complex;
+  rig.setBounds({ x0: L.x - L.S / 2, x1: L.x + L.S / 2, z0: L.z - L.S / 2, z1: L.z + L.S / 2 });
+
+  /* ---------- 화면 크기 · 화질 ---------- */
+  let W = Math.max(1, window.innerWidth), H = Math.max(1, window.innerHeight);
+  const slow = (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 3;
+  let prMax = slow ? 1.5 : 2;   // 픽셀 비율 최대 2 (느린 기기는 1.5)
+  const canHalf = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
+  const { composer, bloom } = createComposer(renderer, scene, rig.cam, W, H, canHalf ? THREE.HalfFloatType : THREE.UnsignedByteType);
+  bloom.enabled = canHalf;   // 창문 빛 번짐 (못 쓰는 기기는 끄고 그려요)
+  let wideH = 10, skyTex = null, skyAsp = 0, needs = true, mapDirty = true;
+  const insets = () => ({ top: $('top').getBoundingClientRect().bottom, bottom: $('menu').getBoundingClientRect().top });
+
+  function setSky(){
+    const asp = W / H;
+    if (skyTex && Math.abs(asp - skyAsp) < .02) return;
+    if (skyTex) skyTex.dispose();
+    skyAsp = asp; skyTex = skyTexture(core, Math.round(clamp(480 * asp, 120, 1400)), 480);   // 화면 비율 그대로 (늘어나 보이지 않게)
+    scene.background = skyTex;
+  }
+  function resize(){
+    W = Math.max(1, window.innerWidth); H = Math.max(1, window.innerHeight);
+    const pr = Math.min(window.devicePixelRatio || 1, prMax);
+    renderer.setPixelRatio(pr); renderer.setSize(W, H, false);
+    composer.setPixelRatio(pr); composer.setSize(W, H);
+    rig.resize(W, H);
+    setSky();
+    const ws = wideState(AZ0);
+    wideH = ws.H; rig.setScale(ws.H, ws.H * 1.7);   // 전경보다 1.7배까지 멀리, 창문이 손가락보다 클 때까지 가까이
+    minimap.resize(); mapDirty = true;
+    if (mode === 'room') room.relayout(roomArea());
+    if (mode === 'home') startPano(rig.state().az);   // 돌던 방향 그대로 이어서
+    needs = true;
+  }
+
+  /* ---------- 시점 ---------- */
+  const maxTop = () => Math.max(...complex.F.map(f => PL + f * FH + 1.0));
+  function islandPoints(){
+    const hs = L.S / 2, pts = [];
+    [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b]) => pts.push(new THREE.Vector3(L.x + a * hs, 0, L.z + b * hs)));
+    for (let d = 0; d < complex.ND; d++) {
+      const p = G.dongPos(d), top = PL + complex.F[d] * FH + 1.0;
+      for (const dx of [-G.BW / 2, G.BW / 2]) for (const dz of [-BD / 2, BD / 2]) for (const y of [0, top]) pts.push(new THREE.Vector3(p.x + dx, y, p.z + dz));
+    }
+    return pts;
+  }
+  // 전경: 섬과 건물이 위 띠와 아래 메뉴 사이에 꽉 차게 (릴스 전경처럼 섬 양쪽 모서리는 살짝 잘려도 돼요)
+  function wideState(az = AZ0){
+    const ins = insets();
+    return rig.fit(islandPoints(), az, { x0: -.02 * W, x1: 1.02 * W, y0: ins.top + 14, y1: ins.bottom - 18 }, 1, 0);
+  }
+  // 첫 화면: 어느 방향으로 돌아도 섬이 제목과 버튼 사이에 들어오게
+  function panoParams(){
+    const tb = document.querySelector('.htitle').getBoundingClientRect(), bb = document.querySelector('.hbtns').getBoundingClientRect();
+    const y0 = tb.bottom + 8, y1 = Math.max(y0 + 80, bb.top - 8), x0 = 6, x1 = W - 6;
+    const pts = islandPoints(), C = new THREE.Vector3(L.x, maxTop() * .3, L.z), v = new THREE.Vector3();
+    let k = 0;
+    for (let s = 0; s < 24; s++) {
+      const B = basis(s / 24 * Math.PI * 2); let mx = 0, my = 0;
+      pts.forEach(p => { v.copy(p).sub(C); mx = Math.max(mx, Math.abs(v.dot(B.r))); my = Math.max(my, Math.abs(v.dot(B.u))); });
+      k = Math.max(k, mx / ((x1 - x0) / 2), my / ((y1 - y0) / 2));
+    }
+    return { C, H: k * H / 2, px: W / 2, py: (y0 + y1) / 2 };
+  }
+  function startPano(az = AZ0){ const p = panoParams(); rig.startPano(p.C, p.H, p.px, p.py, az); }
+  // 창문 앞 (방이 그 창문에서 나와요). 창문이 안 보이는 뒤쪽에서 보고 있었으면 앞으로 돌아와요
+  function windowState(i){
+    const P = G.winWorld(i), ins = insets();
+    let az = rig.state().az;
+    if (Math.abs(wrapPi(az)) > 70 * deg) az = AZ0;
+    return rig.focus(P, W / 2, ins.top + (ins.bottom - ins.top) * .38, 3.2, az);
+  }
+  // 동 하나가 화면에 꽉 차게 (멀리서 건물을 눌렀을 때)
+  function dongState(d){
+    const p = G.dongPos(d), top = PL + complex.F[d] * FH + 1.0, pts = [];
+    for (const dx of [-G.BW / 2 - .2, G.BW / 2 + .7]) for (const dz of [-BD / 2 - .2, BD / 2 + .3]) for (const y of [0, top]) pts.push(new THREE.Vector3(p.x + dx, y, p.z + dz));
+    const ins = insets();
+    let az = rig.state().az;
+    if (Math.abs(wrapPi(az)) > 70 * deg) az = AZ0;
+    const st = rig.fit(pts, az, { x0: 20, x1: W - 20, y0: ins.top + 24, y1: ins.bottom - 136 }, 1, PL + complex.F[d] * FH * .5);
+    st.H = Math.max(st.H, 1.6);
+    return st;
+  }
+  const roomArea = () => ({ top: insets().top + 10, bottom: $('rmHint').getBoundingClientRect().top - 4 });
+
+  /* ---------- 미니맵 ---------- */
+  const minimap = createMinimap($('minimap'), complex, rig, AZ0, () => { const ins = insets(); return { x0: 0, x1: W, y0: ins.top, y1: ins.bottom }; }, (x, z) => {
+    if (mode !== 'explore') return;
+    const st = rig.state(), ins = insets();
+    rig.flyTo(rig.focus(new THREE.Vector3(x, 0, z), W / 2, (ins.top + ins.bottom) / 2, st.H, st.az));
+  });
+
+  /* ---------- 모드: home(첫 화면) · explore(둘러보기) · toRoom(창문으로 가는 중) · room(방 보기) ---------- */
+  let mode = 'loading', roomPrev = null, hinted = false;
+  function setMode(m){
+    mode = m;
+    document.body.dataset.mode = m;
+    rig.setMode(m === 'explore' ? 'free' : m === 'home' ? 'pano' : 'locked');
+    document.querySelectorAll('#menu button').forEach(b => b.classList.toggle('on', (m === 'explore' && b.dataset.tab === 'explore') || ((m === 'room' || m === 'toRoom') && b.dataset.tab === 'find')));
+    mapDirty = true; needs = true;
+  }
+  function goHome(){ setMode('home'); startPano(); }
+  function goExplore(){
+    if (mode === 'room' || mode === 'toRoom') { leaveRoom(); return; }
+    if (mode === 'explore') return;
+    setMode('explore');
+    rig.flyTo(wideState(AZ0), 1.0);
+    showHint();
+  }
+  function showHint(){
+    if (hinted) return;
+    hinted = true;
+    const touch = window.matchMedia && matchMedia('(pointer: coarse)').matches;
+    toast(touch ? '끌어서 이동 · 두 손가락으로 확대·회전' + (N ? '\n불 켜진 창문을 눌러 보세요' : '') : '드래그 이동 · 휠 확대 · 오른쪽 드래그 회전' + (N ? '\n불 켜진 창문을 눌러 보세요' : ''), 4200);
+  }
+
+  /* ---------- 방 보기 ---------- */
+  const neighbor = (i, dir) => { const j = i + dir; return j < 0 || j >= N || G.dongOf(j) !== G.dongOf(i) || G.floorOf(j) !== G.floorOf(i) ? null : residents[j]; };
+  const roomInfo = r => ({ unit: G.unitName(r.i), first: r.i === 0, day: dayIn(r), prev: neighbor(r.i, -1), next: neighbor(r.i, 1) });
+  async function openResident(r, { fast = false } = {}){
+    closeSheet();
+    if (mode !== 'room' && mode !== 'toRoom') roomPrev = mode === 'explore' && !rig.flying() ? rig.state() : wideState(AZ0);   // 방을 닫으면 돌아올 시점
+    if (room.isOpen()) room.close(true);
+    setMode('toRoom');
+    complex.flash(r.i);
+    const ok = await rig.flyTo(windowState(r.i), fast ? .45 : .8);
+    if (!ok || mode !== 'toRoom') return;
+    setMode('room');
+    $('rmHint').classList.toggle('off', !!fast);
+    room.fillTag(r, roomInfo(r));
+    room.open(r, G.winWorld(r.i), roomArea(), nowS(), () => $('rmHint').classList.add('off'));
+    setURL(r.id);
+  }
+  function leaveRoom(){
+    room.close(false, nowS());
+    setMode('explore');
+    rig.flyTo(roomPrev || wideState(AZ0));
+    roomPrev = null;
+    setURL(null);
+  }
+  function setURL(id){
+    try {
+      const p = new URLSearchParams(location.search);
+      if (id) p.set('id', id); else p.delete('id');
+      const s = p.toString();
+      history.replaceState(null, '', location.pathname + (s ? '?' + s : '') + location.hash);
+    } catch (e) { /* 주소를 못 바꾸는 브라우저 */ }
+  }
+  const shareURL = r => { const p = new URLSearchParams(); p.set('id', r.id); if (demoOn) p.set('demo', String(demo)); return location.href.split(/[?#]/)[0] + '?' + p.toString(); };
+  async function shareRoom(){
+    const r = room.current(); if (!r) return;
+    await shareLink(shareURL(r), CFG.name, CFG.name + ' ' + G.unitName(r.i) + ' — @' + r.id + ' 님의 방에 놀러 오세요 🏠');
+  }
+
+  /* ---------- 내 집 찾기 ---------- */
+  function openSearch(){
+    if (mode === 'home') { setMode('explore'); rig.flyTo(wideState(AZ0), 1.0); }
+    showSheet('search', null);
+    renderResults();
+    try { $('q').focus({ preventScroll: true }); } catch (e) { /* */ }
+  }
+  function renderResults(){
+    const box = $('results');
+    if (!N) { box.innerHTML = '<p class="empty">아직 입주민이 없어요.<br>첫 번째 입주자가 되어 보세요! 🏠</p><button class="btn primary" data-act="apply">✍️ 입주 신청 방법</button>'; return; }
+    const q = idNorm($('q').value);
+    let list, head = '';
+    if (!q) { list = residents.slice(-8).reverse(); head = '<div class="rhead">최근 입주한 이웃</div>'; }
+    else list = residents.filter(r => r.key.includes(q)).sort((a, b) => (b.key.startsWith(q) - a.key.startsWith(q)) || a.i - b.i).slice(0, 40);
+    if (!list.length) { box.innerHTML = '<p class="empty">‘@' + esc(q) + '’ 아이디는 아직 없어요.<br>인스타 댓글로 입주 신청하면 다음 화에 방이 생겨요</p><button class="btn primary" data-act="apply">✍️ 입주 신청 방법</button>'; return; }
+    box.innerHTML = head + list.map(r => {
+      const at = q ? r.key.indexOf(q) : -1;
+      const idH = at >= 0 ? esc(r.id.slice(0, at)) + '<em>' + esc(r.id.slice(at, at + q.length)) + '</em>' + esc(r.id.slice(at + q.length)) : esc(r.id);
+      return '<button class="res" data-pick="' + r.i + '"><b>@' + idH + '</b><span>' + esc([G.unitName(r.i), r.jobL, r.hobL].filter(Boolean).join(' · ')) + '</span></button>';
+    }).join('');
+  }
+  $('q').addEventListener('input', renderResults);
+  $('q').addEventListener('keydown', e => { if (e.key === 'Enter') { const f = $('results').querySelector('[data-pick]'); if (f) f.click(); } });
+
+  /* ---------- 창 내용 ---------- */
+  function applyHTML(){
+    const ig = String(CFG.instagram || '').trim().replace(/^@+/, '');
+    return '<h2>✍️ 입주 신청은 인스타 댓글로</h2>' +
+      '<p class="big">인스타 최신 릴스에 <em>\'직업 / 취미\'</em> 댓글<br>→ 다음 화에 <em>내 방 공개</em></p>' +
+      '<div class="cmt"><i class="av"></i><div><div class="who">예시 댓글</div><div class="txt">간호사 / 캠핑</div></div></div>' +
+      '<ul class="notes"><li>직업·취미에 맞춰 방을 꾸며 드려요</li><li>댓글 1개 = 1세대 · 입주 순서대로 호수가 정해져요</li><li>욕설·광고·전화번호 같은 개인정보가 든 댓글은 넣지 않아요</li></ul>' +
+      (ig ? '<a class="btn primary" href="https://www.instagram.com/' + encodeURIComponent(ig) + '/" target="_blank" rel="noopener">📷 인스타 @' + esc(ig) + ' 열기</a>' : '<p class="muted">인스타 계정은 곧 알려 드릴게요</p>') +
+      '<button class="btn ghost" data-close>닫기</button>';
+  }
+  function gamesHTML(){
+    const list = [['📦', '택배 배달', '경비실 · 40초'], ['♻️', '분리수거', '분리수거장 · 45초'], ['🐈', '길고양이 찾기', '단지 곳곳 · 90초']];
+    return '<h2>🎮 미니게임</h2><p class="muted">곧 문을 열어요! 조금만 기다려 주세요</p>' +
+      list.map(([e, n, s]) => '<div class="game"><span class="ge">' + e + '</span><div><b>' + n + '</b><small>' + s + '</small></div><span class="soon">곧 열려요</span></div>').join('') +
+      '<button class="btn ghost" data-close>닫기</button>';
+  }
+  function showVacancy(i){
+    complex.flash(i, 'gold');
+    const k = i - N + 1;
+    showSheet('sheet', '<div class="unitchip">' + esc(G.unitName(i)) + '</div><h2>빈집이에요 · 인스타 댓글로 입주 신청</h2>' +
+      (k <= 1 ? '<p class="big">✨ 다음 입주자가 들어올 <em>바로 그 집</em>이에요</p>' : '<p>앞으로 <em>' + k.toLocaleString('ko-KR') + '번째</em> 입주자가 살게 될 집이에요</p>') +
+      '<button class="btn primary" data-act="apply">✍️ 입주 신청 방법</button><button class="btn ghost" data-close>닫기</button>');
+  }
+
+  /* ---------- 누르기 ---------- */
+  document.addEventListener('click', e => {
+    const pick = e.target.closest('[data-pick]');
+    if (pick) { openResident(residents[+pick.dataset.pick]); return; }
+    if (e.target.closest('[data-close]')) { closeSheet(); return; }
+    const b = e.target.closest('[data-act]');
+    if (!b || b.disabled) return;
+    switch (b.dataset.act) {
+      case 'find': openSearch(); break;
+      case 'explore': closeSheet(); goExplore(); break;
+      case 'games': showSheet('sheet', gamesHTML()); break;
+      case 'apply': showSheet('sheet', applyHTML()); break;
+      case 'wide': rig.flyTo(wideState(AZ0)); break;
+      case 'prev': case 'next': { const r = room.current(), n = r && neighbor(r.i, b.dataset.act === 'prev' ? -1 : 1); if (n) openResident(n, { fast: true }); break; }
+      case 'share': shareRoom(); break;
+      case 'back': leaveRoom(); break;
+    }
+  });
+  // 단지에서 창문·건물 누르기 (끌기와 구분: 조금만 움직이고 금방 뗀 것만)
+  // 실제 동작은 click에서 해요 → 손을 뗀 자리에 바로 창이 떠도 그 창이 같은 click에 닫히지 않아요
+  let tap = null, tapAt = 0;
+  canvas.addEventListener('pointerdown', e => { tap = e.isPrimary ? { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId } : null; tapAt = 0; });
+  canvas.addEventListener('pointerup', e => {
+    if (!tap || e.pointerId !== tap.id) return;
+    if (Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 10 && performance.now() - tap.t < 450) tapAt = performance.now();
+    tap = null;
+  });
+  canvas.addEventListener('click', e => { if (tapAt && performance.now() - tapAt < 700) { tapAt = 0; onTap(e.clientX, e.clientY); } });
+  function onTap(x, y){
+    if (mode !== 'explore' || rig.flying()) return;
+    const hit = complex.pick(rig.ray(x, y));
+    if (!hit) return;
+    if (hit.i >= 0 && FH * rig.pxPerM() >= 14) {   // 창문이 손가락으로 누를 만큼 크면 그 집 (작으면 먼저 그 동으로 가까이)
+      if (hit.i < N) openResident(residents[hit.i]); else showVacancy(hit.i);
+      return;
+    }
+    rig.flyTo(dongState(hit.d));   // 멀리서 건물을 누르면 그 동으로 날아가요
+  }
+  window.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    if (sheetOpen()) closeSheet(); else if (mode === 'room') leaveRoom();
+  });
+  document.addEventListener('gesturestart', e => e.preventDefault());   // 아이폰: 화면 전체가 확대되지 않게
+
+  /* ---------- 그리기 ---------- */
+  const autoPerf = !navigator.webdriver || qs.has('autoperf');   // 자동 테스트 브라우저에선 화질을 그대로 둬요
+  const perf = { n: 0, t0: 0, last: 0, step: 0 };
+  const steps = [() => prMax > 1.5 && ((prMax = 1.5), true), () => bloom.enabled && ((bloom.enabled = false), true), () => prMax > 1 && ((prMax = 1), true)];
+  function downgrade(){ while (perf.step < steps.length) if (steps[perf.step++]()) { resize(); return; } }
+  function perfSample(ms){
+    if (!autoPerf) return;
+    if (!perf.last || ms - perf.last > 150) { perf.t0 = ms; perf.n = 0; }   // 쉬었다 다시 움직이면 새로 재요
+    perf.last = ms; perf.n++;
+    if (perf.n >= 45) { const fps = (perf.n - 1) * 1000 / Math.max(1, ms - perf.t0); perf.t0 = ms; perf.n = 1; if (fps < 40) downgrade(); }   // 프레임이 떨어지면 화질을 한 단계씩 낮춰요
+  }
+  function render(){
+    bloom.strength = bloomFor(N, complex.winTotal, Math.pow(clamp(rig.H0 / rig.cam.zoom / wideH, .12, 1), .7));
+    renderer.info.reset();
+    composer.render();
+  }
+  let lastRender = 0;
+  function frame(ms){
+    requestAnimationFrame(frame);
+    const t = ms / 1000;
+    let active = rig.tick(t);
+    const c = rig.cam.position, T = rig.controls.target;
+    if (complex.update(t, Math.atan2(c.x - T.x, c.z - T.z))) active = true;
+    if (room.tick(t)) active = true;
+    if (!(active || needs || ms - lastRender > 90)) return;   // 가만히 있을 땐 1초에 10번쯤만 (다음 입주 자리 반짝임·구름)
+    render();
+    if (active) perfSample(ms); else perf.last = 0;
+    lastRender = ms; needs = false;
+    if (mode === 'explore' && (active || mapDirty)) { minimap.draw(); mapDirty = false; }
+  }
+
+  /* ---------- 시작 ---------- */
+  let rz = 0;
+  window.addEventListener('resize', () => { cancelAnimationFrame(rz); rz = requestAnimationFrame(resize); });
+  resize();
+  const idQ = qs.get('id'), target = idQ ? byKey.get(idNorm(idQ)) : null;
+  if (target) { setMode('explore'); rig.apply(wideState(AZ0)); roomPrev = wideState(AZ0); hinted = true; openResident(target); }
+  else { goHome(); if (idQ) toast('@' + idNorm(idQ) + ' 님 집을 아직 못 찾았어요'); }
+  rig.tick(nowS()); render(); lastRender = performance.now();
+  requestAnimationFrame(frame);
+  requestAnimationFrame(() => { $('loading').classList.add('done'); });
+  // 글꼴이 늦게 오면 옆벽 'N동' 글씨·이름표를 다시 그려요
+  if (document.fonts && document.fonts.load) {
+    Promise.all(['700', '900'].map(w => document.fonts.load(w + ' 40px Pretendard', '랜선아파트동호'))).then(() => {
+      complex.dongs.forEach((D, d) => { D.label.material.map.dispose(); D.label.material.map = dongTexture((d + 1) + '동'); });
+      if (room.isOpen()) room.fitTag();
+      mapDirty = true; needs = true;
+    }).catch(() => { /* 기본 글꼴로 */ });
+  }
+
+  Object.assign(window.GAME, {
+    ready: true, N, demo: demoOn ? demo : 0,
+    mode: () => mode,
+    info: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, pr: renderer.getPixelRatio(), bloom: bloom.enabled, mode, H: rig.H0 / rig.cam.zoom, wideH, az: rig.state().az, dongs: complex.ND, floors: complex.F.slice() }),
+    state: () => rig.state(),
+    winScreen: i => rig.toScreen(G.winWorld(i)),
+    open: id => { const r = byKey.get(idNorm(id)); if (r) openResident(r); return !!r; },
+    explore: () => goExplore()
+  });
+}

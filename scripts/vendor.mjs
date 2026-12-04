@@ -1,4 +1,4 @@
-// npm으로 받은 three.js·Pretendard 중 reel.html에 필요한 파일만 vendor/로 복사해요.
+// npm으로 받은 three.js·Pretendard 중 reel.html·game.html에 필요한 파일만 vendor/로 복사해요.
 // 사용법: npm install → npm run vendor  (외부 CDN 없이 GitHub Pages에서 바로 돌아가게)
 import { cpSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -16,6 +16,9 @@ copy('three/build/three.core.js', 'three/three.core.js');
 for (const f of ['EffectComposer', 'RenderPass', 'UnrealBloomPass', 'OutputPass', 'ShaderPass', 'MaskPass', 'Pass'])
   copy(`three/examples/jsm/postprocessing/${f}.js`, `three/addons/postprocessing/${f}.js`);
 copy('three/examples/jsm/utils/BufferGeometryUtils.js', 'three/addons/utils/BufferGeometryUtils.js');
+// 게임(game.html) 카메라 조작: 지도처럼 끌어서 이동 · 확대 · 회전 (MapControls는 OrbitControls를 바탕으로 해요)
+for (const f of ['MapControls', 'OrbitControls'])
+  copy(`three/examples/jsm/controls/${f}.js`, `three/addons/controls/${f}.js`);
 for (const f of ['CopyShader', 'LuminosityHighPassShader', 'OutputShader'])
   copy(`three/examples/jsm/shaders/${f}.js`, `three/addons/shaders/${f}.js`);
 copy('pretendard/dist/LICENSE.txt', 'pretendard/LICENSE.txt');

@@ -2,61 +2,10 @@
    모든 모양은 기본 도형(상자·원기둥·원뿔·구·도넛)으로만 만들어요. 색은 정해진 팔레트만 써요.
    크기 단위: 1 = 약 1m (방 바닥 4 × 4, 벽 높이 2.6, 책상 높이 0.76) */
 import * as THREE from 'three';
-
-// 팔레트 (CLAUDE.md 2단계 그림체)
-export const C = {
-  cream: '#f1e7d8', mold: '#e0d2bf', gray: '#a69d97', green: '#5b8f74', brown: '#6e4f43', lilac: '#9a97ad',
-  dg: '#2f7a57', lg: '#3f8f63', dark: '#2b2d55', navy: '#141a40', indigo: '#2c2b66', plum: '#6b4580',
-  coral: '#e07f63', peach: '#f4ae6e', orange: '#ff7a45', gold: '#ffc061', pale: '#ffe3a6', blue: '#a9c4ff',
-  warm: '#ffcf7a', warm2: '#ffd98f'
-};
-
-/* ---------- 재료: '*색' = 스스로 빛남(블룸), '~색' = 반투명 유리 ---------- */
-const mats = new Map();
-// 1.0(=ff)인 채널만 키워요 → 화면 색은 팔레트 그대로, 블룸 문턱만 넘어요
-export function boost(col, k = 2.6){ ['r', 'g', 'b'].forEach(ch => { if (col[ch] > 0.97) col[ch] *= k; }); return col; }
-export function mat(c){
-  let m = mats.get(c);
-  if (m) return m;
-  if (c[0] === '*') m = new THREE.MeshBasicMaterial({ color: boost(new THREE.Color(c.slice(1))), toneMapped: false });
-  else if (c[0] === '~') m = new THREE.MeshLambertMaterial({ color: c.slice(1), transparent: true, opacity: 0.42, depthWrite: false });
-  else m = new THREE.MeshLambertMaterial({ color: c, flatShading: true });
-  mats.set(c, m);
-  return m;
-}
-
-/* ---------- 모양 (한 번 만든 걸 늘려 써요) ---------- */
-const geos = new Map();
-const geo = (key, make) => { let g = geos.get(key); if (!g) { g = make(); geos.set(key, g); } return g; };
-const BOX = new THREE.BoxGeometry(1, 1, 1);
-const cylG = (seg, top = 1) => geo('c' + seg + '|' + top, () => new THREE.CylinderGeometry(top, 1, 1, seg));
-const coneG = seg => geo('k' + seg, () => new THREE.ConeGeometry(1, 1, seg));
-const icoG = d => geo('s' + d, () => new THREE.IcosahedronGeometry(1, d));
-const torG = (ratio, arc) => geo('t' + ratio + '|' + arc, () => new THREE.TorusGeometry(1, ratio, 5, 14, arc));
-const r2 = v => Math.round(v * 100) / 100;
-
-// 도형 도구: g 안에 붙여요. 위치는 가운데 기준, 회전은 라디안
-export function kit(g){
-  const add = (gm, c, x, y, z, sx, sy, sz, rx = 0, ry = 0, rz = 0) => {
-    const m = new THREE.Mesh(gm, mat(c));
-    m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.rotation.set(rx, ry, rz);
-    g.add(m); return m;
-  };
-  const K = {
-    g,
-    b: (c, w, h, d, x = 0, y = 0, z = 0, rx, ry, rz) => add(BOX, c, x, y, z, w, h, d, rx, ry, rz),
-    c: (c, r, h, x = 0, y = 0, z = 0, rx, ry, rz, seg = 10) => add(cylG(seg), c, x, y, z, r, h, r, rx, ry, rz),
-    ct: (c, rTop, rBot, h, x = 0, y = 0, z = 0, rx, ry, rz, seg = 10) => add(cylG(seg, r2(rTop / rBot)), c, x, y, z, rBot, h, rBot, rx, ry, rz),
-    k: (c, r, h, x = 0, y = 0, z = 0, rx, ry, rz, seg = 8) => add(coneG(seg), c, x, y, z, r, h, r, rx, ry, rz),
-    s: (c, r, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1, rx, ry, rz, d = 0) => add(icoG(d), c, x, y, z, r * sx, r * sy, r * sz, rx, ry, rz),
-    t: (c, R, tube, x = 0, y = 0, z = 0, rx, ry, rz, arc = Math.PI * 2) => add(torG(r2(tube / R), r2(arc)), c, x, y, z, R, R, R, rx, ry, rz),
-    // 하위 묶음 (같이 돌리거나 기울일 때)
-    sub(x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, s = 1){
-      const h = new THREE.Group(); h.position.set(x, y, z); h.rotation.set(rx, ry, rz); h.scale.setScalar(s); g.add(h); return kit(h);
-    }
-  };
-  return K;
-}
+// 팔레트·재료·도형 도구는 단지와 같이 써요 (js/world) → 릴스와 게임의 방 색·모양이 늘 같아요
+import { C, boost } from './world/palette.js';
+import { mat, kit } from './world/kit.js';
+export { C, boost, mat, kit };
 
 const PI = Math.PI, HP = PI / 2;
 
@@ -432,6 +381,22 @@ const PROPS = {
     K.b(C.orange, .14, .05, .04, 0, .34, .12); K.s(C.orange, .03, 0, .34, .14);
     return 'floor';
   },
+  goods(K){   // 인형·굿즈 선반 — 취미에 만화·캐릭터 이름이 있어도 캐릭터는 그리지 않고, 이름 없는 동그란 인형·상자만
+    K.b(C.cream, .04, 1.0, .3, -.45, .5, 0); K.b(C.cream, .04, 1.0, .3, .45, .5, 0);
+    K.b(C.cream, .94, .04, .3, 0, 1.0, 0); K.b(C.cream, .94, .04, .3, 0, .5, 0); K.b(C.cream, .94, .05, .3, 0, .025, 0);
+    K.b(C.mold, .88, .96, .02, 0, .5, -.14);
+    [[C.pale, -.27], [C.lilac, -.04]].forEach(([c, x]) => {   // 위 칸: 동그란 인형 둘
+      K.s(c, .1, x, .61, .02, 1, .9, .9); K.s(c, .085, x, .77, .03);
+      K.s(c, .035, x - .06, .85, .03); K.s(c, .035, x + .06, .85, .03);
+      K.s(C.dark, .012, x - .03, .78, .1); K.s(C.dark, .012, x + .03, .78, .1); K.s(C.coral, .016, x, .75, .11);
+    });
+    K.b(C.plum, .17, .28, .15, .26, .66, 0); K.s(C.gold, .045, .26, .66, .02); K.b('~' + C.pale, .13, .2, .01, .26, .67, .077);   // 창 달린 상자
+    [[C.orange, -.3, .125], [C.gold, -.13, .125], [C.green, -.22, .275]].forEach(([c, x, y]) => {   // 아래 칸: 랜덤 상자
+      K.b(c, .15, .15, .15, x, y, .02); K.b(C.cream, .151, .03, .151, x, y + .03, .02); });
+    K.b(C.gray, .16, .02, .07, .24, .06, .03); K.b('~' + C.pale, .14, .22, .01, .24, .18, .03); K.c(C.coral, .05, .006, .24, .2, .037, HP, 0, 0, 12);   // 아크릴 스탠드
+    K.s(C.peach, .07, .3, 1.09, 0, 1, .9, 1); K.s(C.peach, .028, .25, 1.16, 0); K.s(C.peach, .028, .35, 1.16, 0);   // 선반 위 작은 인형
+    return 'floor';
+  },
   flowers(K){
     K.ct(C.lilac, .06, .085, .2, 0, .1, 0, 0, 0, 0, 10);
     [[C.orange, -.06, .03], [C.gold, .06, -.02], [C.coral, 0, .07], [C.pale, .03, -.07], [C.orange, -.02, -.05]].forEach(([c, x, z], i) => {
@@ -511,7 +476,7 @@ MAP['🎾'] = MAP['🏸'] = MAP['🏓'] = ['ball', 'tennis']; MAP['⛳'] = ['bal
 put(['🐠'], 'fishtank'); put(['🧶', '🧵'], 'yarn'); MAP['🍷'] = ['drinks', 'wine']; MAP['🍸'] = ['drinks', 'cocktail']; MAP['🍺'] = ['drinks', 'beer'];
 put(['🧘'], 'yoga'); put(['🎻'], 'violin'); MAP['🎷'] = ['violin', 'sax'];
 put(['🏄', '🌊', '🤿'], 'board'); MAP['🏂'] = MAP['⛷️'] = MAP['⛸️'] = ['board', 'snow'];
-put(['💃', '💖'], 'disco'); put(['🧸', '😴'], 'teddy'); put(['💐', '🌸'], 'flowers'); put(['🕯️'], 'candles');
+put(['💃', '💖'], 'disco'); put(['😴'], 'teddy'); put(['🧸'], 'goods'); put(['💐', '🌸'], 'flowers'); put(['🕯️'], 'candles');
 put(['🥊'], 'punch'); put(['⛰️'], 'backpack'); MAP['🎒'] = ['backpack', 'school']; put(['🎓'], 'mortarboard');
 put(['🔬'], 'microscope'); put(['💄', '💅', '✂️'], 'vanity'); put(['👗', '🛍️'], 'rack');
 const JOB_ONLY = { '📚': ['chalkboard'] };   // 직업이 선생님·강사면 책더미 대신 칠판

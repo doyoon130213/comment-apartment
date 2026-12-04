@@ -3,12 +3,11 @@
    자막·카운터·게이지도 CSS 애니메이션 없이 t로 계산해요 (나중에 mp4로 뽑을 때 프레임마다 같은 그림이 나오게).
    ?demo=150 → 가짜 주민 150명으로 보여줘요 (data/residents.js는 그대로 둬요) */
 import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { C, kit, mat, boost, buildRoom } from './reel-props.js';
+// 단지(동·창문·땅·하늘·시점)는 게임(game.html)과 같이 쓰는 js/world 에서 가져와요
+import { C, kit, boost, litColorOf, litValue, DARK, makeGrid, FH, PL, BD, EMPTY_FLOORS, makeDongShared, dongTexture, buildDong, setFloors,
+  buildGround, placeGround, makeDeco, skyTexture, addLights, makeClouds, placeClouds, cE, basis,
+  createRenderer, createComposer, bloomFor, pickResidents, dayMs } from './world/index.js';
+import { buildRoom } from './reel-props.js';
 
 /* ================= 작은 도구 ================= */
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
@@ -20,45 +19,20 @@ const backOut = x => { const c1 = 1.0, c3 = c1 + 1; return 1 + c3 * Math.pow(x -
 const fadeWin = (t, a, b, fi = .3, fo = .3) => Math.min(seg(t, a, a + fi), 1 - seg(t, b - fo, b));
 const lerp = (a, b, k) => a + (b - a) * k;
 const deg = Math.PI / 180;
-const dayMs = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); return m ? Date.UTC(+m[1], m[2] - 1, +m[3]) : NaN; };
 
 /* ================= 설정·주민 ================= */
 const CFG = Object.assign({ name: '랜선아파트', startDate: '', milestones: [], highlight: [], reel: {} }, window.APT_CONFIG || {});
-const RC = Object.assign({ floors: 20, perFloor: 5 }, CFG.reel || {});
-const FMAX = clamp(RC.floors | 0 || 20, 5, 30), PER = clamp(RC.perFloor | 0 || 5, 3, 8), PER_DONG = FMAX * PER;
 const core = window.AptCore;
 const qs = new URLSearchParams(location.search);
-const DEMO_ON = qs.has('demo');
-const DEMO = DEMO_ON ? (v => clamp(Number.isFinite(v) ? v : 150, 0, 2000))(parseInt(qs.get('demo'), 10)) : 0;   // ?demo=0 → 주민 0명(오픈 편)
-
-// ?demo=150 → 가짜 주민 (아이디에 '-'를 넣어서 실제 인스타 계정과 겹치지 않아요)
-function makeDemo(n){
-  const R = core.rng(7919 * n + 13), pick = a => a[Math.floor(R() * a.length)];
-  const A = ['sunny', 'mint', 'cloud', 'moon', 'blue', 'tiny', 'happy', 'lazy', 'soft', 'cozy', 'pink', 'lemon', 'honey', 'night', 'dawn', 'star', 'snow', 'maple', 'peach', 'mango', 'cocoa', 'berry', 'misty', 'salty', 'sweet', 'olive', 'coral', 'jelly', 'pine', 'rainy', 'windy', 'sleepy', 'fluffy', 'lucky', 'silver', 'golden', 'purple', 'velvet', 'paper', 'tofu'];
-  const B = ['cat', 'bear', 'fox', 'otter', 'panda', 'whale', 'rabbit', 'owl', 'duck', 'tiger', 'frog', 'toast', 'latte', 'mochi', 'cookie', 'pudding', 'bagel', 'noodle', 'pickle', 'turtle', 'koala', 'penguin', 'hamster', 'puppy', 'donut', 'muffin', 'dumpling', 'waffle', 'squid', 'seal', 'deer', 'sparrow', 'lamb', 'kiwi', 'plum', 'bean', 'cheese', 'taco', 'ramen', 'cactus'];
-  const JOBS = ['디자이너', '개발자', '간호사', '바리스타', '초등학교 선생님', '대학생', '회사원', '헬스 트레이너', '택배 기사', '사진작가', '요리사', '승무원', '공무원', '마케터', '웹툰 작가', '수의사', '약사', '경찰', '소방관', '연구원', '유튜버', '피아니스트', '드러머', '제빵사', '플로리스트', '농부', '취준생', '프리랜서', '영상 편집자', '회계사', '변호사', '미용사', '배우', '댄서', '치위생사', '기관사', '건축가', '작곡가', '파일럿', '사서'];
-  const HOBS = ['캠핑', '고양이 집사', '식물 키우기', '달리기', '낚시', '보드게임', '넷플릭스 정주행', '사진 찍기', '별 보기', '피아노', '기타', '드럼', '요가', '헬스', '자전거', '게임', '독서', '베이킹', '요리', '커피', '뜨개질', '강아지 산책', '등산', '서핑', '노래방', '그림 그리기', '와인', '여행', '레고', '축구', '농구', '테니스', '골프', '볼링', '어항 꾸미기', '바이올린', '향초 만들기', '춤', '영화', '복싱'];
-  const day0 = dayMs(CFG.startDate) || Date.UTC(2026, 11, 1);
-  const nNew = Math.min(n, Math.max(3, Math.round(n * .08))), days = clamp(Math.ceil(n / 11), 2, 40);
-  const used = new Set(), out = [];
-  for (let i = 0; i < n; i++) {
-    let id = pick(A) + '-' + pick(B);
-    while (used.has(id)) id = pick(A) + '-' + pick(B) + '-' + Math.floor(R() * 90 + 10);
-    used.add(id);
-    const day = i >= n - nNew ? days - 1 : Math.floor(i / Math.max(1, n - nNew) * (days - 1));
-    const job = pick(JOBS), hobby = pick(HOBS);
-    out.push(Object.assign({ id, key: id, job, hobby, tags: Math.floor(R() * R() * 9), date: new Date(day0 + day * 864e5).toISOString().slice(0, 10), i }, core.matchEmojis(job, hobby)));
-  }
-  return out;
-}
-const residents = DEMO_ON ? (core && DEMO ? makeDemo(DEMO) : []) : core ? core.loadResidents() : [];
+// ?demo=150 → 가짜 주민 150명, ?demo=0 → 주민 0명(오픈 편). 실제 명단(data/residents.js)은 그대로 둬요
+const { residents, demoOn: DEMO_ON, demo: DEMO } = pickResidents(qs, core, CFG);
 const N = residents.length;
 const OPEN = N === 0;   // 주민 0명 → '오픈 편' (1명 이상이면 지금 장면 그대로)
 const DUR = OPEN ? 28 : 25;
 
-const dongOf = i => Math.floor(i / PER_DONG);
-const floorOf = i => Math.floor(i % PER_DONG / PER);
-const unitName = i => (dongOf(i) + 1) + '동 ' + (floorOf(i) + 1) + String(i % PER + 1).padStart(2, '0') + '호';
+// 호수·층수·동 자리 규칙 (게임과 같아요): 한 동 = 최대 FMAX층 × 한 층 PER세대
+const G = makeGrid(CFG);
+const { FMAX, PER, PER_DONG, BW, dongOf, floorOf, unitName, Fneed, dongPos, layoutFor, plotPos, winWorld } = G;
 
 // 새 주민 = 가장 최근 입주일 주민
 const dates = residents.map(r => r.date).filter(Boolean).sort();
@@ -75,8 +49,7 @@ const hlSet = new Set(highlights);
 // 16~20초에 하나씩 켜질 새 주민 (너무 많으면 최근 24명만, 나머지는 처음 2초에 같이 켜져요)
 const P4MAX = 24;
 const p4 = newOnes.filter(r => !hlSet.has(r)).slice(-P4MAX);
-// 층수 = 창문 절반 이상이 불 켜져 있는 가장 높은 층 (빈 집은 늘 하나 이상 남겨요)
-const Fneed = m => m <= 0 ? 0 : Math.min(FMAX, Math.max(Math.floor(m / PER) + 1, Math.floor(2 * m / PER)));
+// 층수 = 창문 절반 이상이 불 켜져 있는 가장 높은 층 (G.Fneed, 빈 집은 늘 하나 이상 남겨요)
 // 오늘 들어온 하이라이트는 방 공개 때 창문이 켜져요. 다만 그 집이 높은 층이라 처음부터 층을 올려야 하면
 // 처음 장면에 빈 창이 절반을 넘을 수 있어서, 그런 집은 처음부터 켜 두고 방 공개 때 반짝여요
 const early = new Set();
@@ -115,7 +88,7 @@ const prevAt = (goals.filter(g => g.at <= N).pop() || { at: 0 }).at;
    → 6~16 빈 창문으로 다가가면 예시 댓글 "간호사 / 캠핑"이 날아와 붙고, 불이 켜지고 방 공개 (이름표는 "예시", 가짜 아이디 없음)
    → 16~21 다시 전경, 1호~10호 창문이 한 칸씩 반짝 + "선착순 1호 입주자는 / 다음 화 첫 장면 주인공"
    → 21~25 첫 목표 게이지 0/30 → 25~28 "댓글에 직업 + 취미 / 다음 화에 당신 방 공개" */
-const OPEN_FLOORS = 4, OPEN_EX = { job: '간호사', hobby: '캠핑' };
+const OPEN_FLOORS = EMPTY_FLOORS, OPEN_EX = { job: '간호사', hobby: '캠핑' };
 const O = { stat: [3, 6], rule1: [6.15, 9.35], cmtIn: 7.3, cmtFly: 8.75, rule2: [9.45, 10.95], exOff: [15.6, 16.3], back: 16.4,
   first: [16.4, 21], chase0: 16.9, chaseStep: .26, mark: 19.35, no1: [19.5, 20.9], goal: [21.1, 25], end: 24.9 };
 const EX = OPEN ? Object.assign({ id: '예시', key: '예시', i: 2 * PER + Math.floor(PER / 2), tags: 0, date: '' }, OPEN_EX,   // 예시 집: 3층 가운데
@@ -166,15 +139,13 @@ const litCount = t => { let n = 0; for (let i = 0; i < N; i++) if (isOn(i, t)) n
 
 /* ================= 동·층: 주민 수에 맞춰요 =================
    한 동 = 최대 FMAX층 × 한 층 PER세대. 처음엔 1동 하나, 주민이 늘면 층이 올라가고 꽉 차면 다음 동.
-   층수는 위의 Fneed (창문 절반 이상이 불 켜져 있게) */
-const ND = Math.max(1, (N ? dongOf(N - 1) + 1 : 1) + (N > 0 && N % PER_DONG === 0 ? 1 : 0));
-const mIntro = Array(ND).fill(0), mAll = Array(ND).fill(0), hlF = Array(ND).fill(0);
+   층수는 G.Fneed (창문 절반 이상이 불 켜져 있게). 끝난 뒤 모습(F1)은 게임 단지와 같은 G.finalFloors */
+const ND = G.dongCount(N);
+const mIntro = Array(ND).fill(0), hlF = Array(ND).fill(0);
 introList.forEach(r => mIntro[dongOf(r.i)]++);
-residents.forEach(r => mAll[dongOf(r.i)]++);
 hlNew.forEach(r => { const d = dongOf(r.i); hlF[d] = Math.max(hlF[d], floorOf(r.i) + 1); });
 const F0 = mIntro.map((m, d) => Math.max(Fneed(m), hlF[d]));        // 시작할 때 층수
-const F1 = mAll.map((m, d) => Math.max(F0[d], Fneed(m)));            // 새 주민이 다 들어온 뒤 층수
-F1[ND - 1] = Math.max(F1[ND - 1], floorOf(N) + 1);                   // 마지막에 보여줄 빈 집(다음 입주 자리)
+const F1 = G.finalFloors(N).map((f, d) => Math.max(F0[d], f));       // 새 주민이 다 들어온 뒤 층수 (마지막 동은 다음 입주 자리까지)
 if (!N) F0[0] = F1[0] = OPEN_FLOORS;   // 오픈 편: 아직 빈 1동 (4층)
 for (let d = 0; d < ND; d++) if (F0[d] === 0 && F0.slice(d + 1).some(f => f > 0)) F0[d] = 1;
 const dongsStart = Math.max(1, F0.filter(f => f > 0).length), dongsEnd = ND;
@@ -186,157 +157,29 @@ const dongVisible = (d, t) => F0[d] > 0 || t >= GROW0;
 /* ================= 렌더러 ================= */
 const W = 1080, HPX = 1920;
 const canvas = document.getElementById('gl');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.NoToneMapping;
+const renderer = createRenderer(canvas);
 renderer.info.autoReset = false;
 const scene = new THREE.Scene();
 const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 400);
 
-// 하늘 (해 질 녘 그라데이션 + 별 + 지는 해)
-{
-  const cv = document.createElement('canvas'); cv.width = 270; cv.height = 480;
-  const x = cv.getContext('2d');
-  const gr = x.createLinearGradient(0, 0, 0, 480);
-  [[0, '#141a40'], [.3, '#2c2b66'], [.56, '#6b4580'], [.8, '#e07f63'], [1, '#f4ae6e']].forEach(([o, c]) => gr.addColorStop(o, c));
-  x.fillStyle = gr; x.fillRect(0, 0, 270, 480);
-  const sr = core ? core.rng(7) : Math.random;
-  for (let i = 0; i < 70; i++) { const y = sr() * 200, a = (1 - y / 200) * .9; x.globalAlpha = a; x.fillStyle = sr() < .3 ? '#ffc061' : '#ffe3a6'; const s = sr() < .15 ? 1.6 : .9; x.fillRect(sr() * 270, y, s, s); }
-  x.globalAlpha = 1;
-  const sun = x.createRadialGradient(200, 455, 4, 200, 455, 90);
-  sun.addColorStop(0, 'rgba(255,227,166,.95)'); sun.addColorStop(.25, 'rgba(255,192,97,.55)'); sun.addColorStop(1, 'rgba(255,192,97,0)');
-  x.fillStyle = sun; x.fillRect(0, 300, 270, 180);
-  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
-  scene.background = tex;
-}
-
-// 빛: 지는 해(오른쪽 앞) + 보랏빛 하늘 + 흙빛 바닥 반사
-const hemi = new THREE.HemisphereLight('#c7b9e6', '#6e4f43', 1.35);
-const sunL = new THREE.DirectionalLight('#ffd9b0', 2.2); sunL.position.set(9, 5, 3.5);
-const fill = new THREE.DirectionalLight('#9a97ad', .55); fill.position.set(-3, 4, 8);
-scene.add(hemi, sunL, fill);
+scene.background = skyTexture(core);   // 하늘 (해 질 녘 그라데이션 + 별 + 지는 해)
+addLights(scene);                      // 빛: 지는 해(오른쪽 앞) + 보랏빛 하늘 + 흙빛 바닥 반사
 const roomLight = new THREE.PointLight('#ffd98f', 0, 7, 1.2); scene.add(roomLight);
 // 방이 나올 때 뒤 배경을 살짝 어둡게 (방이 또렷하게)
 const dimMat = new THREE.MeshBasicMaterial({ color: '#141a40', transparent: true, opacity: 0, depthWrite: false, toneMapped: false });
 const dimPlane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), dimMat); dimPlane.visible = false; scene.add(dimPlane);
 
-/* ================= 단지 ================= */
-const UW = 1.05, FH = .6, PL = .35, BW = PER * UW + .5, BD = 2.0;
-const SPACING = 4.6;   // 동 사이 (대각선)
-// 동 자리: 한 줄에 3동씩 대각선으로, 다음 줄은 앞(카메라 쪽)으로 반 칸 엇갈려 → 제일 새 동이 늘 앞에 보여요
-const dongPos = d => {
-  const row = Math.floor(d / 3), col = d % 3 - 1 + (row % 2 ? .5 : 0);
-  return new THREE.Vector3(col * SPACING + row * 5.2, 0, -col * SPACING + row * 5.2);
-};
-// 땅(정사각형): 지어진 동들을 감싸는 크기 — 1동뿐이면 작게, 동이 늘면 넓어져요
-function layoutFor(nd){
-  let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
-  for (let d = 0; d < nd; d++) {
-    const p = dongPos(d);
-    x0 = Math.min(x0, p.x - BW / 2 - 1.5); x1 = Math.max(x1, p.x + BW / 2 + 1.9);
-    z0 = Math.min(z0, p.z - BD / 2 - 1.4); z1 = Math.max(z1, p.z + BD / 2 + 3.8);
-  }
-  const S = Math.max(x1 - x0, z1 - z0);
-  return { x: (x0 + x1) / 2, z: (z0 + z1) / 2, S };
-}
+/* ================= 단지 (js/world — 게임과 같은 동·창문·땅) ================= */
 const LAY0 = layoutFor(dongsStart), LAY1 = layoutFor(dongsEnd);
 const layoutAt = t => { const k = dongsEnd > dongsStart ? growK(t) : 1; return { x: lerp(LAY0.x, LAY1.x, k), z: lerp(LAY0.z, LAY1.z, k), S: lerp(LAY0.S, LAY1.S, k) }; };
-const plotPos = L => new THREE.Vector3(L.x + L.S / 2 - 1.55, 0, L.z + L.S / 2 - 1.55);   // 다음 목표 시설 자리 (앞쪽 모서리)
 
-const unitBox = new THREE.BoxGeometry(1, 1, 1);
-const winGeo = new THREE.PlaneGeometry(.74, .36);
-const winMat = new THREE.MeshBasicMaterial({ toneMapped: false });
-const LIT = ['#ffcf7a', '#ffd98f', '#ffc061', '#ffe3a6'].map(c => new THREE.Color(c));
-const TV = new THREE.Color('#a9c4ff'), DARK = new THREE.Color('#2b2d55');
-
-// 동 이름 글씨 (옆벽)
-function dongTexture(label){
-  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 384;
-  const x = cv.getContext('2d');
-  x.fillStyle = C.cream; x.fillRect(0, 0, 512, 384);
-  x.fillStyle = C.orange; x.textAlign = 'center'; x.textBaseline = 'middle';
-  x.font = '900 250px Pretendard, sans-serif'; x.fillText(label, 256, 205);
-  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-  return t;
-}
-
-// 움직이지 않는 상자들은 재료별로 하나로 합쳐요 (그리기 횟수를 줄여서 휴대폰에서 가볍게)
-function mergeStatic(g){
-  const byMat = new Map();
-  [...g.children].forEach(m => {
-    if (!m.isMesh || m.isInstancedMesh || m.material.map) return;
-    m.updateMatrix();
-    const geo = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
-    geo.applyMatrix4(m.matrix);
-    if (!byMat.has(m.material)) byMat.set(m.material, []);
-    byMat.get(m.material).push(geo); g.remove(m);
-  });
-  byMat.forEach((list, mt) => { const merged = mergeGeometries(list.map(x => { ['uv', 'uv1'].forEach(a => x.deleteAttribute(a)); return x; })); g.add(new THREE.Mesh(merged, mt)); list.forEach(x => x.dispose()); });
-}
-
-// 동 하나: 로비(고정) + 몸통(층수만큼 늘어남) + 옥상(몸통 꼭대기를 따라감) + 층마다 창문
-// 이번 편에 층수가 안 변하는 동은 전부 한 덩어리로 합쳐요 (그리기 횟수를 줄여서 휴대폰에서 가볍게)
-function buildDong(d){
-  const g = new THREE.Group(); g.position.copy(dongPos(d)); scene.add(g);
-  const grows = F0[d] !== F1[d], hFix = F1[d] * FH;
-  const base = new THREE.Group(); g.add(base);
-  const body = grows ? new THREE.Group() : base, top = grows ? new THREE.Group() : base;
-  if (grows) { body.position.y = PL; g.add(body, top); }
-  { const K = kit(base);
-    K.b(C.mold, BW + .14, PL, BD + .14, 0, PL / 2, 0);
-    // 옆벽 출입구 (뒤쪽 절반) — 앞쪽 절반은 동 이름 자리
-    K.b(C.mold, .5, .8, .95, BW / 2 + .25, .4, -.38); K.b(C.orange, .78, .07, 1.25, BW / 2 + .4, .84, -.38);
-    K.b('*' + C.warm2, .02, .55, .46, BW / 2 + .505, .3, -.38); }
-  { const K = kit(body), y0 = grows ? 0 : PL, hh = grows ? 1 : hFix;   // 몸통: 늘어나는 동은 높이 1짜리를 늘려요
-    K.b(C.cream, BW, hh, BD, 0, y0 + hh / 2, 0);
-    for (let k = 0; k <= PER; k++) K.b(C.mold, .09, hh, .06, (k - PER / 2) * UW, y0 + hh / 2, BD / 2 + .025); }
-  { const K = kit(top), y = grows ? 0 : PL + hFix;   // 옥상
-    K.b('#a69d97', BW + .16, .14, BD + .16, 0, y + .07, 0);
-    K.b(C.mold, BW + .2, .3, .1, 0, y + .29, BD / 2 + .05); K.b(C.mold, BW + .2, .3, .1, 0, y + .29, -BD / 2 - .05);
-    K.b(C.mold, .1, .3, BD + .2, BW / 2 + .05, y + .29, 0); K.b(C.mold, .1, .3, BD + .2, -BW / 2 - .05, y + .29, 0);
-    K.b(C.cream, 1.3, .75, 1.0, -BW / 2 + 1.2, y + .52, -.2); K.b('#a69d97', 1.4, .1, 1.1, -BW / 2 + 1.2, y + .94, -.2);
-    K.c(C.lilac, .32, .5, BW / 2 - 1.0, y + .45, -.3, 0, 0, 0, 10); K.c('#a69d97', .34, .06, BW / 2 - 1.0, y + .73, -.3, 0, 0, 0, 10);
-    K.b(C.gray, .03, .7, .03, BW / 2 - .5, y + .5, .5); K.s('*' + C.orange, .045, BW / 2 - .5, y + .87, .5); }
-  mergeStatic(base); if (grows) { mergeStatic(body); mergeStatic(top); }
-  const label = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 1.31), new THREE.MeshLambertMaterial({ map: dongTexture((d + 1) + '동') }));
-  label.rotation.y = Math.PI / 2; g.add(label);
-  // 층 띠 + 창턱 (층마다 [띠 1개 + 창턱 PER개] 순서 → 보이는 층수만큼만 그려요) · 창문
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3();
-  const trims = new THREE.InstancedMesh(unitBox, mat(C.mold), FMAX * (PER + 1));
-  const wins = new THREE.InstancedMesh(winGeo, winMat, PER_DONG);
-  for (let f = 0; f < FMAX; f++) {
-    trims.setMatrixAt(f * (PER + 1), m4.compose(v.set(0, PL + (f + 1) * FH - .02, 0), q, s.set(BW + .08, .05, BD + .08)));
-    for (let u = 0; u < PER; u++) {
-      const k = f * PER + u, x = (u - (PER - 1) / 2) * UW, y = PL + (f + .5) * FH + .03;
-      wins.setMatrixAt(k, m4.compose(v.set(x, y, BD / 2 + .012), q, s.set(1, 1, 1)));
-      trims.setMatrixAt(f * (PER + 1) + 1 + u, m4.compose(v.set(x, y - .22, BD / 2 + .06), q, s.set(.86, .05, .12)));
-      wins.setColorAt(k, DARK);
-    }
-  }
-  [trims, wins].forEach(m => { m.frustumCulled = false; });
-  g.add(trims, wins);
-  return { d, g, grows, base, body, top, label, trims, wins, state: new Float32Array(PER_DONG).fill(-1), fl: -1 };
-}
-// 층수 바꾸기 (몸통 늘이기 · 옥상 올리기 · 보이는 창문 수)
-function setFloors(D, f){
-  if (D.fl === f) return;
-  D.fl = f;
-  const h = Math.max(.001, f * FH);
-  if (D.grows) { D.body.scale.y = h; D.top.position.y = PL + h; }
-  const shown = clamp(Math.floor(f + .15), 0, FMAX);
-  D.trims.count = shown * (PER + 1); D.wins.count = shown * PER;
-  // 옆벽 동 이름: 출입구 차양 위 → 낮은 건물이면 앞쪽 절반에 작게
-  const topY = PL + h - .22, sTall = (topY - 1.0) / 1.31;
-  if (sTall >= .55) { const sc = Math.min(1, sTall); D.label.scale.set(sc, sc, 1); D.label.position.set(BW / 2 + .008, topY - 1.31 * sc / 2, 0); }
-  else { const sc = Math.max(.05, Math.min(.46, (topY - PL - .06) / 1.31)); D.label.scale.set(sc, sc, 1); D.label.position.set(BW / 2 + .008, (PL + .04 + topY) / 2, .58); }
-}
+const SH = makeDongShared();   // 창틀 상자 · 창문 판 · 창문 재료 (동끼리 같이 써요)
+// 동 하나: 로비 + 몸통 + 옥상 + 층마다 창문. 이번 편에 층수가 안 변하는 동(F0 = F1)은 한 덩어리로 합쳐요
 const dongs = [];
-for (let d = 0; d < ND; d++) dongs.push(buildDong(d));
-const winLocal = k => new THREE.Vector3((k % PER - (PER - 1) / 2) * UW, PL + (Math.floor(k / PER) + .5) * FH + .03, BD / 2);
-const winWorld = i => winLocal(i % PER_DONG).add(dongPos(dongOf(i)));
+for (let d = 0; d < ND; d++) dongs.push(buildDong(scene, d, G, SH, F0[d], F1[d]));
 
 // 집마다 불빛 색 (아이디로 정해요, 가끔 TV빛)
-const litColor = residents.map(r => { const h = core ? core.hash('win|' + r.key) : r.i * 7; return h % 10 === 0 ? TV : LIT[h % 4]; });
+const litColor = residents.map(r => litColorOf(r, core));
 const tmpC = new THREE.Color();
 function updateWindows(t){
   dongs.forEach(D => { D.dirty = false; });
@@ -353,7 +196,7 @@ function updateWindows(t){
     if (D.state[k] === level) continue;
     D.state[k] = level; D.dirty = true;
     if (!on) D.wins.setColorAt(k, DARK);
-    else { tmpC.copy(litColor[i]); boost(tmpC, litColor[i] === TV ? 4 : 2.4); tmpC.multiplyScalar(level); D.wins.setColorAt(k, tmpC); }
+    else D.wins.setColorAt(k, litValue(litColor[i], tmpC, level));
   }
   dongs.forEach(D => { if (D.dirty) D.wins.instanceColor.needsUpdate = true; });
 }
@@ -378,60 +221,9 @@ function updateOpenWindows(t){
 }
 
 // 땅: 정사각형 잔디 + 흙 단면 + 아래로 뾰족한 흙덩이
-const ground = new THREE.Group(); scene.add(ground);
-{
-  const K = kit(ground);
-  K.b('#5b8f74', 1, .3, 1, 0, -.15, 0);
-  K.b(C.brown, 1, 1.6, 1, 0, -1.1, 0);
-  K.b(C.brown, .9, .7, .9, 0, -2.2, 0);
-  K.k(C.brown, .6, 6, 0, -5.5, 0, Math.PI, Math.PI / 4, 0, 4);
-}
-// 길·나무·가로등·빈 터 (땅 크기에 맞춰 다시 그려요)
-const deco = new THREE.Group(); scene.add(deco);
-let decoFor = -1;
-function buildDeco(nd){
-  deco.clear();
-  const L = layoutFor(nd), hs = L.S / 2, K = kit(deco), plot = plotPos(L);
-  const walks = [];   // 나무가 못 들어가는 곳 [x0, x1, z0, z1]
-  for (let d = 0; d < nd; d++) {
-    const p = dongPos(d), zW = p.z + BD / 2 + .8, xS = p.x + BW / 2 + .75;
-    K.b(C.lilac, BW + 1.6, .03, .9, p.x + .1, .015, zW);   // 앞 보도
-    walks.push([p.x - BW / 2 - .8, p.x + BW / 2 + 1.0, zW - .45, zW + .45]);
-    let zBack = p.z - .9;   // 옆 출입구 길 (같은 줄 다음 동 보도까지 이어요)
-    if (d % 3 < 2 && d + 1 < nd) zBack = dongPos(d + 1).z + BD / 2 + .8;
-    K.b(C.lilac, .8, .03, zW - zBack, xS, .016, (zW + zBack) / 2);
-    walks.push([xS - .4, xS + .4, zBack, zW]);
-    // 가로등 (보도 앞)
-    [-BW / 2 + .2, BW / 2 - .6].forEach(dx => { K.c(C.dark, .04, 1.1, p.x + dx, .55, zW + .62); K.s('*' + C.gold, .11, p.x + dx, 1.15, zW + .62); walks.push([p.x + dx - .3, p.x + dx + .3, zW + .3, zW + .9]); });
-  }
-  K.b(C.brown, 2.2, .05, 2.2, plot.x, .025, plot.z);   // 빈 터 (다음 목표 시설 자리)
-  const sr = core ? core.rng(1234 + nd) : Math.random;
-  const blocked = (x, z) => {
-    for (let d = 0; d < ND; d++) { const p = dongPos(d); if (Math.abs(x - p.x) < BW / 2 + .75 && Math.abs(z - p.z) < BD / 2 + .7) return true; }
-    if (Math.abs(x - plot.x) < 1.6 && Math.abs(z - plot.z) < 1.6) return true;
-    return walks.some(([a, b, c, e]) => x > a - .35 && x < b + .35 && z > c - .35 && z < e + .35);
-  };
-  const trees = [];
-  for (let tries = 0; tries < 1500 && trees.length < Math.round(L.S * L.S * .11); tries++) {
-    const x = L.x + (sr() * 2 - 1) * (hs - .6), z = L.z + (sr() * 2 - 1) * (hs - .6);
-    if (blocked(x, z) || trees.some(t => Math.hypot(t.x - x, t.z - z) < 1.05)) continue;
-    trees.push({ x, z, s: .7 + sr() * .55, k: sr() < .5 });
-  }
-  const cone = new THREE.InstancedMesh(new THREE.ConeGeometry(.55, 1.5, 6), mat(C.dg), Math.max(1, trees.length));
-  const ball = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(.62, 0), mat(C.lg), Math.max(1, trees.length));
-  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(.09, .12, .5, 6), mat(C.brown), Math.max(1, trees.length));
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3(), e = new THREE.Euler();
-  let nc = 0, nb = 0;
-  trees.forEach((t, i) => {
-    trunk.setMatrixAt(i, m4.compose(v.set(t.x, .25 * t.s, t.z), q.identity(), s.setScalar(t.s)));
-    if (t.k) cone.setMatrixAt(nc++, m4.compose(v.set(t.x, 1.25 * t.s, t.z), q.identity(), s.setScalar(t.s)));
-    else ball.setMatrixAt(nb++, m4.compose(v.set(t.x, t.s, t.z), q.setFromEuler(e.set(0, t.x, 0)), s.set(t.s, t.s * 1.1, t.s)));
-  });
-  cone.count = nc; ball.count = nb; trunk.count = trees.length;
-  deco.add(cone, ball, trunk);
-  mergeStatic(deco);
-  decoFor = nd;
-}
+const ground = buildGround(scene);
+// 길·나무·가로등·빈 터 (땅 크기에 맞춰 다시 그려요 → renderAt에서)
+const deco = makeDeco(scene, G, ND, core);
 // 다음 목표 자리 표시 (게이지가 나올 때 빛나는 테두리)
 const plotMark = new THREE.Group(); scene.add(plotMark);
 {
@@ -445,24 +237,13 @@ const emptyIdx = N;   // 다음 입주자 자리
 const emptyMat = new THREE.MeshBasicMaterial({ toneMapped: false, color: '#ffc061' });
 const emptyMark = new THREE.Group(); scene.add(emptyMark);
 [[0, .25, .92, .06], [0, -.25, .92, .06], [.43, 0, .06, .56], [-.43, 0, .06, .56]].forEach(([x, y, w, h]) => {
-  const m = new THREE.Mesh(unitBox, emptyMat); m.position.set(x, y, 0); m.scale.set(w, h, .04); emptyMark.add(m);
+  const m = new THREE.Mesh(SH.unitBox, emptyMat); m.position.set(x, y, 0); m.scale.set(w, h, .04); emptyMark.add(m);
 });
 emptyMark.position.copy(winWorld(emptyIdx)).add(new THREE.Vector3(0, 0, .1));
 const GOLD = boost(new THREE.Color('#ffc061'), 2.4);
 
 // 구름 (섬 둘레, 섬보다 낮게 떠 있어요)
-const clouds = [];
-{
-  const sr = core ? core.rng(99) : Math.random;
-  for (let i = 0; i < 7; i++) {
-    const g = new THREE.Group(), col = [C.peach, C.coral, C.plum, C.pale][i % 4];
-    const cm = new THREE.MeshLambertMaterial({ color: col, emissive: col, emissiveIntensity: .55, flatShading: true });
-    for (let j = 0; j < 4; j++) { const m = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 0), cm); const r = .9 + sr() * .8; m.scale.set(r * 1.2, r * .62, r); m.position.set(j * 1.1 - 1.6, sr() * .5, sr() * .6); g.add(m); }
-    g.userData = { a: (-100 + i * 200 / 6 + (sr() - .5) * 14) * deg, rf: sr(), hf: sr(), speed: .25 + sr() * .3, s: .8 + sr() * .7 };
-    mergeStatic(g);
-    scene.add(g); clouds.push(g);
-  }
-}
+const clouds = makeClouds(scene, core);
 
 /* ================= 방 (하이라이트 주민) ================= */
 const rooms = slots.map(s => {
@@ -476,10 +257,8 @@ const rooms = slots.map(s => {
 });
 
 /* ================= 카메라 =================
-   정사영 카메라 상태 = { T: 화면 한가운데에 오는 점, H: 화면 세로 절반 길이, az: 방향 } */
-const ELEV = Math.atan2(.8, Math.SQRT2);   // 방향 1 : 0.8 : 1
-const cE = Math.cos(ELEV), sE = Math.sin(ELEV);
-const basis = az => ({ r: new THREE.Vector3(Math.cos(az), 0, -Math.sin(az)), u: new THREE.Vector3(-sE * Math.sin(az), cE, -sE * Math.cos(az)), d: new THREE.Vector3(cE * Math.sin(az), sE, cE * Math.cos(az)) });
+   정사영 카메라 상태 = { T: 화면 한가운데에 오는 점, H: 화면 세로 절반 길이, az: 방향 }
+   방향 1 : 0.8 : 1 (ELEV · basis 는 js/world/iso.js — 게임과 같은 미니어처 시점) */
 const azAt = t => OPEN ? (36 + 2 * seg(t, 0, 3) + 14 * smr(seg(t, 3, 6.2)) - 9 * smr(seg(t, 16, DUR))) * deg   // 오픈 편: 3~6초에 천천히 돌아요
   : (36 + 3 * seg(t, 0, 2.5) + 13 * smr(seg(t, 2.5, 4.6)) - 9 * smr(seg(t, 16, 25))) * deg;
 const pxK = st => st.H * 2 / HPX;   // 화면 1px = 몇 m
@@ -847,19 +626,16 @@ function renderAt(tIn){
     D.g.visible = vis;
     if (!vis) return;
     const f = floorsAt(d, t);
-    setFloors(D, f);
+    setFloors(D, f, G);
     D.base.scale.y = F0[d] > 0 ? 1 : Math.max(.001, smr(seg(t, GROW0, GROW0 + .3)));
     winTotal += clamp(Math.floor(f + .15), 0, FMAX) * PER;
   });
   winsShown = winTotal;
   const L = layoutAt(t);
-  ground.position.set(L.x, 0, L.z); ground.scale.set(L.S, clamp(.45 + L.S / 36, .7, 1), L.S);
+  placeGround(ground, L);
   const ndDeco = dongsEnd > dongsStart && t >= GROW1 ? dongsEnd : dongsStart;
-  if (decoFor !== ndDeco) buildDeco(ndDeco);
-  const phi = Math.PI / 2 - azAt(t);   // 카메라 쪽 방향 (땅 위에서 잰 각도)
-  clouds.forEach(c => { const u = c.userData, dist = L.S * .72 + 4 + u.rf * 6, dr = u.speed * t * .8, a = phi + u.a;
-    c.position.set(L.x + Math.cos(a) * dist + dr, -5 - u.hf * 6 * clamp(L.S / 18, .6, 1.3) + Math.sin(t * .6 + u.a) * .3, L.z + Math.sin(a) * dist - dr);
-    c.scale.setScalar(u.s * clamp(L.S / 18, .6, 1.2)); });
+  if (deco.builtFor !== ndDeco) deco.build(ndDeco);
+  placeClouds(clouds, L, t, Math.PI / 2 - azAt(t));   // 카메라 쪽 방향 (땅 위에서 잰 각도)
   // 다음 목표 자리 · 빈 창문 테두리 (오픈 편은 1호 자리)
   const pm = OPEN ? smr(seg(t, O.goal[0] + .1, O.goal[0] + .7)) * (1 - seg(t, O.end - .2, O.end + .2)) : smr(seg(t, 20.2, 20.8)) * (1 - seg(t, T6 - .2, T6 + .2));
   plotMark.visible = pm > .01 && !!nextGoal; plotMark.scale.set(1, Math.max(.01, pm) * (1 + .25 * Math.sin(t * 6) * pm), 1);
@@ -893,7 +669,7 @@ function renderAt(tIn){
   if (OPEN) updateOpenWindows(t); else updateWindows(t);
   // 불 켜진 창이 많을수록 번짐을 약하게 (빽빽한 창의 빛이 겹치면 하얗게 뭉개져요), 창문에 가까이 갈수록도 약하게
   const litN = OPEN ? (exLit(t) > .5 ? 1 : 0) : litCount(t);
-  bloom.strength = Math.max(.04, (.85 - .5 * litN / Math.max(1, winTotal)) * Math.pow(1 / (1 + litN / 45), .8)) * Math.pow(clamp(st.H / wide.H, .12, 1), .7);
+  bloom.strength = bloomFor(litN, winTotal, Math.pow(clamp(st.H / wide.H, .12, 1), .7));
 
   // 글자
   if (OPEN) openText(t, st);
@@ -929,12 +705,7 @@ function renderAt(tIn){
 }
 
 /* ================= 화면 크기 · 후처리 ================= */
-const rt = new THREE.WebGLRenderTarget(W, HPX, { type: THREE.HalfFloatType, samples: 4 });
-const composer = new EffectComposer(renderer, rt);
-composer.addPass(new RenderPass(scene, cam));
-const bloom = new UnrealBloomPass(new THREE.Vector2(W / 2, HPX / 2), .8, .55, .95);
-composer.addPass(bloom);
-composer.addPass(new OutputPass());
+const { composer, bloom } = createComposer(renderer, scene, cam, W, HPX);
 function fit(){
   const vw = window.innerWidth, vh = window.innerHeight;
   const s = Math.min(vw / W, vh / HPX);
