@@ -1,5 +1,6 @@
 /* 👪 주민 — data/residents.js(apt-core의 loadResidents) 또는 ?demo=150 가짜 주민.
    가짜 주민 아이디엔 '-'를 넣어서 실제 인스타 계정과 겹치지 않아요. 실제 명단은 건드리지 않아요. */
+import { attachDecor } from './decor.js';
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
 export const dayMs = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); return m ? Date.UTC(+m[1], m[2] - 1, +m[3]) : NaN; };
 
@@ -30,5 +31,6 @@ export function pickResidents(qs, core, CFG){
   const demo = demoOn ? (v => clamp(Number.isFinite(v) ? v : 150, 0, 2000))(parseInt(qs.get('demo'), 10)) : 0;
   const nNew = qs.has('new') ? parseInt(qs.get('new'), 10) : NaN;
   const residents = demoOn ? (core && demo ? makeDemo(demo, core, CFG, { nNew }) : []) : core ? core.loadResidents() : [];
+  if (!demoOn) attachDecor(residents, CFG, core);   // 댓글로 약속한 꾸미기 (config.decor)
   return { residents, demoOn, demo };
 }

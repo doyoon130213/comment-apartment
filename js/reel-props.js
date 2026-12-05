@@ -5,6 +5,7 @@ import * as THREE from 'three';
 // 팔레트·재료·도형 도구는 단지와 같이 써요 (js/world) → 릴스와 게임의 방 색·모양이 늘 같아요
 import { C, boost } from './world/palette.js';
 import { mat, kit } from './world/kit.js';
+import { hasDecor, bow } from './world/decor.js';
 export { C, boost, mat, kit };
 
 const PI = Math.PI, HP = PI / 2;
@@ -456,6 +457,117 @@ const PROPS = {
     return 'floor';
   }
 };
+Object.assign(PROPS, {
+  dojang(K){   // 태권도·유도: 매트 + 세워 둔 샌드백 + 검은 띠 걸이 + 미트 + 트로피
+    [[-.27, -.27, C.indigo], [.27, -.27, C.coral], [-.27, .27, C.coral], [.27, .27, C.indigo]].forEach(([x, z, c]) => K.b(c, .53, .04, .53, x, .02, z));
+    K.c(C.dark, .2, .1, -.3, .09, -.3, 0, 0, 0, 12); K.c(C.orange, .15, .95, -.3, .615, -.3, 0, 0, 0, 12);
+    K.c(C.dark, .156, .05, -.3, .95, -.3, 0, 0, 0, 12); K.c(C.dark, .156, .05, -.3, .36, -.3, 0, 0, 0, 12);
+    K.s(C.orange, .15, -.3, 1.09, -.3, 1, .3, 1, 0, 0, 0, 1);
+    K.b(C.brown, .04, .9, .04, .1, .49, -.44); K.b(C.brown, .04, .9, .04, .52, .49, -.44); K.b(C.brown, .5, .04, .05, .31, .92, -.44);
+    K.b(C.navy, .07, .52, .015, .25, .66, -.41); K.b(C.navy, .07, .44, .015, .37, .7, -.41, 0, 0, .06);
+    K.b(C.gold, .071, .03, .016, .25, .45, -.409); K.b(C.gold, .071, .03, .016, .385, .5, -.409, 0, 0, .06);
+    K.s(C.coral, .11, .22, .1, .2, 1, .32, 1.35, 0, .5, 0, 1); K.b(C.dark, .03, .03, .14, .28, .07, .32, 0, .5);
+    K.b(C.brown, .16, .06, .12, -.22, .07, .3); K.c(C.gold, .02, .08, -.22, .14, .3); K.ct(C.gold, .075, .035, .12, -.22, .24, .3, 0, 0, 0, 10);
+    return 'floor';
+  },
+  dino(K){   // 공룡 꼬리 (방에선 침대 이불 밑에서 삐져나오게 붙여요 → buildRoom)
+    dinoTail(K, [[-.5, .2, -.3], [-.2, .12, -.1], [.1, .06, .05], [.35, .05, .3], [.4, .04, .55]], .17);
+    return 'floor';
+  },
+  tangerine(K){   // 귤 까먹기: 귤 상자 + 수북한 귤껍질 더미 + 굴러다니는 귤
+    K.b(C.peach, .52, .26, .38, -.24, .13, -.16); K.b(C.brown, .5, .005, .36, -.24, .262, -.16);
+    K.b(C.peach, .52, .2, .02, -.24, .36, -.37, -.3);
+    for (let i = 0; i < 9; i++) K.s(C.orange, .07, -.24 + (i % 3 - 1) * .15, .3 + (i % 2) * .015, -.16 + (Math.floor(i / 3) - 1) * .11, 1, .85, 1, 0, 0, 0, 1);
+    K.s(C.lg, .025, -.2, .375, -.14, 1.6, .4, .8); K.s(C.lg, .025, -.08, .37, -.06, 1.6, .4, .8);
+    for (let i = 0; i < 24; i++) {   // 껍질 더미 (가운데가 높게, 안쪽 흰 면도 보여요)
+      const a = i * 2.399, rr = .03 + Math.sqrt(i / 24) * .27, h = .11 * (1 - rr / .31);
+      K.s(i % 4 === 0 ? C.pale : C.orange, .075, .3 + Math.cos(a) * rr, .015 + h + (i % 3) * .008, .15 + Math.sin(a) * rr, 1, .26, .75, (i % 3 - 1) * .4, a, (i % 2 - .5) * .5);
+    }
+    K.s(C.gold, .06, .05, .05, .44, 1, .8, 1, 0, 0, 0, 1);
+    K.s(C.orange, .07, -.08, .06, .38, 1, .85, 1, 0, 0, 0, 1); K.s(C.orange, .07, .58, .06, -.14, 1, .85, 1, 0, 0, 0, 1);
+    return 'floor';
+  },
+  agent(K){   // 킬러·용병·요원 — 총·칼 없이 코믹하게: 검은 정장 + 서류가방 + 선글라스 + 비밀 서류
+    K.c(C.dark, .17, .03, -.25, .015, -.1, 0, 0, 0, 12); K.c(C.gray, .02, 1.45, -.25, .74, -.1);
+    const s = K.sub(-.25, 1.12, -.1);
+    s.b(C.gray, .5, .03, .03, 0, .34, 0);
+    s.b(C.navy, .5, .66, .2, 0, 0, 0);
+    s.b(C.navy, .11, .6, .15, -.31, -.02, 0, 0, 0, .06); s.b(C.navy, .11, .6, .15, .31, -.02, 0, 0, 0, -.06);
+    s.b(C.cream, .14, .32, .01, 0, .16, .101);
+    s.b(C.dark, .05, .26, .012, 0, .11, .108); s.b(C.dark, .065, .045, .014, 0, .265, .108);
+    s.b(C.navy, .07, .3, .012, -.065, .17, .114, 0, 0, -.32); s.b(C.navy, .07, .3, .012, .065, .17, .114, 0, 0, .32);
+    K.b(C.dark, .46, .32, .12, .3, .16, .25); K.b(C.gold, .045, .035, .012, .22, .27, .312); K.b(C.gold, .045, .035, .012, .38, .27, .312);
+    K.b(C.dark, .03, .06, .03, .24, .35, .25); K.b(C.dark, .03, .06, .03, .36, .35, .25); K.b(C.dark, .15, .03, .03, .3, .38, .25);
+    K.c(C.navy, .05, .012, .24, .327, .25, 0, 0, 0, 12); K.c(C.navy, .05, .012, .36, .327, .25, 0, 0, 0, 12);
+    K.b(C.gray, .03, .01, .012, .3, .33, .25); K.b(C.gray, .008, .008, .13, .19, .33, .19); K.b(C.gray, .008, .008, .13, .41, .33, .19);
+    K.b(C.peach, .28, .012, .2, -.05, .006, .42, 0, .3); K.b(C.orange, .1, .004, .045, -.05, .014, .42, 0, .3);
+    return 'floor';
+  },
+  fandom(K){   // 덕질 (아이돌·보컬로이드 등): 응원봉 + 앨범 + 포카 + 슬로건 — 로고·얼굴·캐릭터 없이 색만
+    K.b(C.cream, .9, .42, .32, 0, .21, -.05); K.b(C.mold, .94, .03, .36, 0, .435, -.05);
+    [[C.plum, -.34], [C.blue, -.27], [C.gold, -.2], [C.coral, -.13]].forEach(([c, x]) => K.b(c, .055, .3, .26, x, .6, -.08));
+    K.c(C.dark, .07, .03, .2, .465, -.05, 0, 0, 0, 12); K.c(C.cream, .025, .32, .2, .64, -.05); K.c(C.dark, .032, .05, .2, .81, -.05);
+    K.s('*' + C.pale, .085, .2, .9, -.05, 1, 1, 1, 0, 0, 0, 1);
+    [[C.coral, .33, -.1], [C.lilac, .42, .08]].forEach(([c, x, rz]) => { K.b(C.cream, .08, .11, .012, x, .52, .03, -.2, 0, rz); K.b(c, .065, .09, .013, x, .52, .036, -.2, 0, rz); });
+    K.b(C.gold, .72, .16, .012, 0, .3, .116); K.b(C.plum, .6, .03, .014, 0, .3, .123);
+    return 'floor';
+  }
+});
+// 공룡 꼬리: 점들을 부드럽게 이은 길을 따라 굵은 데서 가늘게 + 등 가시
+function dinoTail(K, pts, r0){
+  const curve = new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p))), n = 26;
+  curve.getPoints(n - 1).forEach((p, i) => {
+    const k = i / (n - 1), r = r0 * (1 - k * .82);
+    K.s(C.lg, r, p.x, p.y, p.z, 1, 1, 1, 0, 0, 0, 1);
+    if (i % 2 === 1 && k < .85) K.k(C.dg, r * .5, r * .95, p.x, p.y + r * .85, p.z, 0, 0, 0, 4);
+  });
+}
+// 이불 속 공룡: 볼록한 몸 + 카메라 쪽 옆면으로 삐져나온 꼬리 (B = 침대 묶음, s = 카메라 쪽 옆면 ±1)
+function dinoInBed(B, s, blanketC){
+  B.s(blanketC, .5, 0, .47, .3, 1, .36, 1.05);   // 이불 속 볼록한 몸
+  // 꼬리: 이불 옆으로 삐져나와 바닥까지 늘어지고, 침대를 따라 휘어요
+  dinoTail(B, [[s * .3, .5, .55], [s * .62, .45, .62], [s * .86, .27, .62], [s * 1.0, .1, .5], [s * 1.06, .065, .2], [s * 1.0, .055, -.12], [s * .84, .05, -.36]], .17);
+  // 머리: 베개 위에서 발치 쪽으로 빼꼼 (카메라 쪽으로 살짝 고개)
+  const H = B.sub(s * .06, .67, -.6, -.08, s * .45, 0);
+  H.b(C.lg, .36, .26, .4, 0, 0, 0); H.b(C.lg, .3, .15, .3, 0, -.04, .3);
+  H.b(C.dg, .28, .07, .48, 0, -.15, .19); H.b(C.dg, .38, .05, .12, 0, .14, -.02);
+  [-1, 1].forEach(k => {
+    H.s(C.pale, .045, k * .16, .08, .08); H.s(C.dark, .026, k * .19, .085, .105);
+    H.s(C.dark, .015, k * .07, .04, .455);
+    for (let j = 0; j < 3; j++) H.k(C.pale, .02, .05, k * (.06 + j * .035), -.12, .42 - j * .06, PI, 0, 0, 4);
+  });
+  // 짧은 앞발 두 개로 귤을 쥐고 있어요 + 이불 위 귤껍질
+  const A = B.sub(s * .1, .55, -.28, 0, s * .2, 0);
+  [-1, 1].forEach(k => A.b(C.lg, .05, .05, .17, k * .07, 0, .06, -.4));
+  A.s(C.orange, .075, 0, .05, .18, 1, .85, 1, 0, 0, 0, 1); A.s(C.lg, .02, 0, .115, .18, 1.5, .5, 1);
+  [[.22, .05, 1, .3], [.34, .15, 0, -.6], [.12, .22, 2, 1.1]].forEach(([x, z, c, r]) => B.s(c === 2 ? C.pale : C.orange, .06, s * x, .51, z, 1, .25, .8, 0, r, 0));
+}
+// 인형 더미: 바구니 + 크고 작은 인형 (캐릭터 없이)
+function plushPile(K, cols){
+  K.c(C.mold, .36, .26, 0, .13, 0, 0, 0, 0, 14); K.t(C.brown, .36, .025, 0, .26, 0, HP, 0, 0);
+  plush(K, cols[0], -.12, .2, -.05, .85, 'round'); plush(K, cols[1], .14, .2, -.08, .8, 'long'); plush(K, cols[2], 0, .27, -.2, .7, 'round');
+  plush(K, cols[3], .45, 0, .2, 1.3, 'round'); plush(K, cols[4], -.42, 0, .25, .9, 'long');
+  plush(K, cols[6], .1, 0, .48, .6, 'round');
+}
+// 키치 벽: 물방울 무늬 (뒷벽 · 왼벽)
+function kitschWalls(K){
+  const cols = [C.pale, C.blue, C.orange, C.lg];
+  for (let row = 0; row < 5; row++) for (let i = 0; i < 8; i++) {
+    const y = .45 + row * .45, off = (row % 2) * .22, c = cols[(row + i) % cols.length];
+    K.c(c, .07, .012, -1.75 + i * .47 + off, y, -1.995, HP, 0, 0, 10);
+    K.c(c, .07, .012, -1.995, y, -1.75 + i * .47 + off, 0, 0, HP, 10);
+  }
+}
+// 작은 봉제 인형 (캐릭터 없이 동그란 곰·토끼 모양)
+function plush(K, col, x, y, z, s = 1, ears = 'round'){
+  const S = K.sub(x, y, z, 0, 0, 0, s);
+  S.s(col, .16, 0, .15, 0, 1, 1.05, .9); S.s(col, .13, 0, .38, .02);
+  if (ears === 'long') { S.s(col, .045, -.06, .55, .02, 1, 2.6, .8); S.s(col, .045, .06, .55, .02, 1, 2.6, .8); }
+  else { S.s(col, .05, -.09, .48, .01); S.s(col, .05, .09, .48, .01); }
+  S.s(C.dark, .014, -.045, .4, .13); S.s(C.dark, .014, .045, .4, .13); S.s(C.coral, .018, 0, .36, .145);
+  S.s(col, .055, -.15, .17, .07, 1, 1.3, 1); S.s(col, .055, .15, .17, .07, 1, 1.3, 1);
+  return S;
+}
 export const PROP_NAMES = Object.keys(PROPS);
 
 // 이모지 → [소품, 변형]. 같은 이모지라도 직업이면 다른 소품일 때는 JOB_ONLY에서 먼저 찾아요
@@ -476,9 +588,9 @@ MAP['🎾'] = MAP['🏸'] = MAP['🏓'] = ['ball', 'tennis']; MAP['⛳'] = ['bal
 put(['🐠'], 'fishtank'); put(['🧶', '🧵'], 'yarn'); MAP['🍷'] = ['drinks', 'wine']; MAP['🍸'] = ['drinks', 'cocktail']; MAP['🍺'] = ['drinks', 'beer'];
 put(['🧘'], 'yoga'); put(['🎻'], 'violin'); MAP['🎷'] = ['violin', 'sax'];
 put(['🏄', '🌊', '🤿'], 'board'); MAP['🏂'] = MAP['⛷️'] = MAP['⛸️'] = ['board', 'snow'];
-put(['💃', '💖'], 'disco'); put(['😴'], 'teddy'); put(['🧸'], 'goods'); put(['💐', '🌸'], 'flowers'); put(['🕯️'], 'candles');
+put(['💃'], 'disco'); MAP['💖'] = ['fandom']; put(['😴'], 'teddy'); put(['🧸'], 'goods'); put(['💐', '🌸'], 'flowers'); put(['🕯️'], 'candles');
 put(['🥊'], 'punch'); put(['⛰️'], 'backpack'); MAP['🎒'] = ['backpack', 'school']; put(['🎓'], 'mortarboard');
-put(['🔬'], 'microscope'); put(['💄', '💅', '✂️'], 'vanity'); put(['👗', '🛍️'], 'rack');
+put(['🔬'], 'microscope'); MAP['🥋'] = ['dojang']; MAP['🦖'] = MAP['🦕'] = ['dino']; MAP['🍊'] = ['tangerine']; MAP['🕶️'] = ['agent']; put(['💄', '💅', '✂️'], 'vanity'); put(['👗', '🛍️'], 'rack');
 const JOB_ONLY = { '📚': ['chalkboard'] };   // 직업이 선생님·강사면 책더미 대신 칠판
 
 const clean = e => String(e || '').replace(/️/g, '');
@@ -554,8 +666,6 @@ export function buildRoom(r, rand){
   K.b(C.mold, 4.16, .34, 4.16, -.08, -.29, -.08);
   K.b(C.gray, 4.16, .06, 4.16, -.08, -.49, -.08);
   // 벽 두 면 (둘레를 넉넉히) + 걸레받이 + 벽 윗면 단면
-  K.b(wallC, 4.16, 2.6, .16, -.08, 1.3, -2.08);
-  K.b(wallC, .16, 2.6, 4, -2.08, 1.3, 0);
   K.b(C.mold, 4.16, .04, .2, -.08, 2.62, -2.08); K.b(C.mold, .2, .04, 4, -2.08, 2.62, 0);
   K.b(C.mold, 4, .1, .04, 0, .05, -1.98); K.b(C.mold, .04, .1, 4, -1.98, .05, 0);
 
@@ -566,10 +676,19 @@ export function buildRoom(r, rand){
     { bed: [-.95, -1.3, HP], desk: [-1.62, .95, HP], lamp: [.45, -1.75], win: 1.15, frame: ['L', -.35], shelf: ['B', -.95], rug: [.75, .5], hob: [.85, .5], jobFloor: [1.45, -1.1] }
   ][layout];
 
+  // 댓글로 약속한 꾸미기 (config.decor) — 주사위는 더 굴리지 않아요 (다른 집 방은 그대로)
+  const kitsch = hasDecor(r, 'kitsch'), plushy = hasDecor(r, 'plush'), ribbon = hasDecor(r, 'ribbon');
+  const backC = kitsch ? C.coral : wallC, leftC = kitsch ? C.gold : wallC;
+  if (kitsch) { K.b(backC, 4.16, 2.6, .16, -.08, 1.3, -2.08); K.b(leftC, .16, 2.6, 4, -2.08, 1.3, 0); kitschWalls(K); }
+  else { K.b(wallC, 4.16, 2.6, .16, -.08, 1.3, -2.08); K.b(wallC, .16, 2.6, 4, -2.08, 1.3, 0); }
+
   // 침대
-  { const b = part(L.bed[0], 0, L.bed[1], L.bed[2]);
+  const bedRot = mirror ? HP - L.bed[2] : L.bed[2], bedSide = Math.cos(bedRot) - Math.sin(bedRot) >= 0 ? 1 : -1;   // 카메라 쪽 옆면
+  const bed = part(L.bed[0], 0, L.bed[1], L.bed[2]);
+  { const b = bed;
     b.b(woodC, 1.3, .28, 2.0, 0, .14, 0); b.b(C.cream, 1.2, .16, 1.88, 0, .36, .03);
     b.b(blanketC, 1.26, .08, 1.2, 0, .46, .38); b.b(blanketC, 1.27, .3, .04, 0, .33, .98);
+    if (kitsch) [.02, .26, .5, .74].forEach(z => b.b(C.pale, 1.27, .082, .09, 0, .46, z));   // 줄무늬 이불
     b.b(C.cream, .85, .12, .34, 0, .5, -.7); b.b(woodC, 1.3, .8, .08, 0, .4, -1.0); }
   // 책상 + 의자
   const desk = part(L.desk[0], 0, L.desk[1], L.desk[2]);
@@ -584,14 +703,17 @@ export function buildRoom(r, rand){
     l.c(C.dark, .14, .03, 0, .015, 0, 0, 0, 0, 12); l.c(C.gray, .018, 1.4, 0, .72, 0);
     l.ct('*' + C.pale, .14, .22, .26, 0, 1.48, 0, 0, 0, 0, 10); }
   // 러그
-  if (rugRound) K.c(rugC, .9, .02, 0, .012, 0, 0, 0, 0, 18).position.set(...(mirror ? [L.rug[1], .012, L.rug[0]] : [L.rug[0], .012, L.rug[1]]));
+  if (kitsch) { const rg = part(L.rug[0], .012, L.rug[1], 0); for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) rg.b((i + j) % 2 ? C.plum : C.pale, .3, .02, .3, -.75 + i * .3, 0, -.45 + j * .3); }
+  else if (rugRound) K.c(rugC, .9, .02, 0, .012, 0, 0, 0, 0, 18).position.set(...(mirror ? [L.rug[1], .012, L.rug[0]] : [L.rug[0], .012, L.rug[1]]));
   else { const rg = part(L.rug[0], .012, L.rug[1], 0); rg.b(rugC, 1.9, .02, 1.35); rg.b(pick(rand, [C.cream, C.pale, C.mold]), 1.6, .022, .08, 0, 0, .45); rg.b(pick(rand, [C.cream, C.pale, C.mold]), 1.6, .022, .08, 0, 0, -.45); }
   // 창문 (뒷벽) — 밖은 해 질 녘 하늘
   { const w = part(L.win, 1.55, -1.99, 0);
     w.b(C.mold, 1.15, .95, .06); w.b('*' + C.peach, 1.0, .8, .02, 0, 0, .025);
     w.b('*' + C.coral, 1.0, .3, .021, 0, .25, .026); w.b(C.mold, .05, .82, .07, 0, 0, .03); w.b(C.mold, 1.0, .05, .07, 0, 0, .03);
     w.b(C.mold, 1.25, .06, .16, 0, -.5, .06);
-    w.b(curtainC, .28, 1.15, .05, -.66, -.02, .07); w.b(curtainC, .28, 1.15, .05, .66, -.02, .07); w.b(C.gray, 1.6, .03, .03, 0, .58, .08); }
+    w.b(curtainC, .28, 1.15, .05, -.66, -.02, .07); w.b(curtainC, .28, 1.15, .05, .66, -.02, .07); w.b(C.gray, 1.6, .03, .03, 0, .58, .08);
+    if (ribbon) { bow(w.sub(0, .6, .12), 1.6, C.coral); bow(w.sub(-.66, .3, .11), .8, C.coral); bow(w.sub(.66, .3, .11), .8, C.coral); }
+    if (kitsch) { w.b(C.dark, 1.5, .012, .012, 0, .82, .1); for (let i = 0; i < 6; i++) w.k([C.orange, C.blue, C.gold, C.plum, C.lg, C.pale][i], .09, .17, -.65 + i * .26, .73, .1, PI, 0, 0, 3); } }
   // 벽 선반 + 작은 책
   { const [wall, pos] = L.shelf;
     const sh = wall === 'L' ? part(-1.99, 1.75, pos, HP) : part(pos, 1.75, -1.99, 0);
@@ -604,20 +726,23 @@ export function buildRoom(r, rand){
   const findProp = (list, isJob) => { for (const e of list || []) { const p = propFor(e, isJob); if (p) return { p, e }; } return null; };
   const jp = findProp(r.jobList, true), hp = findProp(r.hobList, false);
   const frames = [];
-  if (jp) want.push({ ...jp, who: 'job' }); else if (r.jobList && r.jobList[0]) frames.push(r.jobList[0]);
-  if (hp && !(jp && jp.p[0] === hp.p[0] && jp.p[1] === hp.p[1])) want.push({ ...hp, who: 'hob' });
+  const same = !!(jp && hp && jp.p[0] === hp.p[0] && jp.p[1] === hp.p[1]);   // 직업·취미가 같은 소품 (예: 태권도 선수 / 태권도) → 방 가운데에 조금 크게
+  if (jp) want.push({ ...jp, who: same ? 'both' : 'job' }); else if (r.jobList && r.jobList[0]) frames.push(r.jobList[0]);
+  if (hp && !same) want.push({ ...hp, who: 'hob' });
   else if (!hp && r.hobList && r.hobList[0]) frames.push(r.hobList[0]);
   let deskSlot = 0;
   const deskSpots = [[-.3, .06], [.35, .02]];
   want.forEach(w => {
+    if (w.p[0] === 'dino') { dinoInBed(bed, bedSide, blanketC); return; }
     const obj = makeProp(w.p[0], w.p[1]);
     if (obj.userData.place === 'desk' && deskSlot < 2) {
       const [dx, dz] = deskSpots[deskSlot++];
       obj.position.set(dx, .79, dz); desk.g.add(obj);
     } else {
-      const spot = w.who === 'hob' ? L.hob : L.jobFloor;
+      const spot = w.who === 'job' ? L.jobFloor : L.hob;
       place(obj, spot[0], 0, spot[1], Math.PI / 4 - (mirror ? 0 : 0));
       obj.rotation.y = Math.PI / 4 + (w.p[0] === 'dog' || w.p[0] === 'bicycle' ? .3 : 0);
+      if (w.who === 'both') obj.scale.setScalar(1.2);
     }
   });
   if (deskSlot === 0) { const bk = makeProp('books'); bk.scale.setScalar(.45); bk.position.set(.35, .79, 0); desk.g.add(bk); }
@@ -632,6 +757,12 @@ export function buildRoom(r, rand){
     const pl = new THREE.Mesh(new THREE.PlaneGeometry(.58, .58), new THREE.MeshBasicMaterial({ map: tex }));
     pl.position.set(0, 0, .055); f.g.add(pl);
   });
+  if (plushy) {
+    const cols = [C.peach, C.pale, C.lilac, C.coral, C.gold, C.cream, C.mold];
+    [[-.38, .44, -.42, .9, 'round'], [0, .44, -.45, 1.05, 'long'], [.38, .44, -.42, .9, 'round'], [-.22, .5, .15, .75, 'long'], [.24, .5, .3, .8, 'round']]
+      .forEach(([x, y, z, sc, ears], i) => plush(bed, cols[i], x, y, z, sc, ears));   // 침대 위 인형들
+    if (!jp || jp.p[0] === 'dino') { const pile = new THREE.Group(); plushPile(kit(pile), cols); place(pile, L.jobFloor[0], 0, L.jobFloor[1], PI / 4); }
+  }
   // 빈 구석엔 작은 화분 (소품이 화분이 아닐 때)
   if (!want.some(w => w.p[0] === 'plant') && rand() < .6) { const p = makeProp('plant'); p.scale.setScalar(.7); place(p, 1.6, 0, -1.6); }
 
