@@ -14,12 +14,13 @@ const DIST = 150;
 export const PHI0 = Math.PI / 2 - ELEV;     // 릴스와 같은 내려다보는 각도
 export const AZ0 = 40 * Math.PI / 180;      // 처음 방향 (릴스 마지막 장면쯤)
 const H_MIN = 1.3;                          // 가장 가까이 (화면 세로 절반 = 1.3m → 창문이 손가락보다 커요)
+const PAN_TOUCH = 1.5;                      // 손가락으로 밀면 1.5배 더 멀리 가요 (마우스는 그대로 1배)
 
 export function createRig(canvas){
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 400);
   cam.position.set(0, 50, 100);
   const controls = new MapControls(cam, canvas);
-  controls.screenSpacePanning = true;   // 손가락 밑의 땅이 손가락을 그대로 따라와요 (아래에서 높이를 다시 맞춰요)
+  controls.screenSpacePanning = true;   // 화면 기준으로 끌어요 (아래에서 높이를 다시 맞춰요)
   controls.zoomToCursor = true;         // 손가락·마우스가 있는 곳을 향해 확대
   controls.enableDamping = true; controls.dampingFactor = .14;
   controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN };   // 두 손가락 돌리기는 아래에서 직접
@@ -126,6 +127,7 @@ export function createRig(canvas){
   let twistA = null;
   const twistAngle = () => { const [a, b] = [...touches.values()]; return Math.atan2(b.y - a.y, b.x - a.x); };
   canvas.addEventListener('pointerdown', e => {
+    controls.panSpeed = e.pointerType === 'touch' ? PAN_TOUCH : 1;
     if (e.pointerType !== 'touch') return;
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     twistA = touches.size === 2 ? twistAngle() : null;

@@ -13,6 +13,7 @@ const smr = x => x * x * x * (x * (x * 6 - 15) + 10);
 const backOut = x => { const c1 = 1.0, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };   // 릴스와 같은 살짝 튕김
 const YAW_MAX = 40 * Math.PI / 180;
 const POP = .5, OUT = .28;
+const DIM = .84;   // 방 뒤 단지를 덮는 남색 막 (0.5 → 0.84: 불 켜진 창이 아주 밝아서 이만큼 덮어야 배경이 40%쯤 어두워져요 → 방이 돋보여요)
 const Y = new THREE.Vector3(0, 1, 0);
 
 export function createRoomView(scene, rig, core, canvas){
@@ -64,7 +65,7 @@ export function createRoomView(scene, rig, core, canvas){
     roomLight.intensity = 2.2 * clamp01(a); roomLight.distance = 7 * s;
     const hw = L.H * rig.w / rig.h;
     dimPlane.position.copy(L.T).addScaledVector(L.d, 30); dimPlane.quaternion.copy(rig.cam.quaternion);
-    dimPlane.scale.set(hw * 2.4, L.H * 2.4, 1); dimMat.opacity = .5 * clamp01(Math.min(1, a)); dimPlane.visible = true;
+    dimPlane.scale.set(hw * 2.4, L.H * 2.4, 1); dimMat.opacity = DIM * clamp01(Math.min(1, a)); dimPlane.visible = true;
   }
 
   // 좌우로 밀어서 돌려 보기
