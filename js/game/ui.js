@@ -33,7 +33,8 @@ export function showSheet(id, html, onClose){
   openSheet = id; onSheetClose = onClose || null;
   return el;
 }
-export function closeSheet(){
+// silent = true → 닫을 때 부르는 함수(onClose)를 건너뛰어요 (다음 창으로 바로 넘어갈 때)
+export function closeSheet(silent){
   if (!openSheet) return;
   const el = $(openSheet), cb = onSheetClose;
   el.classList.remove('on');
@@ -41,7 +42,7 @@ export function closeSheet(){
   $('veil').classList.remove('on');
   openSheet = null; onSheetClose = null;
   if (document.activeElement && el.contains(document.activeElement)) document.activeElement.blur();
-  if (cb) cb();
+  if (cb && silent !== true) cb();
 }
 export const sheetOpen = () => openSheet;
 

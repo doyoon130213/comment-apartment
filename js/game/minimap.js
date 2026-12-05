@@ -1,8 +1,8 @@
-/* 🗺️ 미니맵 — 위에서 본 단지 + 지금 보고 있는 곳(금색 테두리). 누르면 그곳으로 날아가요.
+/* 🗺️ 미니맵 — 위에서 본 단지 + 장소 + 지금 보고 있는 곳(금색 테두리). 누르면 그곳으로 날아가요.
    처음 시점(az0)에서 본 방향이 위쪽이에요 → 화면 속 단지와 같은 모양으로 보여요 */
 import { C, BD } from '../world/index.js';
 
-export function createMinimap(el, complex, rig, az0, getView, onPick){
+export function createMinimap(el, complex, rig, az0, getView, onPick, places = []){
   const cv = el.querySelector('canvas'), ctx = cv.getContext('2d');
   const { L, G, ND } = complex, hs = L.S / 2;
   const rx = Math.cos(az0), rz = -Math.sin(az0), dx = Math.sin(az0), dz = Math.cos(az0);   // 지도 → 오른쪽 · 아래(카메라 쪽)
@@ -27,7 +27,8 @@ export function createMinimap(el, complex, rig, az0, getView, onPick){
     ctx.clearRect(0, 0, size, size);
     poly([[L.x - hs, L.z - hs], [L.x + hs, L.z - hs], [L.x + hs, L.z + hs], [L.x - hs, L.z + hs]], C.green, C.brown, 2);
     const D = complex.deco;
-    if (D.plot) { const p = D.plot; poly([[p.x - 1.1, p.z - 1.1], [p.x + 1.1, p.z - 1.1], [p.x + 1.1, p.z + 1.1], [p.x - 1.1, p.z + 1.1]], C.brown); }
+    if (D.plot && complex.showPlot !== false) { const p = D.plot; poly([[p.x - 1.1, p.z - 1.1], [p.x + 1.1, p.z - 1.1], [p.x + 1.1, p.z + 1.1], [p.x - 1.1, p.z + 1.1]], C.brown); }
+    places.forEach(p => poly(p.foot, p.col, C.dark));   // 관리사무소·경비실·공사장 …
     ctx.fillStyle = C.dg;
     (D.trees || []).forEach(t => { const [px, py] = toMap(t.x, t.z); ctx.beginPath(); ctx.arc(px, py, Math.max(1.2, .45 * s * t.s), 0, Math.PI * 2); ctx.fill(); });
     const hw = G.BW / 2, hd = BD / 2;
