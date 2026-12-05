@@ -3,7 +3,7 @@
   🎬 릴스 mp4 뽑기 — reel.html을 시간 t마다 한 장씩(window.renderAt) 캡처해서 ffmpeg로 이어 붙여요.
 
     npm run render                      → out/episode-YYYY-MM-DD.mp4  (1080×1920 · 30fps · 소리 없음, 날짜는 한국 시간)
-    npm run shots                       → out/shots/t-1.png … t-24.png + sheet.png  (1·6·12·18·24초 확인용 캡처)
+    npm run shots                       → out/shots/t-0.png … t-20.png + sheet.png  (0·1·5·10·15·20초 확인용 캡처)
     node scripts/render.mjs --shots 1,8,12          원하는 초만 캡처
     node scripts/render.mjs --info                  주민 수·일차·구간표(나레이션용)만 보여줘요
     node scripts/render.mjs --query demo=150        가짜 주민 150명으로 (실제 명단은 그대로)
@@ -31,7 +31,7 @@ const opt = { fps: 30, shots: null, info: false, query: '', out: '' };
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i], next = () => argv[++i];
   if (a === '--fps') opt.fps = Math.max(1, Math.min(60, parseInt(next(), 10) || 30));
-  else if (a === '--shots') opt.shots = argv[i + 1] && !argv[i + 1].startsWith('--') ? next() : '1,6,12,18,24';
+  else if (a === '--shots') opt.shots = argv[i + 1] && !argv[i + 1].startsWith('--') ? next() : '0,1,5,10,15,20';
   else if (a === '--info') opt.info = true;
   else if (a === '--query') opt.query = String(next() || '').replace(/^[?&]/, '');
   else if (a === '--out') opt.out = next();
@@ -98,7 +98,7 @@ async function main() {
   catch (e) { console.error('❌ 장면이 준비되지 않았어요' + (errors.length ? ': ' + errors.join(' | ') : '')); await browser.close(); srv.close(); process.exit(5); }
 
   const meta = await page.evaluate(() => { const R = window.REEL;
-    return { duration: R.duration, open: R.open, residents: R.residents, newToday: R.newToday, day: R.day, demo: R.demo, highlights: R.highlights,
+    return { duration: R.duration, open: R.open, residents: R.residents, newToday: R.newToday, day: R.day, demo: R.demo, highlights: R.highlights, first: R.first || '',
       slots: R.timeline.slots, emptyUnit: R.emptyUnit, nextGoal: R.nextGoal, sections: R.sections }; });
   const summary = meta.duration + '초 · ' + (meta.open ? '오픈 편(주민 0명)' : '주민 ' + meta.residents + '명') + ' · ' + meta.day + '일차' + (meta.demo ? ' · 가짜 주민(demo=' + meta.demo + ')' : '');
 
