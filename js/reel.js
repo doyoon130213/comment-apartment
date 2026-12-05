@@ -119,7 +119,7 @@ const exSlot = OPEN ? slots[0] : null;   // 오픈 편 예시 방 (댓글이 붙
 const Ls = OPEN ? null : slots[nH - 1];  // 마지막 방 = 0초 첫 장면의 방
 const HK = OPEN ? null : { r: Ls.r, k: nH - 1, p0: -1, p1: -.6, q0: HOOK_END, q1: HOOK_END + .45 };   // 첫 장면: 이미 다 나온 방 → 1초부터 창문으로 들어가요
 const FBm0 = OPEN ? 0 : nH > 1 ? slots[nH - 2].q0 : FB.t0;   // 친구 태그 장면으로 카메라가 움직이기 시작하는 때
-const CAP1_OUT = 1.95;   // 첫 자막이 사라지는 때
+const CAP1_OUT = 1.62;   // 첫 자막이 사라지는 때 (같은 자리에 칩이 나오기 전에 · 글자끼리 겹치지 않게)
 
 /* ================= 동·층: 주민 수에 맞춰요 =================
    한 동 = 최대 FMAX층 × 한 층 PER세대. 처음엔 1동 하나, 주민이 늘면 층이 올라가고 꽉 차면 다음 동 (편마다 커져요).
@@ -130,11 +130,11 @@ const LAY = layoutFor(ND);
 
 /* ================= 창문 =================
    이번 편: 주민 집은 0초부터 다 켜져 있어요 (어두운 빈 건물로 시작하지 않게). 반짝임만 따로 계산해요
-   · 1.3~2.25초 오늘 입주한 집이 탁탁탁 (칩 숫자가 같이 올라가요) · 방 공개 때 그 집 · 친구 태그 장면에서 같은 층 집이 차례로 */
+   · 1.6~2.1초 오늘 입주한 집이 탁탁탁 (칩 숫자가 같이 올라가요) · 방 공개 때 그 집 · 친구 태그 장면에서 같은 층 집이 차례로 */
 const flashT = new Float32Array(N).fill(-1), flashH = new Float32Array(N).fill(-1), flashW = new Float32Array(N).fill(-1), flashF = new Float32Array(N).fill(-1);
 const FUN_POP = funList.map((r, j) => 2.75 + j * (funList.length <= 3 ? .2 : .12));   // 재미 포인트 창문이 하나씩 탁, 탁
 const flashAmp = new Float32Array(N).fill(1.6);   // 반짝일 때 얼마나 더 밝게
-const SPK0 = 1.3, SPK1 = 2.25, spark = [];
+const SPK0 = 1.6, SPK1 = 2.1, spark = [];
 if (!OPEN) {
   const order = today.slice().sort((a, b) => (core ? core.hash('on|' + a.key) - core.hash('on|' + b.key) : a.i - b.i));
   const nI = order.length, BEATS = 12;
@@ -669,18 +669,19 @@ function confetti(t){
 
 // 이번 편 글자: 첫 자막 · 칩 · 친구 태그 자막 · 빈 집 자막 · 마무리 자막 · 명단 · 꽃가루
 function epText(t){
-  show(el.cap1, fadeWin(t, -1, CAP1_OUT, .2, .3), 30);   // 0초부터 이미 떠 있어요
-  const sA = fadeWin(t, 1.35, FUN_ON ? FUN0 + .2 : T3 + .2, .25, .22);
+  show(el.cap1, fadeWin(t, -1, CAP1_OUT, .2, .2), 30);   // 0초부터 이미 떠 있어요
+  // 칩: 첫 자막이 사라진 자리에 나오고, 재미 포인트 자막이 나오기 전에 들어가요 (위쪽 글자는 한 번에 하나씩)
+  const sA = fadeWin(t, CAP1_OUT - .02, FUN_ON ? FUN0 + .01 : T3 + .2, .2, .2);
   show(el.stat, sA, 16);
   if (sA > 0) setStat(Math.max(1, todayAt(t)));
   show(el.cap2, fadeWin(t, FB.t0 - .35, FB.t1 + .15, .25, .25), 24);
   const EMPTY_OUT = CTA0 + (mile ? 1.0 : 1.3);
   show(el.empty, fadeWin(t, CTA0 + .15, EMPTY_OUT, .22, .15), 24);
-  show(el.end, fadeWin(t, EMPTY_OUT, ROLL0 + .1, .2, .2), 24);
+  show(el.end, fadeWin(t, EMPTY_OUT, ROLL0 + .05, .2, .2), 24);   // 명단 제목이 같은 자리에 나오기 전에 들어가요
   if (FUN_ON) show(el.fun, fadeWin(t, FUN0, T3 + .15, .2, .25), 24);
   if (mile) show(el.mile, fadeWin(t, MILE0 + .1, CTA0 + .05, .22, .2), 24);
   if (nextGoal) {   // 다음 목표 게이지: 나오면서 이번 편 전 세대수 → 지금 세대수로 차올라요
-    const n0 = mile ? MILE0 + .95 : CTA0 + .3, nA = fadeWin(t, n0, ROLL0 + .1, .25, .2);
+    const n0 = mile ? MILE0 + .95 : CTA0 + .3, nA = fadeWin(t, n0, ROLL0 + .05, .25, .2);
     show(el.next, nA, 30);
     if (nA > 0) {
       const k = easeOut(seg(t, n0 + .15, n0 + .85)), n = Math.round(lerp(Math.max(0, Nprev), N, k));
@@ -693,7 +694,7 @@ function epText(t){
     FUN_ON ? .6 * fadeWin(t, FUN0 - .05, T3 + .15, .25, .25) : 0, mile ? .7 * fadeWin(t, MILE0, CTA0 + .1, .3, .2) : 0).toFixed(3);
   // 마지막 2초: 명단
   el.veil.style.opacity = smr(seg(t, ROLL0 - .2, ROLL0 + .25)).toFixed(3);
-  const rA = fadeWin(t, ROLL0 - .05, 99, .25, .3);
+  const rA = fadeWin(t, ROLL0 + .04, 99, .25, .3);
   show(el.rollHead, rA, 24);
   if (rA <= .001) hideEl(el.roll);
   else { el.roll.style.visibility = 'visible'; el.roll.style.opacity = rA.toFixed(3); el.rollIn.style.transform = 'translateY(' + rollY(t).toFixed(1) + 'px)'; }
