@@ -28,6 +28,7 @@ import { STAGES, stageOf, stages } from './stages.js';
 import { $, esc, clamp, toast, showSheet, closeSheet, sheetOpen, shareLink, store } from './ui.js';
 import { createNet } from './net.js';
 import { createSocial } from './social.js';
+import { createCloudSave } from './save.js';
 
 const CFG = Object.assign({ name: '랜선아파트', startDate: '', instagram: '', milestones: [], gamtuDate: '', reel: {} }, window.APT_CONFIG || {});
 const core = window.AptCore;
@@ -224,7 +225,7 @@ async function boot(){
   }
 
   /* ---------- 모드: home(첫 화면) · explore(둘러보기) · toRoom(창문으로 가는 중) · room(방 보기) · game(미니게임) ---------- */
-  let mode = 'loading', roomPrev = null, roomR = null, hinted = false, social = null;
+  let mode = 'loading', roomPrev = null, roomR = null, hinted = false, social = null, cloud = null;
   // 실내 위 줄의 🔈 (게임의 소리 버튼과 같은 소리 설정)
   function sndIcon(){ const b = $('sndBtn'); if (!b) return; b.textContent = sfx.on ? '🔊' : '🔈'; b.setAttribute('aria-label', sfx.on ? '소리 끄기' : '소리 켜기'); }
   function setMode(m){
@@ -438,7 +439,8 @@ async function boot(){
   // 단지 미션 3단계 (깬 단계 ✅ · 열린 단계 ▶ · 잠긴 단계 🔒)
   function gamesHTML(){
     const done = stages.clearedCount(), all = stages.allClear();
-    return '<h2>🎮 단지 미션</h2><p class="muted">단계를 깨면 다음 단계가 열려요 · 기록은 이 휴대폰에만 남아요</p>' +
+    const where = cloud && cloud.active() ? '☁️ 로그인돼 있어서 기록이 서버에도 저장돼요' : '기록은 이 휴대폰에만 남아요';
+    return '<h2>🎮 단지 미션</h2><p class="muted">단계를 깨면 다음 단계가 열려요 · ' + where + '</p>' +
       '<div class="spath">' + STAGES.map(st => '<span class="' + (stages.cleared(st.id) ? 'done' : stages.unlocked(st.id) ? 'open' : '') + '">' + (stages.cleared(st.id) ? '✅' : st.emoji) + '<small>' + st.no + '단계</small></span>').join('<i></i>') + '</div>' +
       STAGES.map(st => {
         const best = +store.get('best.' + st.id, 0) || 0, c = stages.cleared(st.id), u = stages.unlocked(st.id), prev = STAGES[st.no - 2];
@@ -692,6 +694,15 @@ async function boot(){
     social.init().catch(e => console.warn(e));
     $('menuChat').hidden = false;
     if (qs.has('admin')) { $('adminBtn').hidden = false; setTimeout(() => social.openAdmin(), 600); }
+    // ☁️ 계정으로 로그인했으면 기록을 서버에도 (js/game/save.js) — 익명·로그인 안 함이면 지금처럼 이 휴대폰에만
+    cloud = createCloudSave({ net, store, onChange: ({ kind, changed, empty }) => {
+      homeLabel();
+      const sh = $('sheet');
+      if (sh.classList.contains('on') && sh.querySelector('.spath')) sh.querySelector('.body').innerHTML = gamesHTML();   // 미션 화면이 열려 있으면 새로
+      if (kind === 'out') toast('로그아웃해서 이 기기의 기록을 비웠어요\n다시 로그인하면 돌아와요', 3200);
+      else if ((kind === 'joined' || kind === 'switched') && changed && !empty) toast('☁️ 서버에 저장된 기록을 불러왔어요', 2600);
+      else if (kind === 'joined' && !changed) toast('☁️ 이제 기록이 서버에도 저장돼요', 2400);
+    } });
   }
   await loadStep('다 됐어요!', 1);
   const idQ = qs.get('id'), target = idQ ? byKey.get(idNorm(idQ)) : null;
@@ -732,6 +743,8 @@ async function boot(){
     game: () => ({ state: runner.state(), id: runner.game() && runner.game().id, score: runner.ctx.score, t: runner.ctx.t, target: games.parcel.target(), item: games.recycle.peek(), cats: runner.game() === games.cats ? games.cats.peek() : null, result: runner.result() }),
     goGame: id => goGame(id),
     stages: () => STAGES.map(st => ({ id: st.id, cleared: stages.cleared(st.id), unlocked: stages.unlocked(st.id) })),
+    cloud: () => ({ on: !!cloud, active: !!(cloud && cloud.active()), owner: store.get('save.uid', null), best: STAGES.map(st => +store.get('best.' + st.id, 0) || 0), server: net && net.mockServer ? net.mockServer() : null }),
+    mockAuth: on => (net && net.mockAuth ? net.mockAuth(on) : null),
     tap: (x, y) => onTap(x, y),
     inside: () => stage.info(),
     fire: id => stage.fire(id),

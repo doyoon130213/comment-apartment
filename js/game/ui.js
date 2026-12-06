@@ -76,8 +76,13 @@ export async function shareLink(url, title, text){
   return (await copyLink(url)) ? 'copied' : 'manual';
 }
 
-// 이 휴대폰에만 남는 기록 (막혀 있으면 조용히 넘어가요)
+// 이 휴대폰에 남는 기록 (막혀 있으면 조용히 넘어가요) · 로그인했으면 js/game/save.js 가 watch 로 보고 서버에도 올려요
+const watchers = new Set();
 export const store = {
   get(key, def = null){ try { const v = localStorage.getItem('lanseon.' + key); return v == null ? def : JSON.parse(v); } catch (e) { return def; } },
-  set(key, val){ try { localStorage.setItem('lanseon.' + key, JSON.stringify(val)); } catch (e) { /* 저장이 막힌 브라우저 */ } }
+  set(key, val){
+    try { localStorage.setItem('lanseon.' + key, JSON.stringify(val)); } catch (e) { /* 저장이 막힌 브라우저 */ }
+    watchers.forEach(f => { try { f(key, val); } catch (e) { /* */ } });
+  },
+  watch(fn){ watchers.add(fn); return () => watchers.delete(fn); }
 };

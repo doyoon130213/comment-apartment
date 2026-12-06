@@ -1,4 +1,4 @@
--- 🏢 랜선아파트 Supabase 설정 — 동네 수다(채팅) · 내 방 인증 · 내 방 꾸미기
+-- 🏢 랜선아파트 Supabase 설정 — 동네 수다(채팅) · 내 방 인증 · 내 방 꾸미기 · 게임 기록 저장
 --
 -- 쓰는 법: Supabase 대시보드 → SQL Editor → New query → 이 파일 전체를 붙여넣고 Run
 --   · 여러 번 다시 붙여넣어도 괜찮아요. 테이블·글·방·인증 기록은 그대로 두고, 함수·규칙·금지어만 새로 고쳐요.
@@ -10,6 +10,7 @@
 --   · 인증(내 방이에요): 인스타 댓글로만 확인 → GitHub Actions(-lanseon-inbox, service_role)가 owners 에 적어요
 --   · 채팅 쓰기: 인증한 주민만 · 80자 · 10초에 1번 · 하루 100번 · 밤 12시~아침 7시(한국) 쉬기 · 24시간 뒤 지워짐
 --   · 금지어 검사는 서버(chat_check)가 기준. 서로 다른 인증 주민 3명이 신고하면 숨김 + 24시간 금지, 3번 쌓이면 영구 금지
+--   · 게임 기록(점수·미션·간식 뽑기)은 계정 로그인(익명 아님)일 때만 saves 에 · save_sync 함수로만 읽고 써요 (개인정보 없음)
 
 -- ============================================================================================
 -- 1. 검사 함수 (자동 생성 — 손으로 고치지 말고 js/chat-rules.js · js/room-style.js 를 고친 뒤 npm run sql)
@@ -87,6 +88,13 @@ create table if not exists public.rooms (
   data jsonb not null constraint rooms_data_ok check (public.room_ok(data)),
   updated_at timestamptz not null default now(),
   updated_by uuid
+);
+
+-- ☁️ 게임 기록 (계정마다 하나 · 익명 로그인은 저장 안 해요). 모양은 save_clean 이 정리해요 (js/save-data.js 와 같아요)
+create table if not exists public.saves (
+  uid uuid primary key references auth.users (id) on delete cascade,
+  data jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
 );
 
 -- 동네 수다 (단지 전체 열린 채팅방 하나)
@@ -254,6 +262,49 @@ end $f$;
 drop trigger if exists rooms_touch on public.rooms;
 create trigger rooms_touch before insert or update on public.rooms for each row execute function public.rooms_touch();
 
+-- ☁️ 게임 기록 모양 정리 (js/save-data.js cleanSave 와 같아요) — 모르는 칸은 버리고 숫자는 범위 안으로
+--    { v: 1, best: { parcel·recycle·cats: 점수 1~100000 }, clear: { 같은 게임: 처음 깬 때(ms) }, snack: { d: 'YYYY-M-D', i: 0~99 } | null }
+create or replace function public.save_clean(j jsonb) returns jsonb language plpgsql immutable set search_path = public, pg_temp as $f$
+declare b jsonb := '{}'; c jsonb := '{}'; s jsonb := 'null'; g text; x jsonb; n numeric;
+begin
+  if j is not null and jsonb_typeof(j) = 'object' then
+    foreach g in array array['parcel', 'recycle', 'cats'] loop
+      x := case when jsonb_typeof(j -> 'best') = 'object' then j -> 'best' -> g end;
+      if jsonb_typeof(x) = 'number' then n := floor(x::text::numeric); if n > 0 then b := b || jsonb_build_object(g, least(n, 100000)::bigint); end if; end if;
+      x := case when jsonb_typeof(j -> 'clear') = 'object' then j -> 'clear' -> g end;
+      if jsonb_typeof(x) = 'number' then n := floor(x::text::numeric); if n > 0 and n <= 4102444800000 then c := c || jsonb_build_object(g, n::bigint); end if; end if;
+    end loop;
+    x := j -> 'snack';
+    if jsonb_typeof(x) = 'object' and jsonb_typeof(x -> 'd') = 'string' and jsonb_typeof(x -> 'i') = 'number'
+       and (x ->> 'd') ~ '^[0-9]{4}-(0?[1-9]|1[0-2])-(0?[1-9]|[12][0-9]|3[01])$' then
+      n := (x ->> 'i')::numeric;
+      if n = floor(n) and n >= 0 and n <= 99 then s := jsonb_build_object('d', x ->> 'd', 'i', n::int); end if;
+    end if;
+  end if;
+  return jsonb_build_object('v', 1, 'best', b, 'clear', c, 'snack', s);
+end $f$;
+
+-- 두 기록 합치기 (js/save-data.js mergeSave 와 같아요): 최고 점수는 큰 쪽 · 클리어는 먼저 깬 때 · 간식은 더 최근 날짜 (같은 날이면 a = 서버 쪽)
+create or replace function public.save_merge(a jsonb, b jsonb) returns jsonb language plpgsql immutable set search_path = public, pg_temp as $f$
+declare x jsonb := public.save_clean(a); y jsonb := public.save_clean(b); bo jsonb := '{}'; co jsonb := '{}'; s jsonb; g text; v bigint; dx text; dy text;
+begin
+  foreach g in array array['parcel', 'recycle', 'cats'] loop
+    v := greatest(coalesce((x -> 'best' ->> g)::bigint, 0), coalesce((y -> 'best' ->> g)::bigint, 0));
+    if v > 0 then bo := bo || jsonb_build_object(g, v); end if;
+    v := least((x -> 'clear' ->> g)::bigint, (y -> 'clear' ->> g)::bigint);   -- least 는 비어 있는 쪽을 빼고 골라요
+    if v is not null then co := co || jsonb_build_object(g, v); end if;
+  end loop;
+  if jsonb_typeof(x -> 'snack') <> 'object' then s := y -> 'snack';
+  elsif jsonb_typeof(y -> 'snack') <> 'object' then s := x -> 'snack';
+  else
+    dx := x -> 'snack' ->> 'd'; dy := y -> 'snack' ->> 'd';
+    s := case when split_part(dy, '-', 1)::int * 10000 + split_part(dy, '-', 2)::int * 100 + split_part(dy, '-', 3)::int
+                 > split_part(dx, '-', 1)::int * 10000 + split_part(dx, '-', 2)::int * 100 + split_part(dx, '-', 3)::int
+              then y -> 'snack' else x -> 'snack' end;
+  end if;
+  return jsonb_build_object('v', 1, 'best', bo, 'clear', co, 'snack', s);
+end $f$;
+
 -- ============================================================================================
 -- 5. RLS (행 보안) — 읽기 규칙. 쓰기는 꾸민 방(주인만)을 빼면 전부 아래 함수로만
 -- ============================================================================================
@@ -267,6 +318,7 @@ alter table public.chat_bans enable row level security;
 alter table public.chat_reports enable row level security;
 alter table public.chat_words enable row level security;
 alter table public.inbox_state enable row level security;
+alter table public.saves enable row level security;   -- 정책 없음 = 브라우저가 직접 못 읽고 못 써요 (save_sync 로만)
 
 -- 내 기기 줄만 (관리자는 다)
 drop policy if exists owners_read on public.owners;
@@ -437,6 +489,23 @@ begin
   return public.j(true);
 end $f$;
 
+-- ☁️ 게임 기록: 이 기기 기록을 서버 기록과 합쳐서 돌려줘요 (계정 로그인만 · 익명 로그인은 'login')
+--    · 같은 내용이면 쓰지 않아요 · 1초에 한 번까지 · 4KB 넘으면 거절 · 다른 사람 기록은 못 봐요 (auth.uid() 줄만)
+create or replace function public.save_sync(p_data jsonb default null) returns jsonb language plpgsql volatile security definer set search_path = public, pg_temp as $f$
+declare me uuid := auth.uid(); s public.saves; m jsonb;
+begin
+  if me is null or coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false) then return public.j(false, 'login'); end if;
+  if octet_length(coalesce(p_data, 'null'::jsonb)::text) > 4096 then return public.j(false, 'big'); end if;
+  select * into s from public.saves where uid = me;
+  m := public.save_merge(coalesce(s.data, '{}'::jsonb), p_data);
+  if s.uid is not null and m = s.data then return jsonb_build_object('ok', true, 'data', m, 'same', true); end if;
+  if s.uid is not null and s.updated_at > now() - interval '1 second' then return public.j(false, 'slow'); end if;
+  insert into public.saves as t (uid, data, updated_at) values (me, m, now())
+    on conflict (uid) do update set data = public.save_merge(t.data, excluded.data), updated_at = now()
+    returning t.data into m;
+  return jsonb_build_object('ok', true, 'data', m);
+end $f$;
+
 -- ============================================================================================
 -- 7. 관리자 함수 (?admin 화면) — owners.role = 'admin' 인 기기만
 -- ============================================================================================
@@ -567,12 +636,12 @@ end $f$;
 -- 9. 권한 — 표·함수마다 누가 쓸 수 있는지 (Supabase 기본값보다 좁게)
 -- ============================================================================================
 revoke all on table public.owners, public.verify_requests, public.rooms, public.chat_messages, public.chat_hidden, public.chat_settings,
-  public.chat_bans, public.chat_reports, public.chat_words, public.inbox_state from anon, authenticated;
+  public.chat_bans, public.chat_reports, public.chat_words, public.inbox_state, public.saves from anon, authenticated;
 grant select on table public.rooms, public.chat_messages, public.chat_hidden, public.chat_settings to anon, authenticated;
 grant select on table public.owners, public.verify_requests, public.chat_bans, public.chat_reports, public.chat_words to authenticated;
 grant insert, update, delete on table public.rooms to authenticated;
 grant all on table public.owners, public.verify_requests, public.rooms, public.chat_messages, public.chat_hidden, public.chat_settings,
-  public.chat_bans, public.chat_reports, public.chat_words, public.inbox_state to service_role;
+  public.chat_bans, public.chat_reports, public.chat_words, public.inbox_state, public.saves to service_role;
 
 revoke all on function public.room_ok(jsonb), public.chat_conf(text), public.chat_line(text), public.chat_low(text), public.chat_norm(text), public.chat_check(text),
   public.is_admin(), public.owns(text), public.j(boolean, text), public.ts(timestamptz), public.chat_cleanup(), public.rooms_touch(),
@@ -580,7 +649,8 @@ revoke all on function public.room_ok(jsonb), public.chat_conf(text), public.cha
   public.save_room(text, jsonb), public.reset_room(text),
   public.admin_overview(), public.admin_hide(bigint, boolean), public.admin_delete(bigint), public.admin_ban(text, int, text), public.admin_unban(text),
   public.admin_lock(boolean), public.admin_add_word(text, text), public.admin_remove_word(bigint),
-  public.inbox_pending(), public.inbox_resolve(bigint, boolean, text, text, text), public.inbox_reports(boolean, bigint[])
+  public.inbox_pending(), public.inbox_resolve(bigint, boolean, text, text, text), public.inbox_reports(boolean, bigint[]),
+  public.save_clean(jsonb), public.save_merge(jsonb, jsonb), public.save_sync(jsonb)
   from public, anon, authenticated;
 -- 누구나 (로그인 전에도): 읽기 규칙에 쓰는 함수 · 인증 목록 · 내 상태(잠금)
 grant execute on function public.is_admin(), public.verified_handles(), public.my_status(), public.chat_conf(text), public.ts(timestamptz) to anon, authenticated;
@@ -590,6 +660,8 @@ grant execute on function public.owns(text), public.room_ok(jsonb), public.j(boo
   public.save_room(text, jsonb), public.reset_room(text),
   public.admin_overview(), public.admin_hide(bigint, boolean), public.admin_delete(bigint), public.admin_ban(text, int, text), public.admin_unban(text),
   public.admin_lock(boolean), public.admin_add_word(text, text), public.admin_remove_word(bigint) to authenticated;
+-- 계정으로 로그인한 사람: 게임 기록 (안에서 익명인지 다시 봐요)
+grant execute on function public.save_sync(jsonb) to authenticated;
 -- GitHub Actions (service_role) 만
 grant execute on function public.inbox_pending(), public.inbox_resolve(bigint, boolean, text, text, text), public.inbox_reports(boolean, bigint[]), public.chat_cleanup(),
   public.chat_check(text), public.chat_norm(text), public.chat_low(text), public.chat_line(text) to service_role;

@@ -1,13 +1,18 @@
 /* 🌐 동네 수다 · 내 방 인증 · 내 방 꾸미기 — 서버(Supabase) 연결
    · config.js 의 supabase: { url, anonKey } 가 있을 때만 켜져요. 비어 있으면 null → 게임은 지금처럼 (버튼도 숨어요)
    · 브라우저에는 anon 키만. 쓰기는 전부 서버 함수(RPC)나 행 보안(RLS)으로만 돼요 (supabase/schema.sql)
-   · 로그인 = 익명 로그인 (기기마다 한 사람). 글쓰기·신고·인증·저장할 때 처음 한 번만 해요
+   · 로그인 = 익명 로그인 (기기마다 한 사람). 글쓰기·신고·인증·꾸미기할 때 처음 한 번만 해요
+   · 계정 로그인(익명이 아닌 Supabase 로그인)을 붙일 땐 net.client() 로 같은 클라이언트를 받아서 로그인하면 돼요
+       → 게임 기록 서버 저장(js/game/save.js)이 onAuth 로 알아채고 저절로 이어져요
+       → 익명에서 계정으로 바꿀 땐 linkIdentity / updateUser 를 쓰면 uid 가 그대로라 인증(owners)·꾸민 방도 그대로
    · supabase-js 는 vendor/supabase/supabase.js (npm → scripts/vendor.mjs) 를 그때 불러요 (첫 로딩을 느리게 하지 않게)
    · ?mock → 서버 없이 화면만 확인 (가짜 서버: 인증은 6초 뒤 저절로 완료)
        ?mock=me → 이미 인증한 주민으로 (?id= 의 주민, 없으면 첫 주민) · ?mock=me&admin → 관리자까지
-       ?mock=night · ?mock=locked · ?mock=banned → 쉬는 시간 · 잠김 · 금지 화면 */
+       ?mock=night · ?mock=locked · ?mock=banned → 쉬는 시간 · 잠김 · 금지 화면
+       ?mock=login → 계정으로 로그인한 상태 (서버에 다른 폰에서 한 기록이 있는 걸로) · GAME.mockAuth(true/false) 로 로그인·로그아웃 */
 import { checkChat, oneLine, CHAT } from '../chat-rules.js';
 import { checkRoom } from '../room-style.js';
+import { cleanSave, mergeSave } from '../save-data.js';
 
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const withTimeout = (p, ms, fallback) => Promise.race([p, wait(ms).then(() => fallback)]);
@@ -57,6 +62,8 @@ export function secretKey(key){
    ===================================================================== */
 function createReal(url, anonKey, { demoOn }){
   let client = null, clientP = null, authP = null;
+  const authL = new Set();   // 로그인 상태가 바뀌면 알려 줄 곳 (기록 저장 등)
+  const hook = e => { try { const { data } = client.auth.onAuthStateChange((ev, s) => { try { e.cb(ev, s ? s.user : null); } catch (x) { /* */ } }); e.sub = data && data.subscription; } catch (x) { /* */ } };
   function sbc(){
     if (client) return Promise.resolve(client);
     if (!clientP) clientP = loadLib().then(lib => {
@@ -64,6 +71,7 @@ function createReal(url, anonKey, { demoOn }){
         auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'lanseon.auth' },
         realtime: { params: { eventsPerSecond: 4 } }
       });
+      authL.forEach(hook);
       return client;
     }).catch(e => { clientP = null; throw e; });
     return clientP;
@@ -144,6 +152,13 @@ function createReal(url, anonKey, { demoOn }){
       addWord: (w, kind) => rpc('admin_add_word', { p_word: w, p_kind: kind || 'bad' }, true),
       removeWord: id => rpc('admin_remove_word', { p_id: id }, true)
     },
+    /* ---------- 🔑 로그인 · ☁️ 기록 저장 ---------- */
+    // 같은 Supabase 클라이언트 (로그인 기능은 이걸로 auth.signIn… · linkIdentity · signOut)
+    client: () => sbc(),
+    // 로그인 상태가 바뀌면 cb(event, user|null) — 처음엔 INITIAL_SESSION (클라이언트가 만들어질 때) → 멈추는 함수
+    onAuth(cb){ const e = { cb, sub: null }; authL.add(e); if (client) hook(e); return () => { authL.delete(e); try { e.sub && e.sub.unsubscribe(); } catch (x) { /* */ } }; },
+    // 이 기기 기록을 서버 기록과 합쳐서 돌려받아요 (익명이 아닌 계정만 · 익명을 새로 만들지 않아요)
+    saveSync: data => rpc('save_sync', { p_data: cleanSave(data) }, false),
     hasSession
   };
   return net;
@@ -157,13 +172,23 @@ function createMock({ qs, residents }){
   const admin = qs.has('admin') || flags.has('admin');
   const pick = qs.get('id') ? hNorm(qs.get('id')) : null;
   const me0 = (pick && residents.find(r => r.key === pick)) || residents[0] || null;
-  const uid = 'mock-' + Math.random().toString(36).slice(2, 10) + '-0000-4000-8000-' + Date.now().toString(16).slice(-12);
+  // 가짜 서버는 이 탭 안에서만 기억해요 (새로고침해도 같은 기기·같은 기록)
+  const ss = { get(k){ try { return sessionStorage.getItem(k); } catch (e) { return null; } }, set(k, v){ try { sessionStorage.setItem(k, v); } catch (e) { /* */ } } };
+  const uid = ss.get('lanseon.mock.uid') || 'mock-' + Math.random().toString(36).slice(2, 10) + '-0000-4000-8000-' + Date.now().toString(16).slice(-12);
+  ss.set('lanseon.mock.uid', uid);
   const S = {
     handle: flags.has('me') && me0 ? me0.key : null, admin, rules: flags.has('me') && !flags.has('rules'), locked: flags.has('locked'),
     ban: flags.has('banned') ? { until: new Date(Date.now() + 20 * 3600e3).toISOString(), forever: false } : null,
     rooms: new Map(), reqs: [], msgs: [], reports: [], bans: new Map(), words: [], lastSend: 0, sent: 0, nextId: 1000
   };
   const night = () => flags.has('night');
+  // 🔑 계정 로그인 (?mock=login) · 서버엔 다른 폰에서 한 기록이 있는 걸로
+  const authL = new Set();
+  const account = () => ({ id: uid, is_anonymous: false });
+  S.user = flags.has('login') ? account() : S.handle ? { id: uid, is_anonymous: true } : null;
+  let saved = null;
+  try { saved = JSON.parse(ss.get('lanseon.mock.save') || 'null'); } catch (e) { /* */ }
+  S.save = cleanSave(saved || { best: { parcel: 84, recycle: 46 }, clear: { parcel: Date.now() - 2 * 86400e3 } });
   // 이웃 말 (화면 확인용)
   const lines = ['안녕하세요 302호예요 👋', '오늘 편의점 라면 먹었어요 🍜', '택배 게임 60점 넘었다!!', '길고양이 다섯 마리 다 찾음 ㅋㅋ', '놀이터 언제 생겨요?', '방 꾸미기 재밌어요 🎨', '노을 너무 예쁘다', '헬스장 생기면 같이 운동해요 💪', '다들 저녁 맛있게 드세요', '새로 입주했어요 반가워요 🏠'];
   const who = residents.length ? residents.slice(0, 40) : [{ key: 'neighbor_1' }, { key: 'neighbor_2' }];
@@ -261,6 +286,17 @@ function createMock({ qs, residents }){
       async addWord(w, kind){ const n = hNorm(w).replace(/[^0-9a-z가-힣ㄱ-ㅎ]/g, ''); if (!n) return { ok: false, err: 'word' }; S.words.push({ id: S.words.length + 10, kind: kind || 'bad', word: n }); return { ok: true, word: n }; },
       async removeWord(id){ S.words = S.words.filter(w => w.id !== id); return { ok: true }; }
     },
+    client: async () => null,
+    onAuth(cb){ authL.add(cb); setTimeout(() => { if (authL.has(cb)) cb('INITIAL_SESSION', S.user); }, 0); return () => authL.delete(cb); },
+    async saveSync(data){
+      if (!S.user || S.user.is_anonymous) return { ok: false, err: 'login' };
+      S.save = mergeSave(S.save, cleanSave(data));
+      ss.set('lanseon.mock.save', JSON.stringify(S.save));
+      return later(250, { ok: true, data: JSON.parse(JSON.stringify(S.save)) });
+    },
+    // 화면 확인용: 로그인 · 로그아웃 흉내
+    mockAuth(on){ S.user = on ? account() : null; authL.forEach(cb => cb(on ? 'SIGNED_IN' : 'SIGNED_OUT', S.user)); return !!on; },
+    mockServer: () => JSON.parse(JSON.stringify(S.save)),
     hasSession: async () => true
   };
   return net;

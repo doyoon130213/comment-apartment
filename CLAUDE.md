@@ -88,8 +88,8 @@
 ### 목표
 - 인스타 프로필 링크로 들어온 사람이 3D 단지를 손가락으로 돌아다니고, 자기 방을 찾고, 간단한 미니게임을 하는 웹 게임.
 - 릴스(reel.html)와 똑같은 단지·똑같은 방이 나와야 한다. "영상에서 본 아파트에 직접 들어왔다"는 느낌이 핵심.
-- GitHub Pages 정적 파일로 동작. 결제 없음. 점수는 그 휴대폰에만 저장(localStorage, try/catch로 감싸기).
-- 서버는 주민 기능(아래 '주민 기능')에만 Supabase 무료 요금제를 쓴다. 로그인은 익명 로그인(기기마다 한 사람)뿐, 회원가입·1:1 채팅·친구 추가 없음. config.supabase가 비어 있으면 그 버튼·메뉴는 숨고 게임은 서버 없이 그대로.
+- GitHub Pages 정적 파일로 동작. 결제 없음. 점수는 그 휴대폰에 저장(localStorage, try/catch로 감싸기). 계정으로 로그인했을 때만 서버에도 합쳐 저장(아래 '주민 기능'의 기록 저장).
+- 서버는 주민 기능(아래 '주민 기능')에만 Supabase 무료 요금제를 쓴다. 로그인은 익명 로그인(기기마다 한 사람)이 기본. 계정 로그인은 따로 만드는 중이고, 붙이면 Supabase Auth로(net.client()) · 안 해도 게임은 다 된다. 1:1 채팅·친구 추가 없음. config.supabase가 비어 있으면 그 버튼·메뉴는 숨고 게임은 서버 없이 그대로.
 
 ### 공통 코드 먼저 정리 (중요)
 - reel.js 안의 단지 만들기 코드(팔레트, 동 만들기, 주민 수에 따른 층수·동 개수, 창문 InstancedMesh, 땅·나무·가로등, 동 배치)를 js/world/ 아래 모듈로 빼서 reel.html과 game.html이 같이 쓰게 한다. 방은 js/reel-props.js의 buildRoom, 주민은 js/apt-core.js의 loadResidents를 그대로 쓴다.
@@ -166,4 +166,5 @@
 - 인증: 방 보기 '✋ 내 방이에요' → 4자리 코드 → 최신 릴스에 '인증 1234' 댓글 → -lanseon-inbox의 verify.yml(10분마다)이 확인해 owners에 uid↔아이디. data/residents.js 주민만, 같은 기기 30분에 3번, 코드 30분 만료. 다른 기기는 다시 인증.
 - 꾸미기: 인증한 사람이 자기 방만, 고르기만(글자 입력 없음), 색은 2단계 팔레트 안에서, 소품은 reel-props.js 목록에서 최대 8개(저작권 캐릭터·로고 없음). rooms 테이블 아이디별 JSON 하나. 릴스는 config.reel.useCustomRooms가 true일 때만 꾸민 방(기본 false).
 - 동네 수다: 단지 전체 열린 방 하나. 읽기 누구나, 쓰기 인증 주민만, 80자·10초에 1번·하루 100번·24시간 뒤 삭제·밤 12시~아침 7시(한국) 쉬기. 처음엔 규칙 카드 확인. 길게 눌러 신고 → 서로 다른 3명이면 숨김 + 24시간 금지, 3번이면 영구 금지.
-- 확인: ?mock(=me · code · wait · night · locked · banned, &admin)으로 Supabase 없이 화면 확인. npm test = 금지어(test-chat) + 꾸미기(test-room) + 진짜 PostgreSQL로 RLS·함수(test-db). 주민 기능을 바꾸면 이 셋과 reel.html 그대로인지 매번 확인.
+- 기록 저장 (2026-12-06): 미니게임 최고 점수·미션 클리어·간식 뽑기를 계정 로그인(익명 아님)일 때만 saves 표에 (save_sync 함수로만 · 브라우저는 표 직접 못 읽고 못 씀). 합치기 규칙은 js/save-data.js와 schema.sql save_clean·save_merge가 같아야 한다(test-db가 비교). 처음 로그인 = 이 기기 기록 합치기, 다른 계정 = 그 계정 기록으로 교체, 로그아웃 = 이 기기에서 비우기 (js/game/save.js). 개인정보는 넣지 않는다.
+- 확인: ?mock(=me · code · wait · night · locked · banned · login, &admin)으로 Supabase 없이 화면 확인. npm test = 금지어(test-chat) + 꾸미기(test-room) + 기록 저장(test-save) + 진짜 PostgreSQL로 RLS·함수(test-db). 주민 기능을 바꾸면 이 넷과 reel.html 그대로인지 매번 확인.

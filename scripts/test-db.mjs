@@ -1,4 +1,5 @@
 // 🧪 supabase/schema.sql 을 진짜 PostgreSQL 에 올려서 RLS(행 보안)·함수를 시험해요
+//   · 게임 기록 저장(saves · save_sync): 계정만 · 익명 불가 · 남의 기록 못 봄 · 합치기 규칙이 js/save-data.js 와 같은지
 //   · 남의 방 수정 불가 · 인증 없이 채팅 불가 · 금지어 (브라우저 검사와 서버 검사가 똑같은지) · 신고 3명 → 숨김·금지 · 관리자 · 인박스 함수
 //   · Supabase 를 흉내 내요: anon / authenticated / service_role 역할 + auth.uid() (요청 JWT의 sub)
 //   · 이 컴퓨터에 PostgreSQL(initdb·pg_ctl·psql)이 없으면 건너뛰어요
@@ -9,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkChat, CHAT } from '../js/chat-rules.js';
+import { cleanSave, mergeSave, saveKey } from '../js/save-data.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SCHEMA = readFileSync(join(root, 'supabase', 'schema.sql'), 'utf8');
@@ -47,11 +49,12 @@ if (r.status !== 0) { console.error(r.stderr || r.stdout); process.exit(1); }
 started = true;
 
 // ---------- psql ----------
-// who: 'super' (설정하는 사람) · 'anon' · 'service' · uid(익명 로그인한 기기)
+// who: 'super' (설정하는 사람) · 'anon' · 'service' · uid(로그인한 기기) · '~'+uid (익명 로그인 표시가 붙은 기기)
 function psql(sql, who = 'super', { allowError = false } = {}){
   let pre = '\\set ON_ERROR_STOP ' + (allowError ? 'off' : 'on') + '\n';
   if (who === 'anon') pre += "set role anon; set request.jwt.claims to '{\"role\":\"anon\"}';\n";
   else if (who === 'service') pre += "set role service_role; set request.jwt.claims to '{\"role\":\"service_role\"}';\n";
+  else if (who.startsWith('~')) pre += `set role authenticated; set request.jwt.claims to '{"sub":"${who.slice(1)}","role":"authenticated","is_anonymous":true}';\n`;
   else if (who !== 'super') pre += `set role authenticated; set request.jwt.claims to '{"sub":"${who}","role":"authenticated"}';\n`;
   const res = spawnSync('psql', ['-X', '-q', '-At', '-h', sock, '-p', port, '-U', 'postgres', '-d', 'postgres', '-f', '-'], { input: pre + sql, encoding: 'utf8' });
   if (res.status !== 0 && !allowError) throw new Error('psql 실패 (' + who + '):\n' + res.stderr + '\n--- SQL ---\n' + sql.slice(0, 600));
@@ -77,6 +80,8 @@ create function auth.uid() returns uuid language sql stable as $$
   select nullif(coalesce(current_setting('request.jwt.claim.sub', true), (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub')), '')::uuid
 $$;
 grant execute on function auth.uid() to anon, authenticated, service_role;
+create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb) $$;
+grant execute on function auth.jwt() to anon, authenticated, service_role;
 -- Supabase 처럼 새 표·함수를 anon·authenticated 에게 기본으로 열어 둬요 (schema.sql 이 좁히는지 보려고)
 alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
 alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
@@ -276,6 +281,61 @@ section('인박스: 신고 묶음 (하루 한 번)');
   ok(+one('select count(*) from public.chat_reports where notified_at is null', 'super') > 0, '알리지 않은 신고는 남아서 다음 날 묶음으로');
   ok(/permission denied/.test(fails('select public.inbox_reports()', U.ADM)), '브라우저(관리자 포함)는 인박스 함수 불가');
   ok(/permission denied/.test(fails('select * from public.inbox_state', U.ADM)), 'inbox_state 는 service_role 만');
+}
+
+section('☁️ 게임 기록 저장 (saves · save_sync)');
+{
+  const K = { L: '00000000-0000-4000-8000-0000000000c1', M: '00000000-0000-4000-8000-0000000000c2', Q: '00000000-0000-4000-8000-0000000000c3' };
+  psql('insert into auth.users (id) values ' + Object.values(K).map(u => `('${u}')`).join(',') + ';');
+  const sync = (d, who) => one(`select public.save_sync(${d === null ? 'null' : J(d)})::text`, who);
+  const t1 = 1765000000000, t2 = 1765100000000;
+  ok(/permission denied/.test(fails(`select public.save_sync('{}'::jsonb)`, 'anon')), '로그인 안 하면 기록 저장 불가');
+  ok(sync({ best: { parcel: 50 } }, '~' + K.Q).err === 'login', '익명 로그인(기기마다)은 서버에 저장 안 해요');
+  ok(+one('select count(*) from public.saves', 'super') === 0, '익명 시도는 아무것도 안 남겨요');
+  const a = sync({ best: { parcel: 72, recycle: 40 }, clear: { parcel: t2 }, snack: { d: '2026-12-6', i: 3 } }, K.L);
+  ok(a.ok && a.data.best.parcel === 72 && a.data.clear.parcel === t2 && a.data.snack.i === 3, '계정: 첫 저장', a);
+  psql(`update public.saves set updated_at = now() - interval '5 seconds' where uid = '${K.L}'`);
+  const b = sync({ best: { parcel: 60, cats: 7 }, clear: { parcel: t1, recycle: t2 }, snack: { d: '2026-12-6', i: 9 } }, K.L);
+  ok(b.ok && b.data.best.parcel === 72 && b.data.best.cats === 7 && b.data.best.recycle === 40, '다른 폰 기록 합치기: 최고 점수는 큰 쪽', b);
+  ok(b.data.clear.parcel === t1 && b.data.clear.recycle === t2, '클리어는 먼저 깬 때 + 새로 깬 단계', b.data.clear);
+  ok(b.data.snack.i === 3, '같은 날 간식은 서버 쪽 그대로 (다른 폰에서 또 뽑기 불가)', b.data.snack);
+  const c = sync({ best: { parcel: 999 } }, K.L);
+  ok(c.err === 'slow', '1초에 한 번까지', c);
+  const same = sync({ best: { parcel: 10 } }, K.L);
+  ok(same.ok && same.same && same.data.best.parcel === 72, '바뀐 게 없으면 쓰지 않고 돌려만 줘요 (빨리 불러도 됨)', same);
+  const fetchOnly = sync(null, K.L);
+  ok(fetchOnly.ok && fetchOnly.data.best.cats === 7, '빈 기록으로 부르면 서버 기록 받기 (계정 바꿀 때)', fetchOnly);
+  psql(`update public.saves set updated_at = now() - interval '5 seconds' where uid = '${K.L}'`);
+  const junk = sync({ best: { parcel: 1e9, recycle: -5, hack: 99, cats: 'x' }, clear: { cats: 9e15 }, snack: { d: '2026-13-40', i: 3 }, extra: 'a'.repeat(100), handle: 'x' }, K.L);
+  ok(junk.ok && junk.data.best.parcel === 100000 && junk.data.best.recycle === 40 && !('hack' in junk.data.best) && !('extra' in junk.data) && !('handle' in junk.data) && !junk.data.clear.cats && junk.data.snack.d === '2026-12-6',
+    '이상한 값은 버리거나 범위 안으로', junk.data);
+  ok(sync({ best: { parcel: 1 }, pad: 'a'.repeat(5000) }, K.L).err === 'big', '4KB 넘으면 거절');
+  const m = sync({ best: { recycle: 120 } }, K.M);
+  ok(m.ok && m.data.best.recycle === 120 && !m.data.best.parcel, '계정마다 따로 (다른 사람 기록과 안 섞여요)', m);
+  ok(/permission denied/.test(fails('select * from public.saves', K.L)) && /permission denied/.test(fails('select * from public.saves', 'anon')), '브라우저는 saves 표를 직접 못 읽어요');
+  ok(/permission denied/.test(fails(`insert into public.saves (uid, data) values ('${K.L}', '{}')`, K.L)), '브라우저는 saves 표에 직접 못 써요');
+  ok(/permission denied/.test(fails(`select public.save_merge('{}', '{}')`, K.L)), '정리·합치기 함수는 서버 안에서만');
+  psql(SCHEMA);
+  ok(String(one(`select data -> 'best' ->> 'recycle' from public.saves where uid = '${K.M}'`, 'super')) === '120', 'schema.sql 다시 붙여넣어도 기록은 그대로');
+  psql(`delete from auth.users where id = '${K.M}'`);
+  ok(+one(`select count(*) from public.saves where uid = '${K.M}'`, 'super') === 0, '계정을 지우면 기록도 같이 지워져요');
+  // 브라우저(js/save-data.js)와 서버의 합치기 규칙이 같은지
+  const cases = [
+    [{}, {}], [{ best: { parcel: 5 } }, {}], [{}, { snack: { d: '2026-1-9', i: 2 } }],
+    [{ best: { parcel: 84.9, cats: 3 }, clear: { parcel: t2 } }, { best: { parcel: 90, recycle: 0.5 }, clear: { parcel: t1, cats: t2 } }],
+    [{ snack: { d: '2026-12-9', i: 1 } }, { snack: { d: '2026-12-10', i: 5 } }], [{ snack: { d: '2026-12-10', i: 1 } }, { snack: { d: '2026-12-9', i: 5 } }],
+    [{ snack: { d: '2026-12-09', i: 1 } }, { snack: { d: '2026-12-9', i: 5 } }], [{ snack: { d: '2026-2-1', i: 100 } }, { snack: { d: 'x', i: 1 } }],
+    [{ best: [1, 2], clear: 'x', snack: 5 }, null], [{ best: { parcel: 200000, recycle: -1 }, clear: { recycle: 0, cats: 4102444800001 } }, { v: 9, best: { cats: 1e300 } }],
+    [{ snack: { d: '2026-3-3', i: 2.0 } }, { snack: { d: '2026-3-4', i: 2.5 } }], [{ best: { parcel: '50' } }, { clear: { parcel: '1' } }]
+  ];
+  let parity = 0;
+  cases.forEach(([x, y], i) => {
+    const sqlM = one(`select public.save_merge(${x === null ? 'null' : J(x)}, ${y === null ? 'null' : J(y)})::text`, 'super');
+    const sqlC = one(`select public.save_clean(${x === null ? 'null' : J(x)})::text`, 'super');
+    const same2 = saveKey(sqlM) === saveKey(mergeSave(x, y)) && saveKey(sqlC) === saveKey(cleanSave(x)) && saveKey(cleanSave(sqlM)) === saveKey(sqlM);
+    if (same2) parity++; else ok(false, '다름 #' + i, { sql: sqlM, js: mergeSave(x, y), sqlC, jsC: cleanSave(x) });
+  });
+  ok(parity === cases.length, `합치기 ${cases.length}가지 모두 같은 결과 (브라우저 = 서버)`);
 }
 
 section('금지어: 브라우저 검사(js/chat-rules.js) = 서버 검사(chat_check)');
