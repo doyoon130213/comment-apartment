@@ -12,8 +12,12 @@ import { buildComplex } from './complex.js';
 import { buildPlaces, goalLine } from './places.js';
 import { createRig, AZ0 } from './camera.js';
 import { createMinimap } from './minimap.js';
-import { createRoomView } from './room.js';
+import { createStage } from './interior.js';
+import { buildRoomSet, fillTag, fitTag } from './myroom.js';
+import { buildShopSet } from './shop.js';
+import { goalKind } from '../world/facility.js';
 import { createRunner } from './minigame.js';
+import { sfx } from './sfx.js';
 import { createParcel } from './parcel.js';
 import { createRecycle } from './recycle.js';
 import { createCats } from './cats.js';
@@ -48,19 +52,27 @@ let renderer = null;
 try { renderer = createRenderer(canvas); } catch (e) { renderer = null; }
 if (!renderer) $('loadMsg').innerHTML = '이 기기에서는 3D 단지를 볼 수 없어요<br><small>다른 브라우저로 열어 주세요</small>';
 else {
-  try { boot(); }
-  catch (e) { console.error(e); $('loadMsg').innerHTML = '단지를 짓다가 문제가 생겼어요<br><small>새로고침해 주세요</small>'; }
+  boot().catch(e => { console.error(e); $('loadMsg').innerHTML = '단지를 짓다가 문제가 생겼어요<br><small>새로고침해 주세요</small>'; });
 }
 
-function boot(){
+// 불러오기 화면: 단계 글자 + 막대 (그 사이에 화면이 한 번 그려지게 기다려요)
+function nextFrame(){ return new Promise(r => requestAnimationFrame(() => r())); }
+async function loadStep(msg, k){
+  $('loadMsg').textContent = msg;
+  const bar = $('lprog'); if (bar) bar.style.width = Math.round(k * 100) + '%';
+  await nextFrame(); await nextFrame();
+}
+
+async function boot(){
+  await loadStep('단지 짓는 중…', .12);
   renderer.info.autoReset = false;
   const scene = new THREE.Scene();
   addLights(scene);
   const complex = buildComplex(scene, G, residents, core, { belt: 2.8, plots: G.plotsUsed(CFG.milestones, residents.length) });
+  await loadStep('관리사무소 · 편의점 짓는 중…', .3);
   const places = buildPlaces(scene, complex, CFG, core);
   places.mountLabels($('plabels'));
   const rig = createRig(canvas);
-  const room = createRoomView(scene, rig, core, canvas);
   const { L } = complex;
   rig.setBounds({ x0: L.x - L.S / 2, x1: L.x + L.S / 2, z0: L.z - L.S / 2, z1: L.z + L.S / 2 });
 
@@ -71,8 +83,10 @@ function boot(){
   const canHalf = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
   const { composer, bloom } = createComposer(renderer, scene, rig.cam, W, H, canHalf ? THREE.HalfFloatType : THREE.UnsignedByteType);
   bloom.enabled = canHalf;   // 창문 빛 번짐 (못 쓰는 기기는 끄고 그려요)
+  const rp = composer.passes[0];   // 단지 ↔ 실내 (방·편의점) 장면을 바꿔 그려요
+  const stage = createStage({ renderer, canvas, labels: $('ihs') });
   let wideH = 10, skyTex = null, skyAsp = 0, needs = true, mapDirty = true;
-  const insets = () => ({ top: (mode === 'game' ? $('gBanner') : $('top')).getBoundingClientRect().bottom, bottom: $('menu').getBoundingClientRect().top });
+  const insets = () => { const t = (mode === 'game' ? $('gBanner') : $('top')).getBoundingClientRect(); return { top: t.height ? t.bottom : 56, bottom: $('menu').getBoundingClientRect().top }; };
 
   function setSky(){
     const asp = W / H;
@@ -91,7 +105,8 @@ function boot(){
     const ws = wideState(AZ0);
     wideH = ws.H; rig.setScale(ws.H, ws.H * 1.7);   // 전경보다 1.7배까지 멀리, 창문이 손가락보다 클 때까지 가까이
     minimap.resize(); mapDirty = true;
-    if (mode === 'room') room.relayout(roomArea());
+    stage.resize(W, H);
+    if (mode === 'room') stage.setArea(roomArea(), true); else if (mode === 'inside') stage.setArea(insideArea(), true);
     if (mode === 'home') startPano(rig.state().az);   // 돌던 방향 그대로 이어서
     if (mode === 'game') runner.layout();
     needs = true;
@@ -145,7 +160,8 @@ function boot(){
     st.H = Math.max(st.H, 1.6);
     return st;
   }
-  const roomArea = () => ({ top: insets().top + 10, bottom: $('rmHint').getBoundingClientRect().top - 4 });
+  // 방이 들어갈 화면 칸: 위 버튼 줄 아래 ~ 이름표 카드 위 (방 안으로 들어가면 카드가 숨어서 아래 메뉴 위까지)
+  const roomArea = () => ({ top: $('iTop').getBoundingClientRect().bottom + 6, bottom: (document.body.classList.contains('look') ? $('menu') : $('rmHint')).getBoundingClientRect().top - 6 });
   // 장소 앞. sheetH = 아래에서 올라올 창 높이(px) → 그 위쪽 빈자리에 장소가 보이게. 앞면이 안 보이는 방향이면 처음 방향으로
   function placeState(p, sheetH = 0){
     const ins = insets();
@@ -191,24 +207,28 @@ function boot(){
     const g = games[id]; if (!g) return;
     if (!stages.unlocked(id)) { openPlace(places.byId(stageOf(id).place)); return; }
     closeSheet(true);
-    if (room.isOpen()) { room.close(true); setURL(null); roomPrev = null; }
+    if (stage.on || mode === 'toRoom' || mode === 'move') exitInteriorNow();
     setMode('game');
     runner.start(g);
   }
 
   /* ---------- 모드: home(첫 화면) · explore(둘러보기) · toRoom(창문으로 가는 중) · room(방 보기) · game(미니게임) ---------- */
-  let mode = 'loading', roomPrev = null, hinted = false;
+  let mode = 'loading', roomPrev = null, roomR = null, hinted = false;
+  // 실내 위 줄의 🔈 (게임의 소리 버튼과 같은 소리 설정)
+  function sndIcon(){ const b = $('sndBtn'); if (!b) return; b.textContent = sfx.on ? '🔊' : '🔈'; b.setAttribute('aria-label', sfx.on ? '소리 끄기' : '소리 켜기'); }
   function setMode(m){
     mode = m;
     document.body.dataset.mode = m;
+    if (m === 'room' || m === 'inside') sndIcon();
     rig.setMode(m === 'explore' ? 'free' : m === 'home' ? 'pano' : 'locked');
-    document.querySelectorAll('#menu button').forEach(b => b.classList.toggle('on', (m === 'explore' && b.dataset.tab === 'explore') || ((m === 'room' || m === 'toRoom') && b.dataset.tab === 'find') || (m === 'game' && b.dataset.tab === 'games')));
+    document.querySelectorAll('#menu button').forEach(b => b.classList.toggle('on', ((m === 'explore' || m === 'inside') && b.dataset.tab === 'explore') || ((m === 'room' || m === 'toRoom') && b.dataset.tab === 'find') || (m === 'game' && b.dataset.tab === 'games')));
     mapDirty = true; needs = true;
   }
   function goHome(){ setMode('home'); startPano(); }
   function goExplore(){
     if (mode === 'room' || mode === 'toRoom') { leaveRoom(); return; }
-    if (mode === 'explore') return;
+    if (mode === 'inside') { leaveInside(); return; }
+    if (mode === 'explore' || mode === 'move') return;
     setMode('explore');
     rig.flyTo(wideState(AZ0), 1.0);
     showHint();
@@ -223,26 +243,127 @@ function boot(){
   /* ---------- 방 보기 ---------- */
   const neighbor = (i, dir) => { const j = i + dir; return j < 0 || j >= N || G.dongOf(j) !== G.dongOf(i) || G.floorOf(j) !== G.floorOf(i) ? null : residents[j]; };
   const roomInfo = r => ({ unit: G.unitName(r.i), first: r.i === 0, day: dayIn(r), prev: neighbor(r.i, -1), next: neighbor(r.i, 1) });
-  async function openResident(r, { fast = false } = {}){
+  const roomOpt = r => ({ core, unit: G.unitName(r.i), dayNo, first: r.i === 0 });
+  // 화면 덮개 (창문 속으로 쏙 들어갈 때 따뜻한 빛 · 나올 때 남색 · 가게 문은 밝은 빛)
+  const fadeEl = $('fade');
+  function fade(to, dur, kind){
+    return new Promise(res => {
+      if (kind) fadeEl.dataset.k = kind;
+      fadeEl.style.transition = 'opacity ' + dur + 's ease';
+      void fadeEl.offsetWidth;
+      fadeEl.style.opacity = String(to);
+      setTimeout(res, dur * 1000 + 30);
+    });
+  }
+  function setLook(on){
+    document.body.classList.toggle('look', !!on);
+    const shop = mode === 'inside';
+    $('lookBtn').innerHTML = on ? (shop ? '🔭 한눈에' : '↩ 밖에서 보기') : (shop ? '👀 가게 안' : '👀 방 안으로');
+  }
+  // 실내(방·편의점)를 애니메이션 없이 바로 닫아요 (게임·다른 장소로 바로 갈 때)
+  function exitInteriorNow(){
+    if (stage.set && stage.set === shopSet) stage.detach(); else stage.hide();
+    roomR = null; insidePlace = null; roomPrev = null; setURL(null); setLook(false);
+    fadeEl.style.transition = 'none'; fadeEl.style.opacity = '0';
+    if (mode !== 'explore') { setMode('explore'); rig.apply(wideState(AZ0)); }
+  }
+  // 방 무대 올리기 (fade로 덮인 동안 만들어요 → 끊김이 안 보여요)
+  async function mountRoom(r, intro){
+    roomR = r;
+    setLook(false);
+    setMode('room');
+    fillTag(r, roomInfo(r));
+    if (stage.set && stage.set === shopSet) stage.detach();
+    stage.show(buildRoomSet(r, roomOpt(r)), roomArea(), nowS(), { intro });
+    setURL(r.id);
+    await nextFrame(); await nextFrame();
+    stage.kick(nowS());
+  }
+  async function openResident(r){
     closeSheet();
-    if (mode !== 'room' && mode !== 'toRoom') roomPrev = mode === 'explore' && !rig.flying() ? rig.state() : wideState(AZ0);   // 방을 닫으면 돌아올 시점
-    if (room.isOpen()) room.close(true);
+    if (stage.on && (mode === 'room' || mode === 'inside')) {   // 방(가게) 안에서 옆집·다른 집으로: 살짝 덮었다가 바로
+      if (mode === 'inside') roomPrev = insidePlace ? placeState(insidePlace) : wideState(AZ0);
+      await fade(1, .2, 'warm');
+      await mountRoom(r, false);
+      fade(0, .38);
+      return;
+    }
+    if (mode !== 'toRoom') roomPrev = mode === 'explore' && !rig.flying() ? rig.state() : wideState(AZ0);   // 방을 닫으면 돌아올 시점
     setMode('toRoom');
     complex.flash(r.i);
-    const ok = await rig.flyTo(windowState(r.i), fast ? .45 : .8);
+    let ok = await rig.flyTo(windowState(r.i), .8);
     if (!ok || mode !== 'toRoom') return;
-    setMode('room');
-    $('rmHint').classList.toggle('off', !!fast);
-    room.fillTag(r, roomInfo(r));
-    room.open(r, G.winWorld(r.i), roomArea(), nowS(), () => $('rmHint').classList.add('off'));
-    setURL(r.id);
+    // 창문 속으로 쏙 (화면이 따뜻한 창문 빛으로 덮여요)
+    fade(1, .36, 'warm');
+    const ins = insets();
+    ok = await rig.flyTo(rig.focus(G.winWorld(r.i), W / 2, ins.top + (ins.bottom - ins.top) * .38, .3, rig.state().az), .38);
+    if (!ok || mode !== 'toRoom') { fade(0, .2); return; }
+    await mountRoom(r, true);
+    fade(0, .6);
   }
-  function leaveRoom(){
-    room.close(false, nowS());
+  async function leaveRoom(){
+    if (mode === 'toRoom') { setMode('explore'); fade(0, .2); rig.flyTo(roomPrev || wideState(AZ0)); roomPrev = null; return; }
+    if (mode !== 'room') return;
+    const r = roomR;
+    setMode('move');
+    await fade(1, .24, 'navy');
+    stage.hide(); roomR = null; setLook(false);
     setMode('explore');
-    rig.flyTo(roomPrev || wideState(AZ0));
+    const ins = insets(), back = roomPrev || wideState(AZ0);
+    if (r) rig.apply(rig.focus(G.winWorld(r.i), W / 2, ins.top + (ins.bottom - ins.top) * .38, .3, back.az));
+    rig.flyTo(back, 1.1);
     roomPrev = null;
     setURL(null);
+    await nextFrame();
+    fade(0, .5);
+  }
+  function toggleLook(){
+    if ((mode !== 'room' && mode !== 'inside') || !stage.on) return;
+    if (stage.looking()) stage.exitLook(nowS()); else if (!stage.enterLook(nowS())) return;
+    setLook(stage.looking());
+    requestAnimationFrame(() => stage.setArea(mode === 'inside' ? insideArea() : roomArea(), true));
+  }
+
+  /* ---------- 들어갈 수 있는 장소 (편의점) ---------- */
+  let shopSet = null, insidePlace = null;
+  const shopName = () => String(CFG.name || '랜선아파트').replace(/아파트$/, '').trim() + ' 편의점';
+  const canEnter = p => !!(p && p.kind === 'goal' && p.goal && p.goal.done && goalKind(p.goal.name).model === 'store');
+  // 가게 문 (편의점 모양의 문 자리 → 단지 좌표)
+  const doorOf = p => { const lx = .62, lz = .62, c = Math.cos(p.ry), s = Math.sin(p.ry); return new THREE.Vector3(p.x + lx * c + lz * s, .32, p.z - lx * s + lz * c); };
+  const insideArea = () => ({ top: $('iTop').getBoundingClientRect().bottom + 6, bottom: $('inHint').getBoundingClientRect().top - 6 });
+  async function enterPlace(p){
+    if (!canEnter(p) || mode === 'game') return;
+    closeSheet(true);
+    if (stage.on || mode === 'toRoom') exitInteriorNow();
+    setMode('move');
+    const D = doorOf(p), az = p.face, cy = H * .46;
+    let ok = await rig.flyTo(rig.focus(D, W / 2, cy, 1.5, az), .7);
+    if (!ok) return;
+    fade(1, .34, 'pale');
+    ok = await rig.flyTo(rig.focus(D, W / 2, cy, .26, az), .38);
+    if (!ok) { fade(0, .2); setMode('explore'); return; }
+    if (!shopSet) shopSet = buildShopSet({ name: shopName(), town: CFG.name });
+    insidePlace = p;
+    setMode('inside');
+    $('inTitle').textContent = '🏪 ' + shopName();
+    stage.show(shopSet, insideArea(), nowS());
+    setLook(stage.looking());   // 가게는 들어가자마자 눈높이로
+    sfx.play('chime');          // 딩동~
+    await nextFrame(); await nextFrame();
+    stage.kick(nowS());
+    fade(0, .6);
+  }
+  async function leaveInside(){
+    if (mode !== 'inside') return;
+    const p = insidePlace;
+    setMode('move');
+    await fade(1, .24, 'navy');
+    stage.detach(); insidePlace = null; setLook(false);
+    setMode('explore');
+    if (p) { const D = doorOf(p); rig.apply(rig.focus(D, W / 2, H * .46, .3, p.face)); rig.flyTo(placeState(p), 1.0); }
+    else rig.flyTo(wideState(AZ0), 1.0);
+    await nextFrame();
+    fade(0, .5);
   }
   function setURL(id){
     try {
@@ -254,7 +375,7 @@ function boot(){
   }
   const shareURL = r => { const p = new URLSearchParams(); p.set('id', r.id); if (demoOn) p.set('demo', String(demo)); return location.href.split(/[?#]/)[0] + '?' + p.toString(); };
   async function shareRoom(){
-    const r = room.current(); if (!r) return;
+    const r = roomR; if (!r) return;
     await shareLink(shareURL(r), CFG.name, CFG.name + ' ' + G.unitName(r.i) + ' — @' + r.id + ' 님의 방에 놀러 오세요 🏠');
   }
 
@@ -357,6 +478,9 @@ function boot(){
     if (p.kind === 'office') return officeHTML();
     if (p.kind === 'goal') {
       const m = p.goal, n = x => x.toLocaleString('ko-KR');
+      if (m.done && canEnter(p)) return '<div class="unitchip">' + p.emoji + ' ' + esc(m.name) + '</div><h2>' + esc(shopName()) + ' 영업 중</h2><p class="big">입주민 <em>' + n(m.at) + '세대</em>를 넘어서 문을 열었어요</p>' +
+        '<ul class="notes"><li>🧊 냉장고 문 열기 · 🛎️ 계산대 종 울리기 · 🍜 라면 끓이기</li><li>🎁 <b>오늘의 간식 뽑기</b>는 하루 한 번!</li></ul>' +
+        '<button class="btn primary big2" data-enter="' + p.id + '">🚪 들어가 보기</button><button class="btn ghost" data-close>닫기</button>';
       if (m.done) return '<div class="unitchip">' + p.emoji + ' ' + esc(m.name) + '</div><h2>' + esc(m.name) + ' 오픈!</h2><p class="big">입주민 <em>' + n(m.at) + '세대</em>를 넘어서 문을 열었어요</p><p class="muted">지금 ' + n(N) + '세대 · 댓글로 함께 지은 우리 단지 시설이에요</p><button class="btn ghost" data-close>닫기</button>';
       return '<div class="unitchip">🚧 공사 중</div><h2>' + esc(m.name) + ' 짓는 중</h2><p class="big">입주민 <em>' + n(m.at) + '세대</em>가 되면 ' + esc(goalLine(m)) + ' <small>(지금 ' + n(N) + '/' + n(m.at) + ')</small></p>' + pbar(N, m.at) +
         '<p class="muted">앞으로 ' + n(m.at - N) + '세대 · 인스타 댓글 1개 = 1세대</p><button class="btn primary" data-act="apply">✍️ 입주 신청 방법</button><button class="btn ghost" data-close>닫기</button>';
@@ -369,7 +493,7 @@ function boot(){
   async function openPlace(p){
     if (mode === 'game') return;
     closeSheet(true);
-    if (mode === 'room' || mode === 'toRoom') { room.close(true); setURL(null); roomPrev = null; }
+    if (stage.on || mode === 'toRoom' || mode === 'move') exitInteriorNow();
     if (mode !== 'explore') setMode('explore');
     const html = placeHTML(p);
     const ok = await rig.flyTo(placeState(p, sheetHeight(html)), .8);
@@ -394,6 +518,8 @@ function boot(){
   document.addEventListener('click', e => {
     // 게임 중에 아래 메뉴를 누르면: 하는 중이면 일시정지, 아니면 게임을 끝내고 그 메뉴로
     if (mode === 'game' && e.target.closest('#menu')) { if (runner.pause() || runner.state() === 'pause') return; runner.exit(); }
+    const en = e.target.closest('[data-enter]');
+    if (en) { enterPlace(places.byId(en.dataset.enter)); return; }
     const pl = e.target.closest('[data-place]');
     if (pl) { const p = places.byId(pl.dataset.place); if (p) openPlace(p); return; }
     const pick = e.target.closest('[data-pick]');
@@ -407,9 +533,12 @@ function boot(){
       case 'games': showSheet('sheet', gamesHTML()); break;
       case 'apply': showSheet('sheet', applyHTML()); break;
       case 'wide': rig.flyTo(wideState(AZ0)); break;
-      case 'prev': case 'next': { const r = room.current(), n = r && neighbor(r.i, b.dataset.act === 'prev' ? -1 : 1); if (n) openResident(n, { fast: true }); break; }
+      case 'prev': case 'next': { const r = roomR, n = r && neighbor(r.i, b.dataset.act === 'prev' ? -1 : 1); if (n && mode === 'room') openResident(n); break; }
       case 'share': shareRoom(); break;
-      case 'back': leaveRoom(); break;
+      case 'back': if (mode === 'inside') leaveInside(); else leaveRoom(); break;
+      case 'look': toggleLook(); break;
+      case 'lamp': stage.fire('lamp'); break;
+      case 'snd': sfx.toggle(); sndIcon(); break;
       case 'goGame': goGame(b.dataset.game); break;
       case 'gNext': runner.exit({ stay: true }); goGame(b.dataset.game); break;
       case 'gStart': startGame(b.dataset.game); break;
@@ -438,6 +567,7 @@ function boot(){
   canvas.addEventListener('click', e => { if (tapAt && performance.now() - tapAt < 700) { tapAt = 0; onTap(e.clientX, e.clientY); } });
   function onTap(x, y){
     if (freeGame()) { runner.tap(x, y); return; }
+    if ((mode === 'room' || mode === 'inside') && stage.on) { stage.tap(x, y); return; }
     if (mode !== 'explore' || rig.flying()) return;
     const ray = rig.ray(x, y), hit = complex.pick(ray), ph = places.pick(ray);
     if (ph && (!hit || ph.dist < hit.dist)) { openPlace(ph.place); return; }   // 장소 (관리사무소·경비실 …)
@@ -450,7 +580,7 @@ function boot(){
   }
   window.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
-    if (sheetOpen()) closeSheet(); else if (mode === 'room') leaveRoom(); else if (mode === 'game') runner.pause();
+    if (sheetOpen()) closeSheet(); else if (mode === 'room') { if (stage.looking()) toggleLook(); else leaveRoom(); } else if (mode === 'inside') leaveInside(); else if (mode === 'game') runner.pause();
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'game') runner.pause(); });   // 다른 앱으로 가면 저절로 멈춰요
   document.addEventListener('gesturestart', e => e.preventDefault());   // 아이폰: 화면 전체가 확대되지 않게
@@ -467,7 +597,18 @@ function boot(){
     if (perf.n >= 45) { const fps = (perf.n - 1) * 1000 / Math.max(1, ms - perf.t0); perf.t0 = ms; perf.n = 1; if (fps < 40) downgrade(); }   // 프레임이 떨어지면 화질을 한 단계씩 낮춰요
   }
   function render(){
-    bloom.strength = bloomFor(N, complex.winTotal, Math.pow(clamp(rig.H0 / rig.cam.zoom / wideH, .12, 1), .7));
+    if (stage.on) {   // 실내 (방·편의점): 원근 카메라 + 그림자
+      rp.scene = stage.scene; rp.camera = stage.cam;
+      const b = stage.set.bloom || {};
+      bloom.strength = b.strength ?? .5; bloom.radius = b.radius ?? .55; bloom.threshold = b.threshold ?? .92;
+      renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = stage.set.exposure ?? 1;   // 실내는 밝은 곳이 하얗게 타지 않게 부드럽게
+      if (stage.takeShadow()) renderer.shadowMap.needsUpdate = true;
+    } else {
+      rp.scene = scene; rp.camera = rig.cam;
+      renderer.toneMapping = THREE.NoToneMapping; renderer.toneMappingExposure = 1;   // 단지는 릴스와 똑같은 색
+      bloom.strength = bloomFor(N, complex.winTotal, Math.pow(clamp(rig.H0 / rig.cam.zoom / wideH, .12, 1), .7));
+      bloom.radius = .55; bloom.threshold = .95;
+    }
     renderer.info.reset();
     composer.render();
   }
@@ -476,9 +617,8 @@ function boot(){
     requestAnimationFrame(frame);
     const t = ms / 1000;
     let active = rig.tick(t);
-    const c = rig.cam.position, T = rig.controls.target;
-    if (complex.update(t, Math.atan2(c.x - T.x, c.z - T.z))) active = true;
-    if (room.tick(t)) active = true;
+    if (stage.on) { if (stage.tick(t)) active = true; }   // 실내에 있는 동안엔 단지는 쉬어요
+    else { const c = rig.cam.position, T = rig.controls.target; if (complex.update(t, Math.atan2(c.x - T.x, c.z - T.z))) active = true; }
     if (mode === 'game' && runner.tick(t)) active = true;   // 게임 중엔 매 장면 그려요
     if (!(active || needs || ms - lastRender > 90)) return;   // 가만히 있을 땐 1초에 10번쯤만 (다음 입주 자리 반짝임·구름)
     render();
@@ -494,6 +634,23 @@ function boot(){
   let rz = 0;
   window.addEventListener('resize', () => { cancelAnimationFrame(rz); rz = requestAnimationFrame(resize); });
   resize();
+  // 그림 준비 (불러오기 화면 뒤에서 한 번씩 그려 봐요 → 처음 방·편의점에 들어갈 때 끊기지 않게)
+  await loadStep('창문에 불 켜는 중…', .48);
+  rig.apply(wideState(AZ0)); rig.tick(nowS()); render();
+  function warmUp(set, area){
+    try { stage.show(set, area, nowS(), { intro: false }); stage.tick(nowS()); if (set.warm) set.warm(); renderer.compile(stage.scene, stage.cam); render(); }
+    catch (e) { console.warn(e); }
+  }
+  await loadStep('집집마다 가구 들이는 중…', .66);
+  { const r0 = residents[0] || { key: 'warm', id: 'warm', i: 0, jobList: [], hobList: [], jobL: '', hobL: '' };
+    warmUp(buildRoomSet(r0, roomOpt(r0)), { top: 60, bottom: H - 260 }); stage.hide(); }
+  const shopPlace = places.list.find(canEnter);
+  if (shopPlace) {
+    await loadStep(shopName() + ' 문 여는 중…', .84);
+    shopSet = buildShopSet({ name: shopName(), town: CFG.name });
+    warmUp(shopSet, { top: 60, bottom: H - 120 }); stage.detach();
+  }
+  await loadStep('다 됐어요!', 1);
   const idQ = qs.get('id'), target = idQ ? byKey.get(idNorm(idQ)) : null;
   const playQ = qs.get('play'), playSt = playQ ? stageOf(playQ) : null;   // 친구 도전장 링크
   if (target) { setMode('explore'); rig.apply(wideState(AZ0)); roomPrev = wideState(AZ0); hinted = true; openResident(target); }
@@ -511,7 +668,7 @@ function boot(){
     Promise.all(['700', '900'].map(w => document.fonts.load(w + ' 40px Pretendard', '랜선아파트동호관리사무소경비실택배함분리수거장공원편의점놀이터헬스장축제입주민세대가되면문을열어요지금'))).then(() => {
       complex.dongs.forEach((D, d) => { D.label.material.map.dispose(); D.label.material.map = dongTexture((d + 1) + '동'); });
       places.refreshText();
-      if (room.isOpen()) room.fitTag();
+      if (mode === 'room') fitTag();
       mapDirty = true; needs = true;
     }).catch(() => { /* 기본 글꼴로 */ });
   }
@@ -523,6 +680,7 @@ function boot(){
     state: () => rig.state(),
     winScreen: i => rig.toScreen(G.winWorld(i)),
     open: id => { const r = byKey.get(idNorm(id)); if (r) openResident(r); return !!r; },
+    openAt: i => { const r = residents[i]; if (r) openResident(r); return r ? r.id : null; },
     explore: () => goExplore(),
     places: () => places.list.map(p => ({ id: p.id, kind: p.kind, name: p.name, s: rig.toScreen(p.anchor), c: rig.toScreen(p.box.getCenter(new THREE.Vector3())), label: p.lv })),
     openPlace: id => { const p = places.byId(id); if (p) openPlace(p); return !!p; },
@@ -532,6 +690,11 @@ function boot(){
     goGame: id => goGame(id),
     stages: () => STAGES.map(st => ({ id: st.id, cleared: stages.cleared(st.id), unlocked: stages.unlocked(st.id) })),
     tap: (x, y) => onTap(x, y),
+    inside: () => stage.info(),
+    fire: id => stage.fire(id),
+    enter: id => { const p = places.byId(id); if (p && canEnter(p)) { enterPlace(p); return true; } return false; },
+    lookIn: () => toggleLook(),
+    back: () => (mode === 'inside' ? leaveInside() : leaveRoom()),
     look: (x, y, z, H) => rig.flyTo(rig.focus(new THREE.Vector3(x, y, z), W / 2, (insets().top + insets().bottom) / 2, H || 2.4, rig.state().az), .3)
   });
 }

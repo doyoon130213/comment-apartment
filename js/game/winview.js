@@ -1,0 +1,103 @@
+/* 🌇 창밖 풍경 — 방 창문(유리) 자리에 붙이는 '깊이 있는' 노을 풍경 (게임 실내 보기 전용, 릴스 방은 그대로)
+   유리는 납작한 판 하나지만, 보는 방향에 따라 뒤쪽 건물이 다르게 보여요 (시차 효과):
+   하늘(아주 멀리) → 먼 건물 실루엣(5m 뒤) → 가까운 아파트(2m 뒤, 불 켜진 창). 색은 팔레트 그대로.
+   그리기 1번 · 그림 2장(캔버스)이라 가벼워요 */
+import * as THREE from 'three';
+import { C, SKY } from '../world/index.js';
+
+let layers = null;
+
+// 건물 줄 (가로로 이어 붙여도 끊기지 않게 그려요). kind: 'far' 먼 실루엣 · 'near' 가까운 아파트
+function skyline(kind, seed){
+  const W = 1024, H = 256, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const x = cv.getContext('2d');
+  let s = seed >>> 0;
+  const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  const lit = [C.warm, C.warm2, C.gold, C.pale];
+  if (kind === 'far') {
+    for (let pass = 0; pass < 2; pass++) {
+      x.fillStyle = pass ? C.indigo : C.plum;
+      let px = -20;
+      while (px < W + 20) {
+        const w = 40 + rnd() * 70, h = (pass ? 50 : 80) + rnd() * (pass ? 90 : 110);
+        x.fillRect(px, H - h, w, h);
+        if (rnd() < .3) x.fillRect(px + w * .4, H - h - 14, 3, 14);   // 안테나
+        if (pass) for (let yy = H - h + 10; yy < H - 6; yy += 11) for (let xx = px + 6; xx < px + w - 6; xx += 9) if (rnd() < .16) { x.fillStyle = lit[(rnd() * 4) | 0]; x.fillRect(xx, yy, 3, 4); x.fillStyle = C.indigo; }
+        px += w + (pass ? 6 : -10) + rnd() * 26;
+      }
+    }
+  } else {
+    // 가까운 아파트 동들 (어두운 벽 + 줄 맞춘 창문)
+    let px = 10;
+    while (px < W - 60) {
+      const w = 150 + rnd() * 90, h = 150 + rnd() * 80, col = rnd() < .5 ? C.dark : C.navy;
+      x.fillStyle = col; x.fillRect(px, H - h, w, h);
+      x.fillStyle = C.indigo; x.fillRect(px - 4, H - h - 6, w + 8, 8);   // 옥상
+      for (let yy = H - h + 16; yy < H - 22; yy += 22) for (let xx = px + 12; xx < px + w - 16; xx += 24) {
+        const on = rnd() < .62;
+        x.fillStyle = on ? (rnd() < .1 ? C.blue : lit[(rnd() * 4) | 0]) : C.indigo;
+        x.fillRect(xx, yy, 12, 11);
+      }
+      px += w + 40 + rnd() * 60;
+    }
+    // 나무 줄 (아래)
+    x.fillStyle = C.dg;
+    for (let tx = -10; tx < W + 10; tx += 18 + rnd() * 14) { const r = 14 + rnd() * 12; x.beginPath(); x.arc(tx, H - 4, r, 0, Math.PI * 2); x.fill(); }
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+const VS = `varying vec3 vP;
+void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+const FS = `uniform vec3 camL; uniform sampler2D farT; uniform sampler2D nearT; uniform float off; uniform float bright;
+uniform vec3 s0; uniform vec3 s1; uniform vec3 s2; uniform vec3 s3; uniform vec3 s4; uniform vec3 sun; uniform vec3 gnd;
+varying vec3 vP;
+vec3 sky(float e){
+  vec3 c = mix(s4, s3, smoothstep(0.0, 0.22, e));
+  c = mix(c, s2, smoothstep(0.2, 0.46, e));
+  c = mix(c, s1, smoothstep(0.42, 0.72, e));
+  return mix(c, s0, smoothstep(0.7, 1.0, e));
+}
+void main(){
+  vec3 d = normalize(vP - camL);
+  float dz = min(d.z, -0.06);
+  vec2 dir = d.xy / -dz;                          // 유리 뒤로 1m 갈 때 옆·위로 움직이는 양
+  float e = clamp(0.42 + dir.y * 0.34, 0.0, 1.0); // 높이 (0 = 아래 노을, 1 = 위 밤하늘)
+  vec3 col = sky(e);
+  // 지는 해 (오른쪽 아래)
+  vec2 sp = vec2(dir.x * 0.34 - 0.18, e - 0.12);
+  col += sun * (exp(-dot(sp, sp) * 60.0) * 0.9 + exp(-dot(sp, sp) * 8.0) * 0.25);
+  // 별 (위쪽)
+  vec2 st = floor(dir * 46.0);
+  float h = fract(sin(dot(st, vec2(12.9898, 78.233))) * 43758.5453);
+  col += vec3(1.0, 0.89, 0.65) * step(0.985, h) * smoothstep(0.62, 0.9, e) * 0.8;
+  // 먼 건물 (5m 뒤)
+  vec2 hf = vP.xy + dir * 5.0;
+  vec2 uf = vec2(hf.x / 9.0 + 0.5 + off, (hf.y + 2.1) / 2.4);
+  if (uf.y > 0.0 && uf.y < 1.0) { vec4 t = texture2D(farT, uf); col = mix(col, t.rgb, t.a); }
+  // 가까운 아파트 (2m 뒤)
+  vec2 hn = vP.xy + dir * 2.0;
+  vec2 un = vec2(hn.x / 5.2 + 0.5 + off * 1.7, (hn.y + 1.75) / 1.55);
+  if (un.y > 0.0 && un.y < 1.0) { vec4 t = texture2D(nearT, un); col = mix(col, t.rgb * (1.0 + 0.5 * step(0.8, t.r)), t.a); }
+  else if (un.y <= 0.0) col = gnd * 0.5;   // 나무 줄 아래 = 땅 (낮은 창·큰 유리에서 보여요)
+  gl_FragColor = vec4(col * bright, 1.0);
+}`;
+
+// 창밖 재료 (방마다 하나 — 보는 위치가 방마다 달라요). seed로 건물 배치를 조금씩 바꿔요
+export function windowView(seed = 1){
+  if (!layers) layers = { far: skyline('far', 7), near: skyline('near', 11) };
+  const lin = hex => new THREE.Color(hex);
+  const m = new THREE.ShaderMaterial({
+    uniforms: {
+      camL: { value: new THREE.Vector3(0, 0, 3) }, farT: { value: layers.far }, nearT: { value: layers.near },
+      off: { value: (seed % 1000) / 1000 }, bright: { value: 1 },
+      s0: { value: lin(SKY[0][1]) }, s1: { value: lin(SKY[1][1]) }, s2: { value: lin(SKY[2][1]) }, s3: { value: lin(SKY[3][1]) }, s4: { value: lin(SKY[4][1]) },
+      sun: { value: lin(C.pale) }, gnd: { value: lin(C.dg) }
+    },
+    vertexShader: VS, fragmentShader: FS
+  });
+  return m;
+}

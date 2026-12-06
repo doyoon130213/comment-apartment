@@ -36,7 +36,7 @@ function catShape(K, fur, belly, pose){
 }
 // 기본 도형들을 색을 꼭짓점에 구워 두 덩어리(몸 · 빛나는 눈)로 합쳐요
 const MATS = {};
-function bakeCat(fur, belly, pose){
+export function bakeCat(fur, belly, pose){
   const tmp = new THREE.Group(), K = kit(tmp), h = catShape(K, fur, belly, pose);
   tmp.updateMatrixWorld(true);
   const bins = { lam: [], glow: [] };
