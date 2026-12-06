@@ -31,6 +31,7 @@ import { createSocial } from './social.js';
 import { createCloudSave } from './save.js';
 import { createAccount } from './account.js';
 import { createOnline } from './online.js';
+import { OWNER_ID, OFFICE_TITLE, OFFICE_ROOM, ownerResident, addOffice } from './office.js';
 
 const CFG = Object.assign({ name: '랜선아파트', startDate: '', instagram: '', milestones: [], gamtuDate: '', reel: {} }, window.APT_CONFIG || {});
 const core = window.AptCore;
@@ -269,15 +270,17 @@ async function boot(){
       setTimeout(res, dur * 1000 + 30);
     });
   }
+  let officeSet = null;   // 🔑 관리사무소장실 (아래 makeOfficeSet)
   function setLook(on){
     document.body.classList.toggle('look', !!on);
     const shop = mode === 'inside';
-    $('lookBtn').innerHTML = on ? (shop ? '🔭 한눈에' : '↩ 밖에서 보기') : (shop ? '👀 가게 안' : '👀 방 안으로');
+    const shopLike = shop && !(stage.set && stage.set === officeSet);   // 관리사무소장실은 방처럼
+    $('lookBtn').innerHTML = on ? (shopLike ? '🔭 한눈에' : '↩ 밖에서 보기') : (shopLike ? '👀 가게 안' : '👀 방 안으로');
   }
   // 실내(방·편의점)를 애니메이션 없이 바로 닫아요 (게임·다른 장소로 바로 갈 때)
   function exitInteriorNow(){
     if (social) social.leaveRoom();
-    if (stage.set && stage.set === shopSet) stage.detach(); else stage.hide();
+    if (stage.set && (stage.set === shopSet || stage.set === officeSet)) stage.detach(); else stage.hide();
     roomR = null; insidePlace = null; roomPrev = null; setURL(null); setLook(false);
     fadeEl.style.transition = 'none'; fadeEl.style.opacity = '0';
     if (mode !== 'explore') { setMode('explore'); rig.apply(wideState(AZ0)); }
@@ -290,7 +293,7 @@ async function boot(){
     setMode('room');
     fillTag(r, roomInfo(r));
     if (social) social.refreshRoom();
-    if (stage.set && stage.set === shopSet) stage.detach();
+    if (stage.set && (stage.set === shopSet || stage.set === officeSet)) stage.detach();
     stage.show(buildRoomSet(r, roomOpt(r, custom)), roomArea(), nowS(), { intro });
     setURL(r.id);
     await nextFrame(); await nextFrame();
@@ -350,8 +353,17 @@ async function boot(){
 
   /* ---------- 들어갈 수 있는 장소 (편의점) ---------- */
   let shopSet = null, insidePlace = null;
+  // 🔑 관리사무소장실 (@lanseon.apt) — 들어갈 때마다 숫자(입주민·동·일차)를 새로 그려요
+  function makeOfficeSet(){
+    if (officeSet) { try { officeSet.dispose(); } catch (e) { /* */ } }
+    const ms = places.milestones, nx = ms.find(m => m.at > N);
+    const R = ownerResident(core);
+    officeSet = addOffice(buildRoomSet(R, { core, unit: OFFICE_TITLE, dayNo, first: false, custom: OFFICE_ROOM }),
+      { n: N, day: dayNo, dongs: complex.ND, next: nx ? { name: nx.name, at: nx.at } : null, seed: core.hash('office') });
+    return officeSet;
+  }
   const shopName = () => String(CFG.name || '랜선아파트').replace(/아파트$/, '').trim() + ' 편의점';
-  const canEnter = p => !!(p && p.kind === 'goal' && p.goal && p.goal.done && goalKind(p.goal.name).model === 'store');
+  const canEnter = p => !!(p && p.kind === 'office') || !!(p && p.kind === 'goal' && p.goal && p.goal.done && goalKind(p.goal.name).model === 'store');
   // 가게 문 (편의점 모양의 문 자리 → 단지 좌표)
   const doorOf = p => { const lx = .62, lz = .62, c = Math.cos(p.ry), s = Math.sin(p.ry); return new THREE.Vector3(p.x + lx * c + lz * s, .32, p.z - lx * s + lz * c); };
   const insideArea = () => ({ top: $('iTop').getBoundingClientRect().bottom + 6, bottom: $('inHint').getBoundingClientRect().top - 6 });
@@ -366,11 +378,12 @@ async function boot(){
     fade(1, .34, 'pale');
     ok = await rig.flyTo(rig.focus(D, W / 2, cy, .26, az), .38);
     if (!ok) { fade(0, .2); setMode('explore'); return; }
-    if (!shopSet) shopSet = buildShopSet({ name: shopName(), town: CFG.name });
+    const office = p.kind === 'office';
+    if (!office && !shopSet) shopSet = buildShopSet({ name: shopName(), town: CFG.name });
     insidePlace = p;
     setMode('inside');
-    $('inTitle').textContent = '🏪 ' + shopName();
-    stage.show(shopSet, insideArea(), nowS());
+    $('inTitle').textContent = office ? '🔑 ' + OFFICE_TITLE : '🏪 ' + shopName();
+    stage.show(office ? makeOfficeSet() : shopSet, insideArea(), nowS());
     setLook(stage.looking());   // 가게는 들어가자마자 눈높이로
     sfx.play('chime');          // 딩동~
     await nextFrame(); await nextFrame();
@@ -497,7 +510,8 @@ async function boot(){
         : ms.length ? '<p class="big">🎉 목표 시설이 모두 문을 열었어요!</p>' : '') +
       (ms.length ? '<ul class="mlist">' + ms.map(m => '<li' + (N >= m.at ? ' class="done"' : '') + '><span>' + (N >= m.at ? '✅ ' : '🔒 ') + esc(m.name) + '</span><b>' + n(m.at) + '세대</b></li>').join('') + '</ul>' : '') +
       '<div class="nbox"><div class="nt">👑 감투 발표 · ' + gamtuText() + '</div><div class="ns">댓글 친구태그 많은 순으로 입주자대표 1명 · 동대표(동마다 1명)</div></div>' +
-      '<button class="btn primary" data-act="apply">✍️ 입주 신청 안내</button><button class="btn ghost" data-close>닫기</button>';
+      '<button class="btn primary big2" data-enter="' + (places.list.find(q => q.kind === 'office') || {}).id + '">🔑 관리사무소장실 들어가 보기</button>' +
+      '<button class="btn ghost" data-act="apply">✍️ 입주 신청 안내</button><button class="btn ghost" data-close>닫기</button>';
   }
   function placeHTML(p){
     if (p.kind === 'office') return officeHTML();
@@ -738,7 +752,9 @@ async function boot(){
   await loadStep('다 됐어요!', 1);
   const idQ = qs.get('id'), target = idQ ? byKey.get(idNorm(idQ)) : null;
   const playQ = qs.get('play'), playSt = playQ ? stageOf(playQ) : null;   // 친구 도전장 링크
-  if (target) { setMode('explore'); rig.apply(wideState(AZ0)); roomPrev = wideState(AZ0); hinted = true; openResident(target); }
+  const officeQ = idQ && idNorm(idQ) === OWNER_ID ? places.list.find(q => q.kind === 'office') : null;
+  if (officeQ) { setMode('explore'); rig.apply(wideState(AZ0)); hinted = true; enterPlace(officeQ); }
+  else if (target) { setMode('explore'); rig.apply(wideState(AZ0)); roomPrev = wideState(AZ0); hinted = true; openResident(target); }
   else if (playSt) {
     stages.open(playSt.id); runner.setVs(playSt.id, parseInt(qs.get('vs'), 10) || 0);
     setMode('explore'); rig.apply(wideState(AZ0)); hinted = true;
