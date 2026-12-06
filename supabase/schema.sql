@@ -541,19 +541,22 @@ begin
   end if;
   return public.j(true);
 end $f$;
--- 새 신고 묶음 (하루 한 번 · 한국 날짜). 보낼 게 있으면 돌려주고 '알렸음' 표시, 이미 보낸 날이면 skip
-create or replace function public.inbox_reports(p_mark boolean default true) returns jsonb language plpgsql volatile security definer set search_path = public, pg_temp as $f$
+-- 새 신고 묶음 (하루 한 번 · 한국 날짜)
+--   1) p_mark = false 로 보기만 → 2) Issue 를 연 뒤 → 3) p_mark = true, p_ids = 알린 메시지 id 로 '알렸음' 표시 (그사이 들어온 신고는 다음 날 묶음으로)
+--   이미 알린 날이면 skip
+drop function if exists public.inbox_reports(boolean);
+create or replace function public.inbox_reports(p_mark boolean default false, p_ids bigint[] default null) returns jsonb language plpgsql volatile security definer set search_path = public, pg_temp as $f$
 declare d text := to_char(now() at time zone 'Asia/Seoul', 'YYYY-MM-DD'); items jsonb;
 begin
   if (select value from public.inbox_state where key = 'report_day') = d then return jsonb_build_object('skip', true, 'day', d); end if;
   select jsonb_agg(x order by x.first_at) into items from (
     select r.message_id, r.target_handle, r.body_snip, count(*) as reports, min(r.created_at) as first_at, coalesce(bool_or(m.hidden), m.id is null) as hidden
     from public.chat_reports r left join public.chat_messages m on m.id = r.message_id
-    where r.notified_at is null
+    where r.notified_at is null and (p_ids is null or r.message_id = any (p_ids))
     group by r.message_id, r.target_handle, r.body_snip, m.id) x;
   if items is null then return jsonb_build_object('skip', false, 'day', d, 'items', '[]'::jsonb); end if;
   if p_mark then
-    update public.chat_reports set notified_at = now() where notified_at is null;
+    update public.chat_reports set notified_at = now() where notified_at is null and (p_ids is null or message_id = any (p_ids));
     insert into public.inbox_state (key, value, updated_at) values ('report_day', d, now())
       on conflict (key) do update set value = excluded.value, updated_at = now();
   end if;
@@ -577,7 +580,7 @@ revoke all on function public.room_ok(jsonb), public.chat_conf(text), public.cha
   public.save_room(text, jsonb), public.reset_room(text),
   public.admin_overview(), public.admin_hide(bigint, boolean), public.admin_delete(bigint), public.admin_ban(text, int, text), public.admin_unban(text),
   public.admin_lock(boolean), public.admin_add_word(text, text), public.admin_remove_word(bigint),
-  public.inbox_pending(), public.inbox_resolve(bigint, boolean, text, text, text), public.inbox_reports(boolean)
+  public.inbox_pending(), public.inbox_resolve(bigint, boolean, text, text, text), public.inbox_reports(boolean, bigint[])
   from public, anon, authenticated;
 -- 누구나 (로그인 전에도): 읽기 규칙에 쓰는 함수 · 인증 목록 · 내 상태(잠금)
 grant execute on function public.is_admin(), public.verified_handles(), public.my_status(), public.chat_conf(text), public.ts(timestamptz) to anon, authenticated;
@@ -588,7 +591,7 @@ grant execute on function public.owns(text), public.room_ok(jsonb), public.j(boo
   public.admin_overview(), public.admin_hide(bigint, boolean), public.admin_delete(bigint), public.admin_ban(text, int, text), public.admin_unban(text),
   public.admin_lock(boolean), public.admin_add_word(text, text), public.admin_remove_word(bigint) to authenticated;
 -- GitHub Actions (service_role) 만
-grant execute on function public.inbox_pending(), public.inbox_resolve(bigint, boolean, text, text, text), public.inbox_reports(boolean), public.chat_cleanup(),
+grant execute on function public.inbox_pending(), public.inbox_resolve(bigint, boolean, text, text, text), public.inbox_reports(boolean, bigint[]), public.chat_cleanup(),
   public.chat_check(text), public.chat_norm(text), public.chat_low(text), public.chat_line(text) to service_role;
 
 -- ============================================================================================

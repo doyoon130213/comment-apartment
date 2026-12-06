@@ -266,9 +266,14 @@ section('관리자 (?admin)');
 
 section('인박스: 신고 묶음 (하루 한 번)');
 {
-  const d1 = one('select public.inbox_reports()::text', 'service');
-  ok(!d1.skip && d1.items.length >= 2 && d1.items.every(x => x.target_handle && x.body_snip), '새 신고 묶음 (아이디 + 앞부분)', d1);
+  const d0 = one('select public.inbox_reports()::text', 'service');
+  ok(!d0.skip && d0.items.length >= 2 && d0.items.every(x => x.target_handle && x.body_snip), '새 신고 묶음 보기 (아이디 + 앞부분)', d0);
+  ok(one('select public.inbox_reports()::text', 'service').items.length === d0.items.length, '보기만 하면 표시 안 해요 (Issue 실패해도 다음에 다시)');
+  const first = d0.items[0].message_id;
+  const d1 = one(`select public.inbox_reports(true, array[${first}]::bigint[])::text`, 'service');
+  ok(!d1.skip && d1.items.length === 1, 'Issue 연 뒤 알린 것만 표시', d1);
   ok(one('select public.inbox_reports()::text', 'service').skip === true, '같은 날 두 번째는 skip');
+  ok(+one('select count(*) from public.chat_reports where notified_at is null', 'super') > 0, '알리지 않은 신고는 남아서 다음 날 묶음으로');
   ok(/permission denied/.test(fails('select public.inbox_reports()', U.ADM)), '브라우저(관리자 포함)는 인박스 함수 불가');
   ok(/permission denied/.test(fails('select * from public.inbox_state', U.ADM)), 'inbox_state 는 service_role 만');
 }
