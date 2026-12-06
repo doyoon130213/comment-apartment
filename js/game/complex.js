@@ -19,7 +19,7 @@ export function buildComplex(scene, G, residents, core, opts = {}){
   const Lr = G.layoutFor(ND);   // 릴스 섬
   const L = B ? { x: Lr.x + B / 2, z: Lr.z + B / 2, S: Lr.S + B } : Lr;   // 게임 땅 = 릴스 섬 + 앞·오른쪽 띠
   const ground = buildGround(scene); placeGround(ground, L);
-  const deco = makeDeco(scene, G, ND, core, { plot: !B }); deco.build(ND);
+  const deco = makeDeco(scene, G, ND, core, { plot: !B, plots: opts.plots }); deco.build(ND);
   // 구름: 릴스처럼 섬 앞쪽에 한 무리 + 돌려 봐도 비어 보이지 않게 뒤쪽에 한 무리
   const cloudsA = makeClouds(scene, core), cloudsB = makeClouds(scene, core);
   const winTotal = F.reduce((a, f) => a + f * PER, 0);

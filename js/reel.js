@@ -32,17 +32,22 @@ const qs = new URLSearchParams(location.search);
 // ?demo=150 → 가짜 주민 150명, ?demo=0 → 주민 0명(오픈 편). 실제 명단(data/residents.js)은 그대로 둬요
 const { residents, demoOn: DEMO_ON, demo: DEMO } = pickResidents(qs, core, CFG);
 const N = residents.length;
-const OPEN = N === 0;   // 주민 0명 → '오픈 편'(28초). 1명 이상이면 이번 편 (하이라이트 3명이면 20.8초)
+const OPEN = N === 0;   // 주민 0명 → '오픈 편'(28초). 1명 이상이면 이번 편 (약 23초)
 
 // 호수·층수·동 자리 규칙 (게임과 같아요): 한 동 = 최대 FMAX층 × 한 층 PER세대
 const G = makeGrid(CFG);
 const { FMAX, PER, PER_DONG, BW, dongOf, floorOf, unitName, dongPos, layoutFor, plotPos, winWorld } = G;
 
-// 새 주민 = 이번 편에 처음 나오는 주민: config.newFrom(YYYY-MM-DD) 날짜부터 입주한 사람 → 비워 두면 가장 최근 입주일 주민 (= 오늘 입주)
+// 새 주민 = 이번 편에 처음 나오는 주민
+//   config.newFrom 이 날짜(YYYY-MM-DD)면 그 날짜부터 입주한 사람, 아이디면 명단에서 그 사람부터 아래 전부,
+//   비워 두면 가장 최근 입주일 주민 (= 오늘 입주)
 const dates = residents.map(r => r.date).filter(Boolean).sort();
 const lastDate = dates.length ? dates[dates.length - 1] : '';
-const NEW_FROM = !DEMO_ON && /^\d{4}-\d{2}-\d{2}$/.test(String(CFG.newFrom || '').trim()) ? String(CFG.newFrom).trim() : '';
-const isNew = r => NEW_FROM ? !!r.date && r.date >= NEW_FROM : !!lastDate && r.date === lastDate;
+const NF = DEMO_ON ? '' : String(CFG.newFrom || '').trim();
+const NEW_FROM = /^\d{4}-\d{2}-\d{2}$/.test(NF) ? NF : '';
+const nfRes = NF && !NEW_FROM ? residents.find(r => r.key === (core ? core.idNorm(NF) : NF.toLowerCase())) : null;
+const NEW_IDX = nfRes ? nfRes.i : -1;
+const isNew = r => NEW_IDX >= 0 ? r.i >= NEW_IDX : NEW_FROM ? !!r.date && r.date >= NEW_FROM : !!lastDate && r.date === lastDate;
 const newOnes = residents.filter(isNew);
 const today = newOnes.length ? newOnes : residents;   // 입주일이 비어 있으면 모두 오늘로
 // 선착순 1호 = 명단 첫 줄 주민. 이번 편에 처음 입주했으면 반드시 마지막(3/3)에 '🥇 1호 입주자'로 공개해요
@@ -61,31 +66,47 @@ const hlSet = new Set(highlights);
 const startD = dayMs(CFG.startDate) || dayMs(dates[0]);
 const dayNo = Number.isFinite(startD) && Number.isFinite(dayMs(lastDate)) ? Math.max(1, Math.round((dayMs(lastDate) - startD) / 864e5) + 1) : 1;
 
-// 다음 목표 (오픈 편)
+// 목표 (config.milestones)
 const josa = (w, a, b) => { const ch = String(w).trim().slice(-1).charCodeAt(0); return ch >= 0xac00 && ch <= 0xd7a3 && (ch - 0xac00) % 28 ? a : b; };
 const goals = (CFG.milestones || []).filter(m => m && +m.at > 0).map(m => ({ at: +m.at, name: String(m.name || '시설'), verb: m.verb || '생겨요' })).sort((a, b) => a.at - b.at);
 const nextGoal = goals.find(g => g.at > N) || null;
-// 목표 시설: 섬 앞 빈 터엔 가장 최근에 생긴 시설 (게임과 같은 자리). 이번 편에 목표를 넘었으면 "○○이 생겼어요" 장면
-const Nprev = N - newOnes.length;
-// 목표를 넘은 편은 지난 일로: 생겨요 → 생겼어요 · 열려요 → 열렸어요
-const pastVerb = v => { for (const [a, b] of [['생겨요', '생겼어요'], ['열려요', '열렸어요'], ['열어요', '열었어요'], ['돼요', '됐어요'], ['와요', '왔어요']]) if (v.endsWith(a)) return v.slice(0, -a.length) + b; return v; };
-const facGoal = OPEN ? null : goals.filter(g => g.at <= N).pop() || null;
-const mile = facGoal && facGoal.at > Nprev ? facGoal : null;
+const Nprev = N - newOnes.length;   // 이번 편 새 주민이 오기 전 세대수
+// 목표 시설: 섬 앞 빈 터 두 자리에 가장 최근에 생긴 시설 둘 (모서리 = 가장 최근 · 게임과 같은 자리)
+// 이번 편에 목표를 넘은 시설(miles)은 전경 장면에서 땅에서 뿅 하고 생겨요
+const facGoals = OPEN ? [] : goals.filter(g => g.at <= N).slice(-(G.PLOTS || 1)).reverse();
+const miles = facGoals.filter(g => g.at > Nprev).sort((a, b) => a.at - b.at);
 // 재미 포인트 (config.fun): "이 아파트엔 / [대통령]이 {n}명 살아요" → 직업·취미에 who가 든 주민 창문이 금테로 반짝
 const FUNC = !OPEN && !DEMO_ON && CFG.fun && String(CFG.fun.text || '').trim() ? CFG.fun : null;
 const funWho = FUNC ? String(FUNC.who || '').trim() : '';
 const funList = funWho ? residents.filter(r => ((r.job || '') + ' ' + (r.hobby || '')).includes(funWho)).slice(0, 8) : [];
 const FUN_ON = !!FUNC && (!funWho || funList.length > 0);
+// 첫 자막 (config.hook): {day} = ○일차, {n} = 총 입주민 수
+const fillHook = s => String(s).replace(/\{day\}/g, String(dayNo)).replace(/\{n\}/g, N.toLocaleString('ko-KR'));
+const HOOK_TXT = fillHook(String(CFG.hook || '').trim() || '[댓글 한 줄]이면 / [내 방]이 생겨요');
+
+/* ================= 동·층: 주민 수에 맞춰요 =================
+   한 동 = 최대 FMAX층 × 한 층 PER세대. 처음엔 1동 하나, 주민이 늘면 층이 올라가고 꽉 차면 다음 동 (편마다 커져요).
+   층수는 게임 단지와 같은 G.finalFloors (창문 절반 이상이 불 켜져 있게 · 다음 입주 자리까지). 주민 0명이면 빈 1동 4층 */
+const ND = G.dongCount(N);
+const FLOORS = G.finalFloors(N);
+const LAY = layoutFor(ND);
+// 지난 편 단지 (이번 편 새 주민이 오기 전) → 전경 장면에서 여기서부터 쑥쑥 올라가요
+const FPREV = Nprev > 0 ? G.finalFloors(Nprev) : [EMPTY_FLOORS];
+const NDprev = FPREV.length;
+const F0 = FLOORS.map((f, d) => d < FPREV.length ? Math.min(FPREV[d], f) : 0);
+const growers = OPEN ? [] : FLOORS.map((f, d) => d).filter(d => F0[d] !== FLOORS[d]);
+const GROW = growers.length > 0;
 
 /* ================= 타임라인 =================
-   이번 편 (주민 1명 이상 · 하이라이트 3명이면 20.8초) — 1일차 인사이트(첫 화면이 어둡고 조용하면 넘겨요) 반영
-   0~1 마지막 주인공(선착순 1호면 그 사람) 방이 이미 크게 + "댓글 한 줄이면 / 내 방이 생겨요" (카메라는 0초부터 천천히)
-   → 1~3 방에서 빠져나와 단지 전경 + "오늘 입주 ○명 · 방 공개 ○명" 칩 (오늘 입주한 창문이 탁탁탁 반짝)
-   → 3~10 방 공개 1/3 · 2/3 (한 명당 3.5초, 전경 없이 바로 다음 방)
-   → 10초쯤 같은 층 창문이 차례로 반짝 + "친구 태그하면 / 같은 층 이웃으로 입주 🏘️"
-   → 방 공개 3/3 = 0초 첫 장면의 그 방 (선착순 1호면 🥇 1호 입주자 + 꽃가루)
-   → 빈 창문 + "이 집, 아직 비어 있어요" → "댓글에 직업+취미 남기면 / 다음 화에 당신 방 공개"
-   → 마지막 2초: 오늘 입주한 아이디 전체가 빠르게 흘러가는 명단 + "내 이름 찾았나요? 👀" */
+   이번 편 (주민 1명 이상 · 하이라이트 3명 + 단지 장면이면 약 23초) — 끝이 첫 장면으로 그대로 이어져요 (루프)
+   0~1.45 마지막 주인공(3/3) 방이 이미 크게 + 첫 자막 (config.hook · 0초부터 카메라가 천천히 다가가요)
+   → 1.5~3 방에서 빠져나와 단지 전경 + 작은 자막 "마지막에 내 이름 나와요 👀" + 칩 "오늘 입주 ○명 · 총 ○세대" (오늘 입주한 창문이 탁탁탁)
+   → (config.fun 재미 포인트) → 3~5 다음 입주 자리 빈 창문 금테 + "댓글에 직업 / 취미 → 다음 편에 내 방"
+   → 방 공개 1/3 · 2/3 (한 명당 3.3초, 전경 없이 바로 다음 방)
+   → 단지 장면: 지난 편 모습에서 동이 차례로 쑥쑥 올라가요 "하루 만에 1동 → 6동" → 목표 시설이 뿅 "하루 만에 놀이터·헬스장 오픈" + 다음 목표 게이지
+   → 방 공개 3/3 = 0초 첫 장면의 그 방 (선착순 1호면 🥇 1호 입주자 + 꽃가루) + 작은 자막 "이 방 마음에 들면 ❤️"
+   → 오늘 입주 명단 (많으면 4열로 빠르게) + "빨라요! 멈춰서 찾아보세요 👀"
+   → "이웃 될 친구에게 보내기 ✈️" → 첫 장면 방으로 돌아가요 (마지막 프레임 = 첫 프레임) */
 /* 오픈 편 (주민 0명, 28초)
    0~3 불 꺼진 1동 + "이 아파트, / 아직 아무도 안 살아요" → 3~6 "1일차 · 입주민 0명" 칩, 천천히 회전
    → 6~16 빈 창문으로 다가가면 예시 댓글 "간호사 / 캠핑"이 날아와 붙고, 불이 켜지고 방 공개 (이름표는 "예시", 가짜 아이디 없음)
@@ -97,44 +118,46 @@ const O = { stat: [3, 6], rule1: [6.15, 9.35], cmtIn: 7.3, cmtFly: 8.75, rule2: 
 const EX = OPEN ? Object.assign({ id: '예시', key: '예시', i: 2 * PER + Math.floor(PER / 2), tags: 0, date: '' }, OPEN_EX,   // 예시 집: 3층 가운데
   core ? core.matchEmojis(OPEN_EX.job, OPEN_EX.hobby) : { jobList: [], hobList: [], jobL: OPEN_EX.job, hobL: OPEN_EX.hobby }) : null;
 
-// 이번 편 구간 길이(초): 첫 장면 · 전경 도착 · (재미 포인트) · 첫 방 · 방 한 명 · 마지막 방 · 친구 태그 · (목표 시설) · 빈 집 · 명단
-// 재미 포인트·목표 시설 장면이 붙으면 방 한 명 시간을 조금씩 줄여서 전체 22초 안쪽 (둘 다 없으면 20.8초 그대로)
-const EXTRA = (FUN_ON ? 1 : 0) + (mile ? 1 : 0);
-const HOOK_END = 1.0, WIDE_AT = 2.6, FUN0 = 2.55, T3 = FUN_ON ? 3.8 : 3.0, SLOT = [3.4, 3.2, 3.1][EXTRA], SLOT_LAST = [4.2, 4.0, 3.9][EXTRA],
-  FRIEND = 1.6, MILE = mile ? 1.7 : 0, CTA = mile ? 2.6 : 3.2, ROLL = 2.0;
-let tc = T3, FB = null;   // FB = 친구 태그 장면 (마지막 방 바로 앞)
+// 이번 편 구간 (초)
+const HOOK_OUT = 1.45, WIDE_AT = 2.6, FUN0 = 2.55;
+const T_CTA = FUN_ON ? 3.8 : 3.0, T3 = T_CTA + 2.0;   // 3~5초 "댓글에 직업 / 취미 → 다음 편에 내 방"
+const SLOT = 3.3, SLOT_LAST = 3.6, ROLL = 3.1, OUTRO = 1.2, RISE = .6;
+const GROW_LEN = GROW ? 1.8 : 0, OPEN_LEN = miles.length ? 1.9 : 0, PANO_LEN = GROW_LEN + OPEN_LEN;   // 단지 장면 = 쑥쑥 + 시설 오픈
+let tc = T3, PANO0 = -1;
 const epSlots = OPEN ? [] : highlights.map((r, k) => {
-  const last = k === nH - 1, first = k === 0 && !last;   // first: 전경에서 바로 가는 첫 방
-  if (last) { FB = { t0: tc, t1: tc + FRIEND }; tc += FRIEND; }
+  const last = k === nH - 1, first = k === 0;
+  if (last && PANO_LEN) { PANO0 = tc; tc += PANO_LEN; }   // 단지 장면은 마지막 방 바로 앞
   const s0 = tc, dur = last ? SLOT_LAST : SLOT; tc += dur;
-  const mv0 = first ? s0 : s0 - (last ? .25 : .3), arrive = s0 + (first ? .7 : last ? .55 : .45);
-  const p0 = arrive + (first ? .05 : .02), p1 = p0 + .5, q0 = s0 + dur - (k === nH - 2 ? .6 : .4);   // 친구 태그 장면 앞 방은 조금 일찍 들어가요
+  const mv0 = s0 - (first || last ? .25 : .3), arrive = s0 + (first ? .7 : last ? .55 : .45);
+  const p0 = arrive + (first ? .05 : .02), p1 = p0 + .5, q0 = s0 + dur - .4;
   return { r, k, s0, dur, mv0, arrive, won: arrive - .12, p0, p1, tagIn: p1 - .3, q0, q1: q0 + .35 };
 });
-const MILE0 = tc, CTA0 = MILE0 + MILE, ROLL0 = CTA0 + CTA;
-const POP = mile ? MILE0 + .5 : -1;   // 시설이 뿅 하고 생기는 때
-const DUR = OPEN ? 28 : ROLL0 + ROLL;
+const ROLL0 = tc, ROLL_END = ROLL0 + ROLL;
+const DUR = OPEN ? 28 : ROLL_END + OUTRO;
+const GROW0 = PANO0, GROW1 = PANO0 + GROW_LEN, OPEN0 = GROW1, PANO1 = PANO0 + PANO_LEN;
 const slots = OPEN ? [{ r: EX, k: 0, s0: 6, mv0: 6, arrive: 7.5, won: O.cmtFly + .7, p0: 11, p1: 11.5, tagIn: 11.2, q0: 15.2, q1: 15.55 }] : epSlots;
 const exSlot = OPEN ? slots[0] : null;   // 오픈 편 예시 방 (댓글이 붙는 순간 = won)
 const Ls = OPEN ? null : slots[nH - 1];  // 마지막 방 = 0초 첫 장면의 방
-const HK = OPEN ? null : { r: Ls.r, k: nH - 1, p0: -1, p1: -.6, q0: HOOK_END, q1: HOOK_END + .45 };   // 첫 장면: 이미 다 나온 방 → 1초부터 창문으로 들어가요
-const FBm0 = OPEN ? 0 : nH > 1 ? slots[nH - 2].q0 : FB.t0;   // 친구 태그 장면으로 카메라가 움직이기 시작하는 때
-const CAP1_OUT = 1.62;   // 첫 자막이 사라지는 때 (같은 자리에 칩이 나오기 전에 · 글자끼리 겹치지 않게)
-
-/* ================= 동·층: 주민 수에 맞춰요 =================
-   한 동 = 최대 FMAX층 × 한 층 PER세대. 처음엔 1동 하나, 주민이 늘면 층이 올라가고 꽉 차면 다음 동 (편마다 커져요).
-   층수는 게임 단지와 같은 G.finalFloors (창문 절반 이상이 불 켜져 있게 · 다음 입주 자리까지). 주민 0명이면 빈 1동 4층 */
-const ND = G.dongCount(N);
-const FLOORS = G.finalFloors(N);
-const LAY = layoutFor(ND);
+const prevSlot = !OPEN && nH > 1 ? slots[nH - 2] : null;
+// 첫 장면: 이미 다 나온 방 → 1.45초부터 창문으로 들어가요. 끝(HKo): 같은 방이 다시 나와서 마지막 프레임 = 첫 프레임
+const HK = OPEN ? null : { r: Ls.r, k: nH - 1, p0: -1, p1: -.6, q0: HOOK_OUT, q1: HOOK_OUT + .45 };
+const HKo = OPEN ? null : { r: Ls.r, k: nH - 1, p0: DUR - 1.0, p1: DUR - .6, q0: DUR + HOOK_OUT, q1: DUR + HOOK_OUT + .45 };
+// 단지 장면: 바로 앞 방이 화면을 가리고 있을 때 동을 지난 편 모습으로 돌려놓고, 차례로 올라가요
+const P_START = PANO_LEN ? (prevSlot ? prevSlot.q0 : PANO0 - .1) : -1;
+const RESET_T = PANO_LEN ? (prevSlot ? prevSlot.q0 - .15 : PANO0 - .1) : Infinity;
+const RISE_AT = new Array(ND).fill(-1);
+{ const step = growers.length > 1 ? Math.min(.26, (GROW_LEN - .25 - RISE) / (growers.length - 1)) : 0;
+  growers.forEach((d, j) => { RISE_AT[d] = GROW0 + .15 + j * step; }); }
+const POP_AT = miles.map((g, k) => OPEN0 + .35 + k * .25);   // 시설이 뿅 하고 생기는 때 (작은 목표부터)
 
 /* ================= 창문 =================
    이번 편: 주민 집은 0초부터 다 켜져 있어요 (어두운 빈 건물로 시작하지 않게). 반짝임만 따로 계산해요
-   · 1.6~2.1초 오늘 입주한 집이 탁탁탁 (칩 숫자가 같이 올라가요) · 방 공개 때 그 집 · 친구 태그 장면에서 같은 층 집이 차례로 */
-const flashT = new Float32Array(N).fill(-1), flashH = new Float32Array(N).fill(-1), flashW = new Float32Array(N).fill(-1), flashF = new Float32Array(N).fill(-1);
+   · 1.6~2.4초 오늘 입주한 집이 탁탁탁 (칩 숫자가 같이 올라가요) · 방 공개 때 그 집 · 동이 다 올라가면 그 동 전체 */
+const flashT = new Float32Array(N).fill(-1), flashH = new Float32Array(N).fill(-1), flashF = new Float32Array(N).fill(-1);
 const FUN_POP = funList.map((r, j) => 2.75 + j * (funList.length <= 3 ? .2 : .12));   // 재미 포인트 창문이 하나씩 탁, 탁
 const flashAmp = new Float32Array(N).fill(1.6);   // 반짝일 때 얼마나 더 밝게
-const SPK0 = 1.6, SPK1 = 2.1, spark = [];
+const SPK0 = 1.6, SPK1 = 2.4, spark = [];
+const riseDone = RISE_AT.map(a => a >= 0 ? a + RISE : -1);
 if (!OPEN) {
   const order = today.slice().sort((a, b) => (core ? core.hash('on|' + a.key) - core.hash('on|' + b.key) : a.i - b.i));
   const nI = order.length, BEATS = 12;
@@ -150,15 +173,6 @@ if (!OPEN) {
   if (FUN_ON) funList.forEach((r, j) => { flashF[r.i] = FUN_POP[j]; });
 }
 const todayAt = t => { let n = 0; while (n < spark.length && spark[n] <= t) n++; return n; };   // 칩 숫자 (반짝인 집 수)
-// 친구 태그 장면의 층: 바로 앞 방 주인의 층 (불 켜진 집이 3곳보다 적으면 가까운 층 중 이웃이 3곳 이상인 층)
-const FL = OPEN ? null : (() => {
-  const r = highlights[Math.max(0, nH - 2)], d = dongOf(r.i), f0 = floorOf(r.i), want = Math.min(3, PER);
-  const lit = f => { let n = 0; for (let u = 0; u < PER; u++) if (d * PER_DONG + f * PER + u < N) n++; return n; };
-  for (let df = 0; df < FLOORS[d]; df++) for (const f of df ? [f0 - df, f0 + df] : [f0]) if (f >= 0 && f < FLOORS[d] && lit(f) >= want) return { d, f };
-  return { d, f: f0 };
-})();
-const floorC = OPEN ? null : dongPos(FL.d).add(new THREE.Vector3(0, PL + (FL.f + .5) * FH + .03, BD / 2));   // 그 층 가운데 (창문 높이)
-if (!OPEN) for (let u = 0; u < PER; u++) { const i = FL.d * PER_DONG + FL.f * PER + u; if (i < N) flashW[i] = FB.t0 + .05 + u * .12; }
 const litCount = () => OPEN ? 0 : N;   // 이번 편은 주민 집이 늘 켜져 있어요
 
 /* ================= 렌더러 ================= */
@@ -178,10 +192,20 @@ const dimPlane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), dimMat); dimPlane
 
 /* ================= 단지 (js/world — 게임과 같은 동·창문·땅) ================= */
 const SH = makeDongShared();   // 창틀 상자 · 창문 판 · 창문 재료 (동끼리 같이 써요)
-// 동 하나: 로비 + 몸통 + 옥상 + 층마다 창문 (층수가 안 변하니 한 덩어리로 합쳐요)
+// 동 하나: 로비 + 몸통 + 옥상 + 층마다 창문. 층수가 안 변하는 동은 한 덩어리로 합치고, 단지 장면에서 올라가는 동만 나눠요
 const dongs = [];
-for (let d = 0; d < ND; d++) dongs.push(buildDong(scene, d, G, SH, FLOORS[d], FLOORS[d]));
-addRibbons(dongs, G, residents);   // 댓글로 약속한 창문 리본 (config.decor) — 건물 밖에서도 보여요
+for (let d = 0; d < ND; d++) dongs.push(buildDong(scene, d, G, SH, RISE_AT[d] >= 0 ? F0[d] : FLOORS[d], FLOORS[d]));
+const decorList = addRibbons(dongs, G, residents);   // 댓글로 약속한 창문 꾸미기 (config.decor: 리본·손가방) — 건물 밖에서도 보여요
+// 단지 장면에서 동이 올라가는 모습: f = 층수, b = 로비 높이(0~1), vis = 보이는지
+function riseState(d, t){
+  const full = { f: FLOORS[d], b: 1, vis: true };
+  if (OPEN || RISE_AT[d] < 0 || t < RESET_T) return full;
+  const k = seg(t, RISE_AT[d], RISE_AT[d] + RISE);
+  if (k >= 1) return full;
+  if (F0[d] > 0) return { f: lerp(F0[d], FLOORS[d], easeOut(k)), b: 1, vis: true };
+  if (k <= 0) return { f: 0, b: 0, vis: false };   // 아직 안 지어진 동
+  return { f: FLOORS[d] * easeOut(seg(k, .14, 1)), b: easeOut(seg(k, 0, .16)), vis: true };   // 로비가 먼저 솟고 층이 쑥쑥
+}
 
 // 집마다 불빛 색 (아이디로 정해요, 가끔 TV빛)
 const litColor = residents.map(r => litColorOf(r, core));
@@ -189,13 +213,13 @@ const tmpC = new THREE.Color();
 function updateWindows(t){
   dongs.forEach(D => { D.dirty = false; });
   for (let i = 0; i < N; i++) {
-    const D = dongs[dongOf(i)]; if (!D) continue;
+    const d = dongOf(i), D = dongs[d]; if (!D) continue;
     const k = i % PER_DONG;
-    let e = 0;   // 반짝일 때(오늘 입주 · 방 공개 · 같은 층) 잠깐 더 밝게
+    let e = 0;   // 반짝일 때(오늘 입주 · 방 공개 · 동이 다 올라감) 잠깐 더 밝게
     if (flashT[i] >= 0 && t >= flashT[i]) e = Math.exp(-(t - flashT[i]) * 5) * flashAmp[i];
     if (flashH[i] >= 0 && t >= flashH[i]) e = Math.max(e, Math.exp(-(t - flashH[i]) * 5) * (isNo1(residents[i]) ? 2.4 : 1.6));
-    if (flashW[i] >= 0 && t >= flashW[i]) e = Math.max(e, Math.exp(-(t - flashW[i]) * 4) * 1.4);
     if (flashF[i] >= 0 && t >= flashF[i]) e = Math.max(e, Math.exp(-(t - flashF[i]) * 4) * 1.8);
+    if (riseDone[d] >= 0 && t >= riseDone[d]) e = Math.max(e, Math.exp(-(t - riseDone[d]) * 4) * .9);
     const level = e < .002 ? 1 : 1 + e;
     if (D.state[k] === level) continue;
     D.state[k] = level; D.dirty = true;
@@ -226,7 +250,7 @@ function updateOpenWindows(t){
 // 땅: 정사각형 잔디 + 흙 단면 + 아래로 뾰족한 흙덩이
 const ground = buildGround(scene);
 // 길·나무·가로등·빈 터 (땅 크기에 맞춰 그려요 → renderAt에서)
-const deco = makeDeco(scene, G, ND, core);
+const deco = makeDeco(scene, G, ND, core, { plots: Math.max(1, facGoals.length) });
 // 다음 목표 자리 표시 (오픈 편: 첫 목표 게이지가 나올 때 빛나는 테두리)
 const plotMark = new THREE.Group(); scene.add(plotMark);
 {
@@ -244,16 +268,6 @@ const emptyMark = new THREE.Group(); scene.add(emptyMark);
 });
 emptyMark.position.copy(winWorld(emptyIdx)).add(new THREE.Vector3(0, 0, .1));
 const GOLD = boost(new THREE.Color('#ffc061'), 2.4);
-// 친구 태그 장면: 같은 층 한 줄을 감싸는 금색 테두리
-const floorMat = new THREE.MeshBasicMaterial({ toneMapped: false, color: '#ffc061' });
-const floorMark = new THREE.Group(); floorMark.visible = false; scene.add(floorMark);
-if (!OPEN) {
-  const hw = PER * UW / 2 + .03, hh = FH / 2 - .02;
-  [[0, hh, 2 * hw + .05, .05], [0, -hh, 2 * hw + .05, .05], [hw, 0, .05, 2 * hh], [-hw, 0, .05, 2 * hh]].forEach(([x, y, w, h]) => {
-    const m = new THREE.Mesh(SH.unitBox, floorMat); m.position.set(x, y, 0); m.scale.set(w, h, .04); floorMark.add(m);
-  });
-  floorMark.position.copy(floorC).add(new THREE.Vector3(0, 0, .1));
-}
 
 // 재미 포인트 창문 금테
 const funMat = new THREE.MeshBasicMaterial({ toneMapped: false, color: '#ffc061' });
@@ -266,14 +280,18 @@ const funMarks = (FUN_ON ? funList : []).map(r => {
   return g;
 });
 const funC = funList.length ? funList.reduce((a, r) => a.add(winWorld(r.i)), new THREE.Vector3()).multiplyScalar(1 / funList.length) : null;
-// 목표 시설 (섬 앞 빈 터, 정문 쪽을 봐요). 이번 편에 넘었으면 POP 때 뿅 하고 생겨요
-const fac = facGoal ? buildFacility(facGoal) : null;
-const facP = plotPos(LAY);
-if (fac) { fac.group.position.copy(facP); fac.group.rotation.y = Math.PI / 4; scene.add(fac.group); }
+// 목표 시설 (섬 앞 빈 터 두 자리, 정문 쪽을 봐요). 이번 편에 넘은 시설은 단지 장면에서 뿅 하고 생겨요
+const facs = facGoals.map((g, k) => {
+  const f = buildFacility(g), P = plotPos(LAY, k), mi = miles.indexOf(g);
+  f.group.position.copy(P); f.group.rotation.y = Math.PI / 4; scene.add(f.group);
+  return Object.assign(f, { goal: g, P, pop: mi >= 0 ? POP_AT[mi] : -1 });
+});
 const popOut = x => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };   // 10% 튕겨요
 
 // 구름 (섬 둘레, 섬보다 낮게 떠 있어요)
 const clouds = makeClouds(scene, core);
+// 구름 시간: 명단(어두운 막) 뒤에서 처음 자리로 되감아서 마지막 프레임 = 첫 프레임
+const cloudT = t => OPEN ? t : t - DUR * smr(seg(t, ROLL0 + .3, ROLL_END - .2));
 
 /* ================= 방 (하이라이트 주민) ================= */
 const rooms = slots.map(s => {
@@ -289,8 +307,9 @@ const rooms = slots.map(s => {
 /* ================= 카메라 =================
    정사영 카메라 상태 = { T: 화면 한가운데에 오는 점, H: 화면 세로 절반 길이, az: 방향 }
    방향 1 : 0.8 : 1 (ELEV · basis 는 js/world/iso.js — 게임과 같은 미니어처 시점) */
-const azAt = t => OPEN ? (36 + 2 * seg(t, 0, 3) + 14 * smr(seg(t, 3, 6.2)) - 9 * smr(seg(t, 16, DUR))) * deg   // 오픈 편: 3~6초에 천천히 돌아요
-  : (36 + 2.4 * seg(t, 0, 1.1) + 11 * smr(seg(t, 1, 3.6)) + .15 * t - 8 * smr(seg(t, CTA0, DUR))) * deg;   // 이번 편: 0초부터 천천히 → 전경에서 돌고 → 끝에 되돌아와요
+const azAt = t => (OPEN ? 36 + 2 * seg(t, 0, 3) + 14 * smr(seg(t, 3, 6.2)) - 9 * smr(seg(t, 16, DUR))   // 오픈 편: 3~6초에 천천히 돌아요
+  : t < 1.1 ? 36 + 2.2 * t   // 이번 편: 0초부터 천천히 (끝 → 처음으로 이어질 때도 같은 빠르기) → 전경에서 돌고 → 명단 뒤에서 되돌아와요
+    : 38.42 + 11 * smr(seg(t, 1.1, 3.6)) + .15 * (t - 1.1) - 12 * smr(seg(t, ROLL0, ROLL_END))) * deg;
 const pxK = st => st.H * 2 / HPX;   // 화면 1px = 몇 m
 // 점들이 화면의 rect(px) 안에 꽉 차게
 function fitState(pts, az, R, zoom = 1){
@@ -338,17 +357,35 @@ function applyCam(st){
   cam.left = -hw; cam.right = hw; cam.top = st.H; cam.bottom = -st.H;
   cam.updateProjectionMatrix();
 }
-// 전경: 섬과 건물이 자막 아래 칸에 꽉 차게
-const WIDE = { x0: -50, x1: 1130, y0: 690, y1: 1620 };   // 섬 양쪽 모서리는 조금 잘려도 건물이 크게
+// 동 모서리 점들 (층수 = 다 지어진 높이)
+function dongPts(pts, d, pad = 0){
+  const p = dongPos(d), top = PL + FLOORS[d] * FH + 1.0;
+  for (const dx of [-BW / 2 - pad, BW / 2 + pad]) for (const dz of [-BD / 2 - pad, BD / 2 + pad]) for (const y of [0, top]) pts.push(new THREE.Vector3(p.x + dx, y, p.z + dz));
+  return pts;
+}
+// 전경: 섬과 건물이 자막 아래 칸에 꽉 차게 (동이 많으면 건물이 다 들어오게 조금 물러나요)
+// 이번 편은 섬 모서리 대신 동과 목표 시설 자리에 맞춰요 (동이 많아져도 건물이 작아지지 않게)
+const WIDE = OPEN ? { x0: -50, x1: 1130, y0: 690, y1: 1620 } : { x0: 30, x1: 1050, y0: 570, y1: 1500 };
 function wideState(t){
   const L = LAY, hs = L.S / 2, pts = [];
-  [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b]) => pts.push(new THREE.Vector3(L.x + a * hs, 0, L.z + b * hs)));
-  for (let d = 0; d < ND; d++) {
-    const p = dongPos(d), top = PL + FLOORS[d] * FH + 1.0;
-    for (const dx of [-BW / 2, BW / 2]) for (const dz of [-BD / 2, BD / 2]) for (const y of [0, top]) pts.push(new THREE.Vector3(p.x + dx, y, p.z + dz));
-  }
+  if (OPEN) [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b]) => pts.push(new THREE.Vector3(L.x + a * hs, 0, L.z + b * hs)));
+  else for (let k = 0; k < Math.max(1, facGoals.length); k++) { const P = plotPos(L, k); for (const dx of [-1.2, 1.2]) for (const dz of [-1.2, 1.2]) pts.push(P.clone().add(new THREE.Vector3(dx, 0, dz))); }
+  for (let d = 0; d < ND; d++) dongPts(pts, d);
   const zoom = OPEN ? 1 + .5 * (1 - easeOut(seg(t, 0, 2.8))) : 1;   // 오픈 편: 처음 2초 단지 쪽으로 천천히 다가가요
   return fitState(pts, azAt(t), WIDE, zoom);
+}
+// 단지 장면: 다 지어진 동 + 목표 시설 자리가 자막과 게이지 사이에 (오른쪽 버튼 자리는 비워요)
+function panoSt(t){
+  const pts = [];
+  for (let d = 0; d < ND; d++) dongPts(pts, d, .2);
+  facs.forEach(f => { for (const dx of [-1.2, 1.2]) for (const dz of [-1.2, 1.2]) pts.push(f.P.clone().add(new THREE.Vector3(dx, 0, dz))); });
+  return fitState(pts, azAt(t), { x0: 50, x1: 950, y0: 600, y1: 1440 }, 1.02 - .04 * seg(t, GROW0, GROW1));
+}
+// 목표 시설: 섬 앞 빈 터의 시설들이 자막과 게이지 사이에 크게 (뒤로 건물 아랫부분)
+function facSt(t){
+  const pts = [];
+  (facs.length ? facs : [{ P: plotPos(LAY) }]).forEach(f => { for (const dx of [-1.15, 1.15]) for (const dz of [-1.15, 1.15]) for (const y of [0, 1.6]) pts.push(f.P.clone().add(new THREE.Vector3(dx, y, dz))); });
+  return fitState(pts, azAt(t), { x0: 90, x1: 990, y0: 610, y1: 1180 }, 1.0 - .06 * seg(t, OPEN0 + .3, PANO1));
 }
 // 낮은 동(층이 적은 동)은 창문만 가까이 잡으면 지붕이 화면을 덮어요
 // → 동이 통째로 들어오게 물러나서 화면 아래쪽에 두고, 창문 쪽으로는 조금만 다가가요
@@ -368,48 +405,43 @@ function nearWin(close, P, d, t, zoom){
 // 하이라이트 창문: F = 창문 앞으로 다가감, R = 방이 나왔을 때 (조금 물러나서 건물이 뒤에 보이게)
 const Fst = (s, t) => nearWin(focusState(winWorld(s.r.i), W / 2, 960, 3.0, azAt(t)), winWorld(s.r.i), dongOf(s.r.i), t, .9);
 const Rst = (s, t) => nearWin(focusState(winWorld(s.r.i), W / 2, 700, 5.4 * (1 - .025 * seg(t, s.p1, s.q1)), azAt(t)), winWorld(s.r.i), dongOf(s.r.i), t, .96 - .03 * seg(t, s.p1, s.q1));
-// 이번 편: 첫 장면 (0초부터 천천히 다가가요) · 친구 태그 장면 (그 층이 화면 가운데, 낮은 동은 동 전체) · 빈 창문 크게
+// 첫 장면 (0초부터 천천히 다가가요 · 끝에서는 음수 시간으로 같은 움직임을 이어서 루프) · 다음 입주 자리 빈 창문
 const hookSt = t => { const P = winWorld(HK.r.i); return nearWin(focusState(P, W / 2, 1060, 5.2 * (1 - .035 * Math.min(t, 1.6)), azAt(t)), P, dongOf(HK.r.i), t, .96); };
-function floorSt(t){
-  const p = dongPos(FL.d), pts = [];
-  for (const dx of [-BW / 2, BW / 2]) for (const dy of [-1.4, 1.4]) pts.push(new THREE.Vector3(p.x + dx, floorC.y + dy * FH, p.z + BD / 2));
-  return nearWin(fitState(pts, azAt(t), { x0: 110, x1: 970, y0: 760, y1: 1240 }, 1 + .04 * (1 - seg(t, FB.t0 - .4, FB.t1 + .4))), floorC, FL.d, t, .96);
-}
-const EST_Y = nextGoal && !OPEN ? 960 : 1060;   // 아래에 다음 목표 게이지가 나오면 빈 창문을 조금 위로
-const Est = t => focusState(winWorld(emptyIdx), W / 2, EST_Y, 1.65 * (1 - .06 * seg(t, CTA0 + .5, ROLL0)), azAt(t));
+const ctaSt = t => { const P = winWorld(emptyIdx), d = dongOf(emptyIdx); return nearWin(focusState(P, W / 2, 1010, 2.6 * (1 - .05 * seg(t, T_CTA, T3)), azAt(t)), P, d, t, 1 - .04 * seg(t, T_CTA, T3)); };
 // 재미 포인트: 금테 창문들이 자막 아래 칸에 다 들어오게 조금 다가가요 (창문이 없으면 전경 그대로)
 function funSt(t, wide){
   if (!funC) return wide;
   const pts = [];
   funList.forEach(r => { const p = winWorld(r.i); for (const dx of [-.6 * UW, .6 * UW]) for (const dy of [-1.1 * FH, 1.6 * FH]) pts.push(p.clone().add(new THREE.Vector3(dx, dy, 0))); });
-  const f = fitState(pts, azAt(t), { x0: 130, x1: 950, y0: 700, y1: 1360 }, 1.03 - .05 * seg(t, WIDE_AT, T3 + .4));
+  const f = fitState(pts, azAt(t), { x0: 130, x1: 950, y0: 700, y1: 1360 }, 1.03 - .05 * seg(t, WIDE_AT, T_CTA + .4));
   if (f.H >= wide.H) return wide;
   return f.H < 2.8 ? focusState(funC, W / 2, 1055, 2.8, f.az) : f;
 }
-// 첫 방으로 가기 전 시점: 재미 포인트가 있으면 그 창문들 쪽, 없으면 전경
+// 빈 창문 장면 전 시점: 재미 포인트가 있으면 그 창문들 쪽, 없으면 전경
 const preSt = (t, wide) => FUN_ON ? zoomSt(wide, funSt(t, wide), smr(seg(t, WIDE_AT, WIDE_AT + .7))) : wide;
-// 목표 시설: 섬 앞 빈 터의 시설이 자막과 게이지 사이에 크게 (뒤로 건물 아랫부분)
-function mileSt(t){
-  const pts = [];
-  for (const dx of [-1.0, 1.0]) for (const dz of [-1.0, 1.0]) for (const y of [0, 1.15]) pts.push(new THREE.Vector3(facP.x + dx, y, facP.z + dz));
-  return fitState(pts, azAt(t), { x0: 150, x1: 930, y0: 600, y1: 1170 }, 1.03 - .06 * seg(t, MILE0 + .3, CTA0));
-}
+// 마지막 방으로 가기 전 시점: 단지 장면(시설 → 없으면 전경) → 없으면 바로 앞 방 → 없으면 빈 창문
+const preLast = t => PANO_LEN ? (miles.length ? facSt(t) : panoSt(t)) : prevSlot ? Rst(prevSlot, t) : ctaSt(t);
 function camEp(t, wide){
-  if (t >= ROLL0 - .15) return zoomSt(Est(t), wide, smr(seg(t, ROLL0 - .15, ROLL0 + .85)));   // 명단: 뒤로 물러나 전경
-  if (mile && t >= CTA0 - .1) return zoomSt(mileSt(t), Est(t), smr(seg(t, CTA0 - .1, CTA0 + .6)));   // 새 시설 → 빈 창문으로
-  if (t >= Ls.q0) return zoomSt(Rst(Ls, t), mile ? mileSt(t) : Est(t), smr(seg(t, Ls.q0, (mile ? MILE0 : CTA0) + .55)));   // 새 시설(있으면) 또는 빈 창문으로
-  if (t >= Ls.mv0) return t < Ls.arrive ? zoomSt(floorSt(t), Fst(Ls, t), smr(seg(t, Ls.mv0, Ls.arrive)))
+  if (t >= ROLL_END - .3) return zoomSt(wide, hookSt(t - DUR), smr(seg(t, ROLL_END - .3, DUR - .3)));   // 끝 → 첫 장면 방으로 (루프)
+  if (t >= Ls.q0) return zoomSt(Rst(Ls, t), wide, smr(seg(t, Ls.q0, ROLL0 + .8)));   // 명단: 뒤로 물러나 전경
+  if (t >= Ls.mv0) return t < Ls.arrive ? zoomSt(preLast(t), Fst(Ls, t), smr(seg(t, Ls.mv0, Ls.arrive)))
     : lerpSt(Fst(Ls, t), Rst(Ls, t), smr(seg(t, Ls.p0, Ls.p1 + .3)));
-  if (t >= FBm0) return zoomSt(nH > 1 ? Rst(slots[nH - 2], t) : preSt(t, wide), floorSt(t), smr(seg(t, FBm0, FB.t0 + .45)));   // 같은 층으로 물러나요
+  if (PANO_LEN && t >= P_START) {   // 단지 장면: 물러나서 동이 쑥쑥 → 목표 시설 쪽으로
+    const from = prevSlot ? Rst(prevSlot, t) : ctaSt(t);
+    if (!GROW) return zoomSt(from, facSt(t), smr(seg(t, P_START, OPEN0 + .6)));
+    const pw = zoomSt(from, panoSt(t), smr(seg(t, P_START, GROW0 + .55)));
+    return miles.length ? zoomSt(pw, facSt(t), smr(seg(t, OPEN0 - .15, OPEN0 + .55))) : pw;
+  }
   for (let k = nH - 2; k >= 0; k--) {
     const s = slots[k];
     if (t < s.mv0) continue;
-    if (t < s.arrive) return zoomSt(k ? Rst(slots[k - 1], t) : preSt(t, wide), Fst(s, t), smr(seg(t, s.mv0, s.arrive)));
+    if (t < s.arrive) return zoomSt(k ? Rst(slots[k - 1], t) : ctaSt(t), Fst(s, t), smr(seg(t, s.mv0, s.arrive)));
     return lerpSt(Fst(s, t), Rst(s, t), smr(seg(t, s.p0, s.p1 + .3)));
   }
-  if (t < HOOK_END) return hookSt(t);
+  if (t >= T_CTA - .1) return zoomSt(preSt(t, wide), ctaSt(t), smr(seg(t, T_CTA - .1, T_CTA + .7)));   // 다음 입주 자리 빈 창문
+  if (t < HOOK_OUT) return hookSt(t);
   if (t >= WIDE_AT) return preSt(t, wide);   // 전경 (재미 포인트가 있으면 그 창문들 쪽으로)
-  return zoomSt(hookSt(t), wide, smr(seg(t, HOOK_END, WIDE_AT)));   // 방에서 빠져나와 전경으로
+  return zoomSt(hookSt(t), wide, smr(seg(t, HOOK_OUT, WIDE_AT)));   // 방에서 빠져나와 전경으로
 }
 // 오픈 편 카메라: 전경 → 예시 창문 앞 → 방 → 위로 빠지며 전경 → 마지막엔 1호 자리 앞
 const exP = OPEN ? winWorld(EX.i) : null, no1P = winWorld(0);
@@ -425,16 +457,17 @@ function camOpen(t, wide){
   return wide;
 }
 
-// 지금 카메라가 보고 있는 창문 (가까이 볼 때만, 이번 편)
+// 지금 카메라가 보고 있는 창문 (가까이 볼 때만, 이번 편) → 그 앞을 가리는 동은 잠깐 숨겨요
 function focusAt(t){
-  if (t >= ROLL0 + .2) return null;
-  if (t >= Ls.q0 && (!mile || t >= CTA0 + .2)) return { P: winWorld(emptyIdx), d: dongOf(emptyIdx) };
-  if (t >= Ls.q0) return null;   // 새 시설 (섬 앞 모서리 — 가리는 동이 없어요)
-  if (t >= Ls.mv0) return { P: winWorld(Ls.r.i), d: dongOf(Ls.r.i) };
-  if (t >= FBm0) return { P: floorC, d: FL.d };
-  for (let k = nH - 2; k >= 0; k--) if (t >= slots[k].mv0) return { P: winWorld(slots[k].r.i), d: dongOf(slots[k].r.i) };
+  const win = i => ({ P: winWorld(i), d: dongOf(i) });
+  if (t >= ROLL_END - .3) return t >= DUR - .7 ? win(HK.r.i) : null;
+  if (t >= Ls.q0) return null;
+  if (t >= Ls.mv0) return win(Ls.r.i);
+  if (PANO_LEN && t >= P_START + .3) return null;   // 단지 장면 (물러나 있어요)
+  for (let k = nH - 2; k >= 0; k--) if (t >= slots[k].mv0) return win(slots[k].r.i);
+  if (t >= T_CTA) return win(emptyIdx);
   if (funC && t >= WIDE_AT) return { P: funC, d: dongOf(funList[0].i) };
-  return { P: winWorld(HK.r.i), d: dongOf(HK.r.i) };
+  return win(HK.r.i);
 }
 function hideOccluders(st, wide, t){
   if (st.H > .5 * wide.H) return;
@@ -454,7 +487,7 @@ function hideOccluders(st, wide, t){
 
 /* ================= 방 배치 =================
    방은 화면 가로의 75% (튕길 때도 80%를 넘지 않게), 가로 한가운데, 이름표 위 칸(top ~ cardTop-34)의 세로 가운데.
-   이번 편 첫 장면은 자막 아래 칸에 (이름표 없이) */
+   이번 편 첫 장면(끝 장면)은 자막 아래 칸에 (이름표 없이) */
 const ROOM_W = .75;
 let roomRect = null;
 function placeRoom(rm, s, st, t, cardTop, top = 300){
@@ -483,8 +516,9 @@ const $ = id => document.getElementById(id);
 const el = { cap1: $('cap1'), cap2: $('cap2'), stat: $('stat'), tag: $('tag'), tagCard: document.querySelector('#tag .card'), tagTop: $('tagTop'), tagSeq: $('tagSeq'),
   tagNo: $('tagNo'), tagGold: $('tagGold'), tagName: $('tagName'), tagChips: $('tagChips'),
   goal: $('goal'), goalText: $('goalText'), goalFill: $('goalFill'), goalNum: $('goalNum'), goalLab: $('goalLab'),
-  empty: $('empty'), end: $('end'), hint: $('hint'), scrim: $('scrim'), veil: $('veil'), rollHead: $('rollHead'), roll: $('roll'), rollIn: $('rollIn'),
-  fun: $('fun'), mile: $('mile'), next: $('next'), nextGoal: $('nextGoal'), nextFill: $('nextFill'), nextNum: $('nextNum'),
+  end: $('end'), hint: $('hint'), scrim: $('scrim'), veil: $('veil'), rollHead: $('rollHead'), roll: $('roll'), rollIn: $('rollIn'),
+  fun: $('fun'), grow: $('grow'), opened: $('opened'), note1: $('note1'), note2: $('note2'), note3: $('note3'),
+  next: $('next'), nextGoal: $('nextGoal'), nextFill: $('nextFill'), nextNum: $('nextNum'),
   rule1: $('rule1'), rule2: $('rule2'), first: $('first'), cmt: $('cmt'), cmtTxt: $('cmtTxt'), no1: $('no1') };   // 아랫줄은 오픈 편
 const stage = $('stage');
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -493,7 +527,10 @@ function fitLine(node, maxW, maxPx, minPx){
   node.style.fontSize = maxPx + 'px';
   if (node.clientWidth && getComputedStyle(node).display === 'block') maxW = Math.min(maxW, node.clientWidth);   // 카드 안쪽 폭에 맞춰요
   const w = node.scrollWidth;
-  if (w > maxW) node.style.fontSize = Math.max(minPx, Math.floor(maxPx * maxW / w)) + 'px';
+  if (w <= maxW) return;
+  let fs = Math.max(minPx, Math.floor(maxPx * maxW / w));
+  node.style.fontSize = fs + 'px';
+  for (let i = 0; i < 8 && fs > minPx && node.scrollWidth > maxW; i++) node.style.fontSize = (fs -= 1) + 'px';   // 안쪽 여백까지 들어가게
 }
 const TEXT_W = 830;   // 왼쪽 64px ~ 894px (오른쪽 15%는 비워둬요)
 // same = true → 두 줄을 같은 크기로 (긴 줄에 맞춰 줄여요)
@@ -504,8 +541,12 @@ function setCaption(box, l1, l2, maxPx = 84, same = false){
   if (same) { const fs = Math.min(...lines.map(n => parseFloat(n.style.fontSize))); lines.forEach(n => { n.style.fontSize = fs + 'px'; }); }
 }
 const BIG = 143;   // 첫 자막 = 예전(84px)의 1.7배
+const SMALL = 64;  // 작은 자막
 let hookTop = 640;   // 첫 장면 방이 들어갈 칸 위쪽 (자막 바로 아래)
+let lastTop = 300;   // 마지막 방이 들어갈 칸 위쪽 ("이 방 마음에 들면 ❤️" 아래)
 const HOOK_BOT = 1410;
+const growLine = ND > NDprev ? '[' + NDprev + '동 → ' + ND + '동] 🏗️' : '[' + Math.max(...F0) + '층 → ' + Math.max(...FLOORS) + '층] 🏗️';
+const openLine = miles.length ? '[' + miles.map(g => g.name).join('·') + '] 오픈 ' + miles.map(g => goalKind(g.name).emoji).join('') : '';
 function setCaptions(){
   if (OPEN) {   // 오픈 편 자막
     setCaption(el.cap1, '이 아파트,', '', BIG);
@@ -516,36 +557,41 @@ function setCaptions(){
     setCaption(el.end, '댓글에 [직업 + 취미]', '다음 화에 [당신 방] 공개');
     return;
   }
-  setCaption(el.cap1, '[댓글 한 줄]이면', '[내 방]이 생겨요', BIG, true);              // 0초부터
-  setCaption(el.cap2, '[친구 태그]하면', '[같은 층 이웃]으로 입주 🏘️', 104, true);      // 10초쯤
-  setCaption(el.empty, '이 집,', '아직 [비어 있어요]', 124);
+  const [h1, h2 = ''] = HOOK_TXT.split(/\s*\/\s*/);
+  setCaption(el.cap1, h1, h2, BIG, true);                                   // 0초부터 (끝에서 다시)
+  setCaption(el.note1, '마지막에 [내 이름] 나와요 👀', '', SMALL);            // 1.5~3초
+  setCaption(el.end, '댓글에 [직업 / 취미]', '→ 다음 편에 [내 방]', 104, true);   // 3~5초
+  if (GROW) setCaption(el.grow, '하루 만에', growLine, 112, true);
+  if (miles.length) setCaption(el.opened, '하루 만에', openLine, 112, true);
+  setCaption(el.note2, '이 방 마음에 들면 ❤️', '', SMALL);
+  setCaption(el.rollHead, '빨라요! 멈춰서 [찾아보세요] 👀', '', 72);
+  setCaption(el.note3, '이웃 될 [친구]에게 보내기 ✈️', '', 72);
   if (FUN_ON) {   // 재미 포인트: "이 아파트엔 / [대통령]이 2명 살아요" ({n} = 그런 주민 수)
     const [f1, f2 = ''] = String(FUNC.text).replace(/\{n\}/g, String(funList.length)).split(/\s*\/\s*/);
     setCaption(el.fun, f1, f2, 112, true);
   }
-  if (mile) setCaption(el.mile, '[' + mile.at.toLocaleString('ko-KR') + '세대] 돌파!', '[' + mile.name + ']' + josa(mile.name, '이', '가') + ' ' + pastVerb(mile.verb) + ' ' + goalKind(mile.name).emoji, 104, true);
-  if (nextGoal) {   // 다음 목표 게이지: "🎯 다음 목표: [100세대] 놀이터" + 지금 ○세대 · [○세대] 남았어요
+  if (nextGoal) {   // 다음 목표 게이지: "🎯 다음 목표: [1,000세대] 단지 축제" + 지금 ○세대 · [○세대] 남았어요
     el.nextGoal.innerHTML = '🎯 다음 목표: ' + em('[' + nextGoal.at.toLocaleString('ko-KR') + '세대] ' + nextGoal.name);
     fitLine(el.nextGoal, TEXT_W - 70, 48, 28);
   }
-  setCaption(el.end, '댓글에 [직업+취미] 남기면', '다음 화에 [당신 방] 공개');
-  setCaption(el.rollHead, '[내 이름] 찾았나요? 👀', '', 112);
+  el.stat.style.top = (300 + el.note1.offsetHeight + 18) + 'px';   // 칩은 작은 자막 바로 아래
   setStat(today.length, true);   // 칩 글자 크기는 마지막 숫자로 맞춰요
   hookTop = 300 + el.cap1.offsetHeight + 34;
+  lastTop = 300 + el.note2.offsetHeight + 26;
 }
-// 다음 목표 게이지 숫자: "지금 79세대 · [21세대] 남았어요"
+// 다음 목표 게이지 숫자: "지금 508세대 · [492세대] 남았어요"
 let nextShown = -1;
 function setNextNum(n){
   if (n === nextShown) return;
   nextShown = n;
   el.nextNum.innerHTML = '지금 ' + n.toLocaleString('ko-KR') + '세대 · ' + em('[' + Math.max(0, nextGoal.at - n).toLocaleString('ko-KR') + '세대] 남았어요');
 }
-// 이번 편 칩: "🏠 오늘 입주 ○명 · 방 공개 ○명" (오늘 창문이 반짝일 때 숫자가 같이 올라가요)
+// 이번 편 칩: "🏠 오늘 입주 ○명 · 총 ○세대" (오늘 창문이 반짝일 때 숫자가 같이 올라가요)
 let statFs = 50, statShown = -1;
 function setStat(n, measure){
   if (!measure && n === statShown) return;
   statShown = n;
-  el.stat.innerHTML = '<span class="pill">🏠 오늘 입주 <b>' + n.toLocaleString('ko-KR') + '명</b> · 방 공개 <b>' + nH + '명</b></span>';
+  el.stat.innerHTML = '<span class="pill">🏠 오늘 입주 <b>' + n.toLocaleString('ko-KR') + '명</b> · 총 <b>' + N.toLocaleString('ko-KR') + '세대</b></span>';
   const pill = el.stat.firstChild;
   if (measure) {
     pill.style.fontSize = '50px';
@@ -588,19 +634,22 @@ function showTag(k){
   el.tagName.innerHTML = '<span class="id">' + esc(d.name) + '</span><span class="nim">' + esc(d.suffix) + '</span>';
   fitLine(el.tagName, TEXT_W - 8, 78, 22);   // 아이디는 자르지 않고 글자를 줄여요
   el.tagChips.innerHTML = d.chips.map(c => '<span class="chip">' + esc((c[0] ? c[0] + ' ' : '') + c[1]) + '</span>').join('');
-  el.tagChips.querySelectorAll('.chip').forEach(n => fitLine(n, el.tagChips.clientWidth || TEXT_W - 70, 42, 22));
+  // 칩은 폭 제한을 잠깐 풀고 재요 (제한된 채로 재면 넘친 글자가 오른쪽 테두리에 닿아요)
+  el.tagChips.querySelectorAll('.chip').forEach(n => { n.style.maxWidth = 'none'; fitLine(n, (el.tagChips.clientWidth || TEXT_W - 70) - 8, 42, 22); n.style.maxWidth = ''; });
   tagH[k] = el.tag.offsetHeight;
 }
 function measureTags(){ tagShown = -2; slots.forEach((s, k) => showTag(k)); tagShown = -2; }
 const show = (node, a, dy = 24) => { node.style.opacity = a.toFixed(3); node.style.transform = 'translateY(' + ((1 - a) * dy).toFixed(1) + 'px)'; node.style.visibility = a > .001 ? 'visible' : 'hidden'; };
 const hideEl = e => { e.style.visibility = 'hidden'; e.style.opacity = '0'; };
 
-// 마지막 2초 명단: 오늘 입주한 아이디 전체 (입주 순서, 하이라이트는 노란 글씨, 선착순 1호는 🥇)
-// 30명까지 한 줄, 90명까지 두 줄, 그 넘으면 세 줄로. 아이디는 자르지 않고 칸에 맞게 글자를 줄여요
+// 명단: 오늘 입주한 아이디 전체 (입주 순서, 하이라이트는 노란 글씨, 선착순 1호는 🥇)
+// 30명까지 한 줄, 90명까지 두 줄, 200명까지 세 줄, 그 넘으면 네 줄로. 아이디는 자르지 않고 칸에 맞게 글자를 줄여요
 const rollList = OPEN ? [] : today.slice().sort((a, b) => a.i - b.i);
-const ROLL_COLS = rollList.length <= 30 ? 1 : rollList.length <= 90 ? 2 : 3, ROLL_FS = rollList.length <= 12 ? 72 : [0, 58, 46, 36][ROLL_COLS];
+const nRoll = rollList.length;
+const ROLL_COLS = nRoll <= 30 ? 1 : nRoll <= 90 ? 2 : nRoll <= 200 ? 3 : 4, ROLL_FS = nRoll <= 12 ? 72 : [0, 58, 46, 36, 30][ROLL_COLS];
 if (!OPEN) {
   el.rollIn.style.gridTemplateColumns = 'repeat(' + ROLL_COLS + ', minmax(0, 1fr))';
+  if (ROLL_COLS >= 4) el.rollIn.style.columnGap = '16px';
   el.rollIn.innerHTML = rollList.map(r => '<div class="rid' + (hlSet.has(r) ? ' hl' : '') + '">' + (isNo1(r) ? '🥇 ' : '') + '@' + esc(r.id) + '</div>').join('');
 }
 const ROLL_BOT = 1410, FADE_T = 56, FADE_B = 84;   // 명단 칸 아래 끝 · 위아래가 흐려지는 폭 (reel.html #roll 과 같게)
@@ -611,14 +660,14 @@ function measureRoll(){
   rollWin = ROLL_BOT - top;
   el.roll.style.top = top + 'px'; el.roll.style.height = rollWin + 'px';
   el.rollIn.querySelectorAll('.rid').forEach(n => fitLine(n, 9999, ROLL_FS, 18));
-  if (ROLL_COLS > 1) el.rollIn.querySelectorAll('.rid').forEach(n => { if (parseFloat(n.style.fontSize) < ROLL_FS * .72) { n.classList.add('wide'); fitLine(n, 9999, ROLL_FS, 18); } });   // 긴 아이디는 한 줄을 다 써요
+  if (ROLL_COLS > 1) el.rollIn.querySelectorAll('.rid').forEach(n => { if (parseFloat(n.style.fontSize) < ROLL_FS * .72) { n.classList.add('wide'); fitLine(n, 9999, ROLL_FS, 18); } });   // 긴 아이디는 두 칸을 써요
   rollH = el.rollIn.offsetHeight;
 }
 function rollY(t){
   const short = rollH <= rollWin - FADE_T - FADE_B;
   const Y1 = short ? (rollWin - rollH) / 2 : rollWin - FADE_B - rollH;   // 끝: 짧으면 가운데, 길면 마지막 줄이 아래쪽에
   const Y0 = Math.max(Y1, FADE_T) + .45 * rollWin;                        // 처음: 아래에서 올라와요
-  return lerp(Y0, Y1, trap(seg(t, ROLL0 + .05, DUR - .1)));
+  return lerp(Y0, Y1, trap(seg(t, ROLL0 + .05, ROLL_END - .15)));
 }
 
 // 재미 포인트 이름표: 금테 창문 위에 "🏛️ 204호" (아이디 대신 호수)
@@ -631,7 +680,7 @@ const funTags = (FUN_ON ? funList : []).map(r => {
 const tagLift = new THREE.Vector3(0, .38, .1);
 function funTagsAt(t, st){
   funTags.forEach((e, j) => {
-    const a = easeOut(seg(t, FUN_POP[j] + .05, FUN_POP[j] + .3)) * (1 - seg(t, T3 - .05, T3 + .2));
+    const a = easeOut(seg(t, FUN_POP[j] + .05, FUN_POP[j] + .3)) * (1 - seg(t, T_CTA - .05, T_CTA + .2));
     if (a <= .001) { hideEl(e); return; }
     const P = toScreen(winWorld(funList[j].i).add(tagLift), st), w = e.offsetWidth, h = e.offsetHeight;
     const x = clamp(P.x - w / 2, 64, 894 - w), y = clamp(P.y - h - 6, 290, 1420 - h);
@@ -639,7 +688,7 @@ function funTagsAt(t, st){
     e.style.opacity = a.toFixed(3); e.style.visibility = 'visible';
   });
 }
-// 꽃가루: 🥇 선착순 1호 방이 열릴 때 · 목표 시설이 생길 때
+// 꽃가루: 🥇 선착순 1호 방이 열릴 때 · 목표 시설이 생길 때 (터지는 자리 = 그때 화면에 보이는 시설 지붕)
 const CONF = [];
 function burst(b, seed, n, cols){
   const R = core ? core.rng(seed) : Math.random;
@@ -652,10 +701,13 @@ function burst(b, seed, n, cols){
   }
 }
 if (!OPEN && isNo1(Ls.r)) burst({ t: Ls.p0 + .12, x: 540, y: 660 }, 4242, 70, ['#ffc061', '#ff7a45', '#ffe3a6', '#ffd98f', '#f4ae6e', '#a9c4ff']);
-const mileBurst = mile ? { t: POP + .08, x: 540, y: 900, at: null } : null;   // 자리는 시설 지붕 (처음 그릴 때 계산해요)
-if (mile) burst(mileBurst, 3030, 56, ['#ffc061', '#ff7a45', '#ffe3a6', '#e07f63', '#a9c4ff', '#3f8f63']);
+const facBursts = facs.filter(f => f.pop >= 0).map((f, k) => {
+  const b = { t: f.pop + .08, x: 540, y: 900, at: null, P: f.P.clone().add(new THREE.Vector3(0, 1.1, 0)) };
+  burst(b, 3030 + k * 17, miles.length > 1 ? 40 : 56, ['#ffc061', '#ff7a45', '#ffe3a6', '#e07f63', '#a9c4ff', '#3f8f63']);
+  return b;
+});
 function confetti(t){
-  if (mileBurst && !mileBurst.at) { const q = toScreen(facP.clone().add(new THREE.Vector3(0, 1.1, 0)), mileSt(mileBurst.t)); mileBurst.x = q.x; mileBurst.y = q.y; mileBurst.at = 1; }
+  facBursts.forEach(b => { if (!b.at) { const q = toScreen(b.P, camEp(b.t, wideState(b.t))); b.x = q.x; b.y = q.y; b.at = 1; } });
   CONF.forEach(c => {
     const a = t - c.b.t - c.delay;
     if (a < 0 || a > c.life) { if (c.on) { hideEl(c.e); c.on = false; } return; }
@@ -667,37 +719,48 @@ function confetti(t){
   });
 }
 
-// 이번 편 글자: 첫 자막 · 칩 · 친구 태그 자막 · 빈 집 자막 · 마무리 자막 · 명단 · 꽃가루
+// 이번 편 글자: 위쪽 글자는 한 번에 하나씩 (겹치지 않게)
+//   첫 자막 → 작은 자막 + 칩 → (재미 포인트) → 빈 창문 자막 → 단지 장면 자막 두 개 + 게이지 → ❤️ → 명단 머리글 → ✈️ → 다시 첫 자막
+const capA = t => Math.max(fadeWin(t, -1, HOOK_OUT + .12, .2, .2), seg(t, DUR - .3, DUR - .04));   // 마지막 프레임에 첫 자막이 다 보여요 (루프)
 function epText(t){
-  show(el.cap1, fadeWin(t, -1, CAP1_OUT, .2, .2), 30);   // 0초부터 이미 떠 있어요
-  // 칩: 첫 자막이 사라진 자리에 나오고, 재미 포인트 자막이 나오기 전에 들어가요 (위쪽 글자는 한 번에 하나씩)
-  const sA = fadeWin(t, CAP1_OUT - .02, FUN_ON ? FUN0 + .01 : T3 + .2, .2, .2);
+  const a1 = capA(t);
+  show(el.cap1, a1, 30);
+  const nEnd = FUN_ON ? FUN0 + .01 : T_CTA - .02;
+  const n1 = fadeWin(t, HOOK_OUT + .1, nEnd, .2, .2);
+  show(el.note1, n1, 16);
+  const sA = fadeWin(t, HOOK_OUT + .18, nEnd, .2, .2);
   show(el.stat, sA, 16);
   if (sA > 0) setStat(Math.max(1, todayAt(t)));
-  show(el.cap2, fadeWin(t, FB.t0 - .35, FB.t1 + .15, .25, .25), 24);
-  const EMPTY_OUT = CTA0 + (mile ? 1.0 : 1.3);
-  show(el.empty, fadeWin(t, CTA0 + .15, EMPTY_OUT, .22, .15), 24);
-  show(el.end, fadeWin(t, EMPTY_OUT, ROLL0 + .05, .2, .2), 24);   // 명단 제목이 같은 자리에 나오기 전에 들어가요
-  if (FUN_ON) show(el.fun, fadeWin(t, FUN0, T3 + .15, .2, .25), 24);
-  if (mile) show(el.mile, fadeWin(t, MILE0 + .1, CTA0 + .05, .22, .2), 24);
+  const cA = fadeWin(t, T_CTA, T3 + .1, .2, .25);
+  show(el.end, cA, 24);
+  const gA = GROW ? fadeWin(t, GROW0 + .05, GROW1 + .02, .22, .2) : 0;
+  if (GROW) show(el.grow, gA, 24);
+  const oA = miles.length ? fadeWin(t, OPEN0 + .02, PANO1 + .05, .22, .2) : 0;
+  if (miles.length) show(el.opened, oA, 24);
+  const hA = fadeWin(t, Ls.p1 - .15, Ls.q0 + .05, .25, .2);
+  show(el.note2, hA, 16);
+  if (FUN_ON) show(el.fun, fadeWin(t, FUN0, T_CTA + .15, .2, .25), 24);
   if (nextGoal) {   // 다음 목표 게이지: 나오면서 이번 편 전 세대수 → 지금 세대수로 차올라요
-    const n0 = mile ? MILE0 + .95 : CTA0 + .3, nA = fadeWin(t, n0, ROLL0 + .05, .25, .2);
+    const [g0, g1] = miles.length ? [OPEN0 + .5, PANO1 + .05] : GROW ? [GROW0 + .6, GROW1 + .02] : [T_CTA + .4, T3 + .1];
+    const nA = fadeWin(t, g0, g1, .25, .2);
     show(el.next, nA, 30);
     if (nA > 0) {
-      const k = easeOut(seg(t, n0 + .15, n0 + .85)), n = Math.round(lerp(Math.max(0, Nprev), N, k));
+      const k = easeOut(seg(t, g0 + .15, g0 + .85)), n = Math.round(lerp(Math.max(0, Nprev), N, k));
       el.nextFill.style.width = (100 * clamp01(n / nextGoal.at)).toFixed(1) + '%';
       setNextNum(n);
     }
   }
-  // 자막 뒤 위쪽을 살짝 어둡게 (밝은 벽 위에서도 자막이 또렷하게)
-  el.scrim.style.opacity = Math.max(.5 * fadeWin(t, -1, CAP1_OUT, .2, .3), .7 * fadeWin(t, FB.t0 - .4, FB.t1 + .15, .3, .25), .75 * fadeWin(t, CTA0 + .05, ROLL0 + .1, .3, .2),
-    FUN_ON ? .6 * fadeWin(t, FUN0 - .05, T3 + .15, .25, .25) : 0, mile ? .7 * fadeWin(t, MILE0, CTA0 + .1, .3, .2) : 0).toFixed(3);
-  // 마지막 2초: 명단
-  el.veil.style.opacity = smr(seg(t, ROLL0 - .2, ROLL0 + .25)).toFixed(3);
-  const rA = fadeWin(t, ROLL0 + .04, 99, .25, .3);
-  show(el.rollHead, rA, 24);
+  // 명단 (어두운 막 위로) → 끝에 막이 걷히며 첫 장면 방으로
+  el.veil.style.opacity = (smr(seg(t, ROLL0 - .2, ROLL0 + .25)) * (1 - smr(seg(t, ROLL_END - .1, ROLL_END + .45)))).toFixed(3);
+  const rhA = fadeWin(t, ROLL0 + .04, ROLL_END - .5, .25, .2);
+  show(el.rollHead, rhA, 24);
+  const rA = fadeWin(t, ROLL0 + .04, ROLL_END + .1, .25, .3);
   if (rA <= .001) hideEl(el.roll);
   else { el.roll.style.visibility = 'visible'; el.roll.style.opacity = rA.toFixed(3); el.rollIn.style.transform = 'translateY(' + rollY(t).toFixed(1) + 'px)'; }
+  const s3 = fadeWin(t, ROLL_END - .48, DUR - .32, .2, .15);
+  show(el.note3, s3, 16);
+  // 자막 뒤 위쪽을 살짝 어둡게 (밝은 벽 위에서도 자막이 또렷하게) — 마지막 프레임 = 첫 프레임
+  el.scrim.style.opacity = Math.max(.5 * a1, .45 * n1, .7 * cA, .65 * gA, .65 * oA, .45 * hA, .5 * s3, FUN_ON ? .6 * fadeWin(t, FUN0 - .05, T_CTA + .15, .25, .25) : 0).toFixed(3);
   confetti(t);
 }
 
@@ -743,60 +806,60 @@ let curT = 0, winsShown = 0;
 function renderAt(tIn){
   const t = clamp(+tIn || 0, 0, DUR);
   curT = t;
-  // 동·층 (이번 편 주민 수에 맞춘 층수)
+  // 동·층 (단지 장면에선 지난 편 모습에서 쑥쑥 올라가요)
   let winTotal = 0;   // 지금 보이는 창문 수
   dongs.forEach((D, d) => {
-    D.g.visible = true;
-    setFloors(D, FLOORS[d], G);
-    D.base.scale.y = 1;
-    winTotal += clamp(Math.floor(FLOORS[d] + .15), 0, FMAX) * PER;
+    const s = riseState(d, t);
+    D.g.visible = s.vis;
+    if (D.grows) { D.base.scale.y = Math.max(.001, s.b); D.top.visible = s.b > .999; }
+    else D.base.scale.y = 1;
+    setFloors(D, s.f, G);
+    if (s.vis) winTotal += clamp(Math.floor(s.f + .15), 0, FMAX) * PER;
   });
+  decorList.forEach(o => { const D = dongs[o.d]; o.g.visible = D.g.visible && Math.floor(D.fl + .15) > o.f; });   // 아직 안 올라온 층의 창문 꾸미기는 숨겨요
   winsShown = winTotal;
   placeGround(ground, LAY);
   if (deco.builtFor !== ND) deco.build(ND);
-  placeClouds(clouds, LAY, t, Math.PI / 2 - azAt(t));   // 카메라 쪽 방향 (땅 위에서 잰 각도)
-  // 다음 목표 자리 (오픈 편 첫 목표) · 빈 창문 테두리 (오픈 편은 1호 자리, 이번 편은 빈 집 장면부터) · 같은 층 테두리 (친구 태그)
+  // 다음 목표 자리 (오픈 편 첫 목표) · 빈 창문 테두리 (오픈 편은 1호 자리, 이번 편은 3~5초 다음 입주 자리)
   const pm = OPEN ? smr(seg(t, O.goal[0] + .1, O.goal[0] + .7)) * (1 - seg(t, O.end - .2, O.end + .2)) : 0;
   plotMark.visible = pm > .01 && !!nextGoal; plotMark.scale.set(1, Math.max(.01, pm) * (1 + .25 * Math.sin(t * 6) * pm), 1);
-  const eT = OPEN ? O.mark : CTA0 + .1, ph = t - eT;
-  const ek = smr(seg(t, eT, eT + .3));
+  const eT = OPEN ? O.mark : T_CTA + .15, ph = t - eT;
+  const ek = smr(seg(t, eT, eT + .3)) * (OPEN ? 1 : 1 - smr(seg(t, T3, T3 + .3)));
   emptyMark.visible = ek > .01;
   emptyMark.scale.setScalar(Math.max(.01, ek) * (1 + .06 * Math.sin(ph * 7)));
   emptyMat.color.copy(GOLD).multiplyScalar(.75 + .25 * Math.sin(ph * 7));
-  // 재미 포인트 금테 (하나씩 톡 튀어나왔다가 첫 방으로 갈 때 사라져요)
+  // 재미 포인트 금테 (하나씩 톡 튀어나왔다가 빈 창문 장면으로 갈 때 사라져요)
   funMarks.forEach((g, j) => {
-    const k = popOut(seg(t, FUN_POP[j], FUN_POP[j] + .3)) * (1 - smr(seg(t, T3 + .1, T3 + .45)));
+    const k = popOut(seg(t, FUN_POP[j], FUN_POP[j] + .3)) * (1 - smr(seg(t, T_CTA + .1, T_CTA + .45)));
     g.visible = k > .01; if (g.visible) g.scale.setScalar(Math.max(.01, k) * (1 + .05 * Math.sin((t - FUN_POP[j]) * 8)));
   });
   if (funMarks.length) funMat.color.copy(GOLD).multiplyScalar(.85 + .15 * Math.sin(t * 7));
-  // 목표 시설 (이번 편에 넘었으면 POP 때 땅에서 뿅)
-  if (fac) {
-    const k = mile ? seg(t, POP, POP + .45) : 1;
-    fac.group.visible = k > 0;
-    if (k > 0) { const sxz = .6 + .4 * easeOut(k); fac.group.scale.set(sxz, Math.max(.01, popOut(k)), sxz); }
-  }
-  if (!OPEN) {
-    const fk = smr(seg(t, FB.t0 - .1, FB.t0 + .2)) * (1 - smr(seg(t, FB.t1, FB.t1 + .3)));
-    floorMark.visible = fk > .01;
-    floorMark.scale.set(Math.max(.01, fk), Math.max(.01, fk), 1);
-    floorMat.color.copy(GOLD).multiplyScalar(.8 + .2 * Math.sin((t - FB.t0) * 7));
-  }
+  // 목표 시설 (이번 편에 넘은 시설은 단지 장면에서 땅에서 뿅)
+  facs.forEach(F => {
+    if (F.pop < 0 || t < RESET_T) { F.group.visible = true; F.group.scale.set(1, 1, 1); return; }
+    const k = seg(t, F.pop, F.pop + .45);
+    F.group.visible = k > 0;
+    if (k > 0) { const sxz = .6 + .4 * easeOut(k); F.group.scale.set(sxz, Math.max(.01, popOut(k)), sxz); }
+  });
 
   // 카메라
   const wide = wideState(t), st = OPEN ? camOpen(t, wide) : camEp(t, wide);
   applyCam(st);
   if (!OPEN) hideOccluders(st, wide, t);
+  placeClouds(clouds, LAY, cloudT(t), Math.PI / 2 - st.az);   // 카메라 쪽 방향 (땅 위에서 잰 각도)
 
-  // 방 튀어나오기 (그 창문에서 나와서 화면 가운데로). 이번 편 0~1초는 마지막 방이 이미 나와 있다가 1초부터 창문으로 들어가요
+  // 방 튀어나오기 (그 창문에서 나와서 화면 가운데로). 이번 편 0~1.45초는 마지막 방이 이미 나와 있다가 창문으로 들어가고, 끝에서 다시 나와요
   let active = -1, act = null;
   slots.forEach((s, k) => { if (t >= s.p0 && t < s.q1) { active = k; act = s; } });
   if (HK && t < HK.q1) { active = HK.k; act = HK; }
+  if (HKo && t >= HKo.p0) { active = HKo.k; act = HKo; }
   roomRect = null;
   rooms.forEach((rm, k) => { rm.group.visible = k === active; });
   if (active >= 0) {
-    const rm = rooms[active], hook = act === HK;
+    const rm = rooms[active], hook = act === HK || act === HKo;
     if (!tagH[active]) measureTags();
-    const a = hook ? placeRoom(rm, act, st, t, HOOK_BOT + 34, hookTop) : placeRoom(rm, act, st, t, HPX - 530 - (tagH[active] || 320));
+    const a = hook ? placeRoom(rm, act, st, t, HOOK_BOT + 34, hookTop)
+      : placeRoom(rm, act, st, t, HPX - 530 - (tagH[active] || 320), act === Ls ? lastTop : 300);
     rm.group.visible = true;
     roomLight.position.copy(rm.group.localToWorld(rm.lamp.clone()));
     roomLight.intensity = 2.2 * clamp01(a); roomLight.distance = 7 * rm.group.scale.x;
@@ -806,7 +869,7 @@ function renderAt(tIn){
   } else { roomLight.intensity = 0; dimPlane.visible = false; }
   if (OPEN) updateOpenWindows(t); else updateWindows(t);
   // 불 켜진 창이 많을수록 번짐을 약하게 (빽빽한 창의 빛이 겹치면 하얗게 뭉개져요), 창문에 가까이 갈수록도 약하게
-  const litN = OPEN ? (exLit(t) > .5 ? 1 : 0) : N;
+  const litN = OPEN ? (exLit(t) > .5 ? 1 : 0) : Math.min(N, winTotal);
   bloom.strength = bloomFor(litN, winTotal, Math.pow(clamp(st.H / wide.H, .12, 1), .7));
 
   // 글자
@@ -862,27 +925,28 @@ const sections = OPEN ? [
   { from: 21, to: O.end, what: nextGoal ? '첫 목표: ' + nextGoal.at + '세대 ' + nextGoal.name + ' (0/' + nextGoal.at + ')' : '전경' },
   { from: O.end, to: DUR, what: '1호 자리 확대 · "댓글에 직업 + 취미, 다음 화에 당신 방 공개"' }
 ] : [
-  { from: 0, to: HOOK_END, what: '첫 장면: ' + unitName(Ls.r.i) + ' 방(마지막 ' + nH + '/' + nH + ' 주인공 · 이름은 아직 안 나와요)이 이미 크게 · 자막 "댓글 한 줄이면 / 내 방이 생겨요"' },
-  { from: HOOK_END, to: FUN_ON ? FUN0 : T3, what: '방에서 빠져나와 단지 전경 · "오늘 입주 ' + today.length + '명 · 방 공개 ' + nH + '명" 칩, 오늘 입주한 창문이 탁탁탁 반짝' },
-  ...(FUN_ON ? [{ from: FUN0, to: T3, what: '재미 포인트 "' + String(FUNC.text).replace(/\{n\}/g, String(funList.length)).replace(/[\[\]]/g, '').replace(/\s*\/\s*/g, ' ') + '"' +
+  { from: 0, to: HOOK_OUT, what: '첫 장면: ' + unitName(Ls.r.i) + ' 방(마지막 ' + nH + '/' + nH + ' 주인공 · 이름은 아직 안 나와요)이 이미 크게 · 자막 "' + HOOK_TXT.replace(/[\[\]]/g, '').replace(/\s*\/\s*/g, ' / ') + '"' },
+  { from: HOOK_OUT, to: FUN_ON ? FUN0 : T_CTA, what: '방에서 빠져나와 단지 전경 · 작은 자막 "마지막에 내 이름 나와요 👀" · 칩 "오늘 입주 ' + today.length + '명 · 총 ' + N + '세대", 오늘 입주한 창문이 탁탁탁 반짝' },
+  ...(FUN_ON ? [{ from: FUN0, to: T_CTA, what: '재미 포인트 "' + String(FUNC.text).replace(/\{n\}/g, String(funList.length)).replace(/[\[\]]/g, '').replace(/\s*\/\s*/g, ' ') + '"' +
     (funList.length ? ' · ' + funList.map(r => unitName(r.i)).join(' · ') + ' 창문 금테 반짝' : '') }] : []),
-  ...(mile ? [{ from: r2(MILE0), to: r2(CTA0), what: mile.at + '세대 돌파 → 섬 앞 빈 터에 ' + mile.name + '이 뿅 (꽃가루) · "' + mile.at + '세대 돌파! / ' + mile.name + josa(mile.name, '이', '가') + ' ' + pastVerb(mile.verb) + '"' +
-    (nextGoal ? ' · 다음 목표 ' + nextGoal.at + '세대 ' + nextGoal.name + ' (' + (nextGoal.at - N) + '세대 남음)' : '') }] : []),
+  { from: T_CTA, to: r2(T3), what: '다음 입주 자리 ' + unitName(emptyIdx) + ' 빈 창문 금테 · "댓글에 직업 / 취미 → 다음 편에 내 방"' },
   ...slots.map(s => Object.assign({ from: r2(s.s0), to: r2(s.s0 + s.dur),
-    what: '방 공개 ' + (s.k + 1) + '/' + nH + (isNo1(s.r) ? ' · 🥇 선착순 1호 입주자 (꽃가루)' : '') + (s === Ls ? ' · 0초 첫 장면의 그 방' : ''),
+    what: '방 공개 ' + (s.k + 1) + '/' + nH + (isNo1(s.r) ? ' · 🥇 선착순 1호 입주자 (꽃가루)' : '') + (s === Ls ? ' · 0초 첫 장면의 그 방 · 작은 자막 "이 방 마음에 들면 ❤️"' : ''),
     unit: unitName(s.r.i), job: s.r.job || '', hobby: s.r.hobby || '' }, isNo1(s.r) ? { first: true } : {})),
-  { from: r2(FB.t0), to: r2(FB.t1), what: (FL.d + 1) + '동 ' + (FL.f + 1) + '층 창문이 차례로 반짝 · 자막 "친구 태그하면 / 같은 층 이웃으로 입주 🏘️"' },
-  { from: r2(CTA0), to: r2(ROLL0), what: '빈 집 ' + unitName(emptyIdx) + ' 확대 · "이 집, 아직 비어 있어요" → "댓글에 직업+취미 남기면 / 다음 화에 당신 방 공개"' +
-    (nextGoal ? ' · 아래에 다음 목표 게이지 (' + nextGoal.name + '까지 ' + (nextGoal.at - N) + '세대)' : '') },
-  { from: r2(ROLL0), to: r2(DUR), what: '오늘 입주 명단 ' + today.length + '명이 빠르게 흘러감 · "내 이름 찾았나요? 👀"' }
+  ...(GROW ? [{ from: r2(GROW0), to: r2(GROW1), what: '단지 전경: 지난 편 모습(' + Nprev + '세대)에서 동이 차례로 쑥쑥 · "하루 만에 ' + growLine.replace(/[\[\]]/g, '') + '"' }] : []),
+  ...(miles.length ? [{ from: r2(OPEN0), to: r2(PANO1), what: miles.map(g => g.name).join('·') + ' 뿅 (꽃가루) · "하루 만에 ' + openLine.replace(/[\[\]]/g, '') + '"' +
+    (nextGoal ? ' · 다음 목표 ' + nextGoal.at + '세대 ' + nextGoal.name + ' 게이지 (' + (nextGoal.at - N) + '세대 남음)' : '') }] : []),
+  { from: r2(ROLL0), to: r2(ROLL_END), what: '오늘 입주 명단 ' + today.length + '명이 빠르게 흘러감 (' + ROLL_COLS + '열) · "빨라요! 멈춰서 찾아보세요 👀"' },
+  { from: r2(ROLL_END), to: r2(DUR), what: '"이웃 될 친구에게 보내기 ✈️" → 첫 장면 방으로 돌아가요 (마지막 프레임 = 첫 프레임)' }
 ].sort((a, b) => a.from - b.from);
 window.REEL = { duration: r2(DUR), demo: DEMO_ON ? DEMO : 0, open: OPEN, residents: N, newToday: newOnes.length, highlights: highlights.map(r => r.id), first: no1New ? no1.id : '',
-  dongs: ND, floors: FLOORS.slice(), day: dayNo, nextGoal, nextLeft: nextGoal ? nextGoal.at - N : 0, newFrom: NEW_FROM, emptyUnit: unitName(emptyIdx), sections,
+  dongs: ND, dongsBefore: NDprev, floors: FLOORS.slice(), day: dayNo, nextGoal, nextLeft: nextGoal ? nextGoal.at - N : 0, newFrom: NEW_IDX >= 0 ? residents[NEW_IDX].id : NEW_FROM,
+  emptyUnit: unitName(emptyIdx), opened: miles.map(g => g.name), sections,
   timeline: OPEN ? { slots: slots.map(s => ({ id: s.r.id, unit: unitName(s.r.i), roomFull: s.p1, tagIn: s.tagIn })) }
-    : { hook: [0, HOOK_END], slots: slots.map(s => ({ id: s.r.id, unit: unitName(s.r.i), seq: (s.k + 1) + '/' + nH, first: isNo1(s.r), from: r2(s.s0), roomFull: r2(s.p1), tagIn: r2(s.tagIn) })),
-      friend: [r2(FB.t0), r2(FB.t1)], friendFloor: (FL.d + 1) + '동 ' + (FL.f + 1) + '층', cta: [r2(CTA0), r2(ROLL0)], roll: [r2(ROLL0), r2(DUR)], rollIds: rollList.length,
-      fun: FUN_ON ? { at: [FUN0, T3], units: funList.map(r => unitName(r.i)) } : null,
-      mile: mile ? { at: [r2(MILE0), r2(CTA0)], pop: r2(POP), name: mile.name, goal: mile.at } : null },
+    : { hook: [0, HOOK_OUT], cta: [T_CTA, r2(T3)], slots: slots.map(s => ({ id: s.r.id, unit: unitName(s.r.i), seq: (s.k + 1) + '/' + nH, first: isNo1(s.r), from: r2(s.s0), roomFull: r2(s.p1), tagIn: r2(s.tagIn) })),
+      pano: PANO_LEN ? { at: [r2(PANO0), r2(PANO1)], grow: GROW ? [r2(GROW0), r2(GROW1)] : null, open: miles.length ? [r2(OPEN0), r2(PANO1)] : null, pops: POP_AT.map(r2) } : null,
+      roll: [r2(ROLL0), r2(ROLL_END)], rollIds: rollList.length, rollCols: ROLL_COLS, outro: [r2(ROLL_END), r2(DUR)],
+      fun: FUN_ON ? { at: [FUN0, T_CTA], units: funList.map(r => unitName(r.i)) } : null },
   roomRect: () => roomRect && { ...roomRect },
   info: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, t: curT, playing, lit: litCount(), windows: winsShown }) };
 
@@ -891,7 +955,7 @@ window.REEL = { duration: r2(DUR), demo: DEMO_ON ? DEMO : 0, open: OPEN, residen
   fit();
   // 폰트가 늦게 오면 옆벽 글씨·자막을 다시 그려요
   dongs.forEach((D, d) => { D.label.material.map.dispose(); D.label.material.map = dongTexture((d + 1) + '동'); });
-  if (fac) fac.redraw();
+  facs.forEach(f => f.redraw());
   setCaptions();
   measureTags();
   measureRoll();

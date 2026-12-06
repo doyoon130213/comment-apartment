@@ -50,7 +50,7 @@ function boot(){
   renderer.info.autoReset = false;
   const scene = new THREE.Scene();
   addLights(scene);
-  const complex = buildComplex(scene, G, residents, core, { belt: 2.8 });
+  const complex = buildComplex(scene, G, residents, core, { belt: 2.8, plots: G.plotsUsed(CFG.milestones, residents.length) });
   const places = buildPlaces(scene, complex, CFG, core);
   places.mountLabels($('plabels'));
   const rig = createRig(canvas);

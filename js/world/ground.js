@@ -24,13 +24,14 @@ export function placeGround(ground, L){
 
 // 길·나무·가로등·빈 터 (땅 크기에 맞춰 다시 그려요). ND = 이번에 지어질 동 수 (나무가 그 자리를 비워 둬요)
 // opts.plot = false → 빈 터 흙바닥만 안 그려요 (게임은 그 자리에 경비실을 지어요 · 나무 자리는 릴스와 똑같아요)
+// opts.plots = 목표 시설 자리 수 (G.plotsUsed: 생긴 시설이 둘 이상이면 2)
 export function makeDeco(parent, G, ND, core, opts = {}){
   const { BW } = G;
   const deco = new THREE.Group(); parent.add(deco);
   const D = { group: deco, builtFor: -1, trees: [], lamps: [], walks: [] };
   D.build = nd => {
     deco.clear();
-    const L = G.layoutFor(nd), hs = L.S / 2, K = kit(deco), plot = G.plotPos(L);
+    const L = G.layoutFor(nd), hs = L.S / 2, K = kit(deco), plot = G.plotPos(L), plots = Array.from({ length: clamp(opts.plots || 1, 1, G.PLOTS || 1) }, (_, k) => G.plotPos(L, k));
     const walks = [], lamps = [];   // walks: 나무가 못 들어가는 곳 [x0, x1, z0, z1]
     for (let d = 0; d < nd; d++) {
       const p = G.dongPos(d), zW = p.z + BD / 2 + .8, xS = p.x + BW / 2 + .75;
@@ -43,11 +44,11 @@ export function makeDeco(parent, G, ND, core, opts = {}){
       // 가로등 (보도 앞)
       [-BW / 2 + .2, BW / 2 - .6].forEach(dx => { K.c(C.dark, .04, 1.1, p.x + dx, .55, zW + .62); K.s('*' + C.gold, .11, p.x + dx, 1.15, zW + .62); walks.push([p.x + dx - .3, p.x + dx + .3, zW + .3, zW + .9]); lamps.push(new THREE.Vector3(p.x + dx, 1.15, zW + .62)); });
     }
-    if (opts.plot !== false) K.b(C.brown, 2.2, .05, 2.2, plot.x, .025, plot.z);   // 빈 터 (다음 목표 시설 자리)
+    if (opts.plot !== false) plots.forEach(q => K.b(C.brown, 2.2, .05, 2.2, q.x, .025, q.z));   // 빈 터 (목표 시설 자리)
     const sr = core ? core.rng(1234 + nd) : Math.random;
     const blocked = (x, z) => {
       for (let d = 0; d < ND; d++) { const p = G.dongPos(d); if (Math.abs(x - p.x) < BW / 2 + .75 && Math.abs(z - p.z) < BD / 2 + .7) return true; }
-      if (Math.abs(x - plot.x) < 1.6 && Math.abs(z - plot.z) < 1.6) return true;
+      if (plots.some(q => Math.abs(x - q.x) < 1.6 && Math.abs(z - q.z) < 1.6)) return true;
       return walks.some(([a, b, c, e]) => x > a - .35 && x < b + .35 && z > c - .35 && z < e + .35);
     };
     const trees = [];
@@ -69,7 +70,7 @@ export function makeDeco(parent, G, ND, core, opts = {}){
     cone.count = nc; ball.count = nb; trunk.count = trees.length;
     deco.add(cone, ball, trunk);
     mergeStatic(deco);
-    D.builtFor = nd; D.trees = trees; D.lamps = lamps; D.walks = walks; D.layout = L; D.plot = plot;
+    D.builtFor = nd; D.trees = trees; D.lamps = lamps; D.walks = walks; D.layout = L; D.plot = plot; D.plots = plots;
   };
   return D;
 }

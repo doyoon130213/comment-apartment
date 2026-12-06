@@ -48,7 +48,11 @@ export function makeGrid(cfg){
     const S = Math.max(x1 - x0, z1 - z0);
     return { x: (x0 + x1) / 2, z: (z0 + z1) / 2, S };
   };
-  G.plotPos = L => new THREE.Vector3(L.x + L.S / 2 - 1.55, 0, L.z + L.S / 2 - 1.55);   // 다음 목표 시설 자리 (앞쪽 모서리)
+  // 목표 시설 자리: 0 = 섬 앞쪽 모서리 (가장 최근에 생긴 시설), 1 = 그 왼쪽 옆 (그 전 시설) — 릴스와 게임이 같은 자리
+  G.PLOTS = 2;
+  // 쓰는 자리 수 = 생긴 시설 수 (1~2). 빈 터 흙바닥·나무 자리가 릴스와 게임에서 같아요
+  G.plotsUsed = (milestones, N) => clamp((milestones || []).filter(m => m && +m.at > 0 && N >= +m.at).length, 1, G.PLOTS);
+  G.plotPos = (L, k = 0) => new THREE.Vector3(L.x + L.S / 2 - 1.55 - k * 2.9, 0, L.z + L.S / 2 - 1.55);
   // 창문 자리 (동 안 k번째 / 단지 전체 i번째 집)
   G.winLocal = k => new THREE.Vector3((k % PER - (PER - 1) / 2) * UW, PL + (Math.floor(k / PER) + .5) * FH + .03, BD / 2);
   G.winWorld = i => G.winLocal(i % PER_DONG).add(G.dongPos(G.dongOf(i)));

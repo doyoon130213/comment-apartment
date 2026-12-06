@@ -206,8 +206,9 @@ export function buildPlaces(scene, complex, cfg, core){
     place(id, id, cx - w / 2, zF, 0, w, d, { kind: id, emoji, name, col });
     cx -= w + .35;
   });
-  // 가장 최근에 생긴 목표 시설은 섬 앞 모서리 빈 터에 (릴스에서 "○○이 생겼어요" 하고 지어지는 자리) → 그땐 경비실이 오른쪽 띠 맨 앞으로
-  const pp = G.plotPos(Lr), reached = ms.filter(m => N >= m.at), showcase = reached[reached.length - 1] || null;
+  // 가장 최근에 생긴 목표 시설 둘은 섬 앞 빈 터에 (릴스에서 "○○이 생겼어요" 하고 지어지는 자리: 모서리 = 가장 최근, 그 옆 = 그 전)
+  // → 그땐 경비실이 오른쪽 띠 맨 앞으로
+  const pp = G.plotPos(Lr), reached = ms.filter(m => N >= m.at), showcases = reached.slice(-(G.PLOTS || 1)).reverse(), showcase = showcases[0] || null;
   const guardInfo = { kind: 'guard', emoji: '📦', name: '경비실 · 택배', col: C.cream };
   let cz = zc - .15;
   if (showcase) { place('guard', 'guard', xR, cz - 1.1, Math.PI / 2, 2.2, 1.0, guardInfo); cz -= 2.2 + .25; }
@@ -218,7 +219,8 @@ export function buildPlaces(scene, complex, cfg, core){
     draws[key] = done ? [92, facilityPlate(m.name, gk.model)] : [236, board(m, N)];
     const info = { kind: 'goal', key, next: m.at === nextAt, emoji: done ? gk.emoji : '🚧', name: m.name + (done ? '' : ' 공사 중'), col: done ? C.gold : C.peach, goal: Object.assign({}, m, { done, idx: k }) };
     const model = done ? gk.model : 'hoard';
-    if (m === showcase) place(key, model, pp.x, pp.z, Math.PI / 4, w, 1.6, info);
+    const sk = showcases.indexOf(m);
+    if (sk >= 0) { const q = G.plotPos(Lr, sk); place(key, model, q.x, q.z, Math.PI / 4, w, 1.6, info); }
     else if (cz - w >= z0 + .2) { place(key, model, xR, cz - w / 2, Math.PI / 2, w, 1.6, info); cz -= w + .25; }
     else if (cx - w >= x0 + .2) { place(key, model, cx - w / 2, zF, 0, w, 1.6, info); cx -= w + .35; }
   });
