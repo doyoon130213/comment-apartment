@@ -1,10 +1,10 @@
 /* ⚙️ 랜선아파트 설정 — 이름·인스타 계정·시작일·목표 같은 설정은 이 파일 한 곳에서만 바꿔요.
-   따옴표 안의 글자와 숫자만 고치면 돼요. (index.html 앱 화면 · reel.html 릴스 장면 · game.html 게임이 같이 써요) */
+   따옴표 안의 글자와 숫자만 고치면 돼요. (index.html 게임 · reel.html 릴스 장면 · classic.html 예전 앱 화면이 같이 써요) */
 window.APT_CONFIG = {
   name: '랜선아파트',   // 아파트 이름 (제목·옥상 간판)
-  dong: '1동',          // 동 이름 (index.html)
+  dong: '1동',          // 동 이름 (classic.html 예전 앱 화면)
   instagram: 'lanseon.apt',   // 인스타 계정 아이디 (@ 빼고) → "인스타 댓글로 입주 신청 → @계정" 안내와 링크에 쓰여요. 비워두면 계정 없이 안내만 나와요
-  perFloor: 3,          // index.html 앱 화면: 한 층에 몇 집? (2~5)
+  perFloor: 3,          // classic.html 예전 앱 화면: 한 층에 몇 집? (2~5)
 
   startDate: '2026-12-04',   // 1일차 날짜 = 첫 영상 올린 날 (YYYY-MM-DD). 릴스의 "○일차"는 이 날부터 가장 최근 입주일까지, 게임은 오늘까지 세요
 

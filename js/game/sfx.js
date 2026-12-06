@@ -1,0 +1,55 @@
+/* 🔈 효과음 — Web Audio로 직접 만든 짧은 소리만 써요 (소리 파일 없음).
+   뽁(pop) · 딩(ding) · 실패음(fail) · 3·2·1(tick) · 시작(go) · 끝(end) · 클리어(clear)
+   처음엔 꺼져 있어요. 🔈 버튼을 누르면 켜져요 (누르는 순간에 소리 장치를 만들어야 아이폰·인스타 앱에서도 나와요) */
+
+let ac = null, master = null, on = false;
+
+function ensure(){
+  if (ac) { if (ac.state === 'suspended') ac.resume().catch(() => {}); return true; }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return false;
+  try {
+    ac = new AC();
+    master = ac.createGain(); master.gain.value = .5; master.connect(ac.destination);
+    return true;
+  } catch (e) { ac = null; return false; }
+}
+
+// 소리 한 조각: 주파수가 f0 → f1 로 미끄러지고, 금방 작아져요
+function tone(f0, f1, dur, { type = 'sine', vol = .5, at = 0, attack = .005 } = {}){
+  const t0 = ac.currentTime + at, o = ac.createOscillator(), g = ac.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(f0, t0);
+  if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t0 + dur);
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(vol, t0 + attack);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  o.connect(g); g.connect(master);
+  o.start(t0); o.stop(t0 + dur + .02);
+}
+
+const SOUNDS = {
+  pop(){ tone(720, 180, .09, { vol: .55 }); },
+  ding(){ tone(1318, 1318, .42, { vol: .32 }); tone(1975, 1975, .3, { vol: .14, at: .01 }); },
+  fail(){ tone(240, 150, .22, { type: 'square', vol: .12 }); tone(180, 110, .26, { type: 'square', vol: .1, at: .08 }); },
+  tick(){ tone(880, 880, .07, { vol: .22 }); },
+  go(){ tone(1046, 1046, .1, { vol: .25 }); tone(1568, 1568, .22, { vol: .25, at: .09 }); },
+  end(){ tone(784, 523, .35, { type: 'triangle', vol: .3 }); },
+  clear(){ [523, 659, 784, 1046].forEach((f, k) => tone(f, f, .32, { type: 'triangle', vol: .28, at: k * .1 })); },
+  meow(){ tone(620, 900, .12, { type: 'triangle', vol: .2 }); tone(900, 520, .22, { type: 'triangle', vol: .2, at: .11 }); }
+};
+
+export const sfx = {
+  get on(){ return on; },
+  // 켜기·끄기 (버튼을 누른 순간에 불러요). 켜졌으면 true
+  toggle(){
+    on = !on;
+    if (on && !ensure()) on = false;
+    if (on) SOUNDS.pop();
+    return on;
+  },
+  play(name){
+    if (!on || !ac || !SOUNDS[name]) return;
+    try { if (ac.state === 'suspended') ac.resume().catch(() => {}); SOUNDS[name](); } catch (e) { /* 소리가 막힌 브라우저 */ }
+  }
+};

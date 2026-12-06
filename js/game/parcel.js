@@ -100,7 +100,7 @@ export function createParcel(env){
     hinted = false; showRing(false);
   }
   function setCombo(){
-    combo.textContent = streak >= 2 ? '🔥 ' + streak + '연속' : '';
+    combo.textContent = streak >= 2 ? '🔥×' + streak : '';
     combo.classList.toggle('on', streak >= 2);
     if (streak >= 2) { combo.classList.remove('pop'); void combo.offsetWidth; combo.classList.add('pop'); }
   }
@@ -143,7 +143,7 @@ export function createParcel(env){
       if (i === tgt) {
         streak++; hits++; bestStreak = Math.max(bestStreak, streak);
         const pts = 10 + Math.min(10, (streak - 1) * 2);
-        ctx.add(pts);
+        ctx.add(pts); ctx.sfx('ding');
         complex.flash(i, 'gold');
         once('gspark', '', r.x, r.y, 600);
         once('gpop', '+' + pts + (streak >= 2 ? '<small>' + streak + '연속</small>' : ''), r.x, r.y - 14, 900);
@@ -152,7 +152,7 @@ export function createParcel(env){
         next(ctx);
       } else {
         streak = 0; miss++;
-        ctx.add(-3);
+        ctx.add(-3); ctx.sfx('fail');
         complex.flash(i, 'bad');
         once('gpop bad', '−3', r.x, r.y - 14, 900);
         banner.classList.remove('pop', 'shake'); void banner.offsetWidth; banner.classList.add('shake');

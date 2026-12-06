@@ -1,1288 +1,366 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#ff6b4a">
-<title>랜선아파트 🏢</title>
-
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#141a40">
+<title>랜선아파트 — 단지 둘러보기</title>
+<meta name="description" content="릴스 속 랜선아파트 단지를 직접 둘러보고 내 방을 찾아보세요">
+<meta property="og:title" content="랜선아파트">
+<meta property="og:description" content="릴스 속 그 단지, 직접 둘러보고 내 방을 찾아보세요">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23141a40'/%3E%3Crect x='16' y='14' width='32' height='40' fill='%23f1e7d8'/%3E%3Crect x='21' y='20' width='8' height='6' fill='%23ffc061'/%3E%3Crect x='35' y='20' width='8' height='6' fill='%232b2d55'/%3E%3Crect x='21' y='31' width='8' height='6' fill='%232b2d55'/%3E%3Crect x='35' y='31' width='8' height='6' fill='%23ffc061'/%3E%3Crect x='28' y='44' width='8' height='10' fill='%23ff7a45'/%3E%3C/svg%3E">
+<link rel="preload" href="vendor/pretendard/Pretendard-Black.subset.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="vendor/pretendard/Pretendard-Bold.subset.woff2" as="font" type="font/woff2" crossorigin>
 <!--
-  랜선아파트 — 이 파일은 고칠 필요 없어요.
-   · 설정(이름·인스타 계정 등) → config.js
-   · 주민 명단 → data/residents.js   (한 줄 = 인스타아이디 / 직업 / 취미 / 친구태그 수 / 입주일)
-   · 입주 제외 명단 → data/excluded.js
-   · 관리자 화면 → 주소 끝에 ?admin  (예: index.html?admin)
+  🎮 랜선아파트 게임 — 릴스(reel.html)와 똑같은 3D 단지·방을 손가락으로 돌아다녀요.
+  · 인스타 프로필 링크 = 이 페이지 (예전 2D 앱 화면은 classic.html, 예전 주소 game.html은 여기로 넘어와요)
+  · 주소 끝 ?id=아이디 → 그 사람 방으로 바로 (공유 링크)
+  · 주소 끝 ?demo=150 → 가짜 주민 150명으로 미리 보기 (실제 명단은 그대로)
+  · 주민은 data/residents.js, 설정은 config.js (classic.html·reel.html과 같은 파일)
+  · 단지 코드는 js/world/ (릴스와 같이 써요), 게임 코드는 js/game/
+  · 단지 장소(관리사무소·경비실·분리수거장·공원·목표 시설)는 js/game/places.js
+  · 미니게임 = 단지 미션 3단계 (js/game/stages.js): 1단계 parcel.js(택배 배달) → 2단계 recycle.js(분리수거) → 3단계 cats.js(길고양이 찾기)
+    공통 틀은 js/game/minigame.js, 효과음은 js/game/sfx.js (처음엔 꺼져 있어요)
+  · 주소 끝 ?play=recycle&vs=120 → 친구 도전장 (그 게임 시작 카드 + 친구 기록)
+  · GitHub Pages 같은 웹 주소로 열어요 (더블클릭으로 열면 3D 파일을 못 읽어서 classic.html 안내가 떠요)
 -->
+<style>
+@font-face{font-family:Pretendard;font-weight:700;font-display:swap;src:url(vendor/pretendard/Pretendard-Bold.subset.woff2) format('woff2')}
+@font-face{font-family:Pretendard;font-weight:900;font-display:swap;src:url(vendor/pretendard/Pretendard-Black.subset.woff2) format('woff2')}
+:root{--navy:#141a40;--indigo:#2c2b66;--plum:#6b4580;--coral:#e07f63;--peach:#f4ae6e;--cream:#f1e7d8;--orange:#ff7a45;--gold:#ffc061;--pale:#ffe3a6;--dark:#2b2d55;
+  --panel:rgba(20,26,64,.9);--line:rgba(255,192,97,.6);--safeT:env(safe-area-inset-top,0px);--safeB:env(safe-area-inset-bottom,0px);--menuH:calc(62px + var(--safeB))}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--navy);color:#fff}
+body{font-family:Pretendard,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;font-weight:700;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation;overscroll-behavior:none;-webkit-text-size-adjust:100%}
+button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:disabled{opacity:.38;cursor:default}
+em{font-style:normal;color:var(--gold)}
+#gl{position:fixed;left:0;top:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
+
+/* 위쪽 띠 */
+#top{position:fixed;left:0;right:0;top:0;z-index:20;display:flex;justify-content:center;padding:calc(var(--safeT) + 8px) 12px 0;pointer-events:none}
+#top .pill{display:inline-flex;align-items:center;gap:6px;max-width:100%;white-space:nowrap;padding:7px 16px;border-radius:999px;background:var(--panel);border:2px solid var(--line);font-size:14px;letter-spacing:-.01em;box-shadow:0 6px 18px rgba(20,26,64,.45)}
+#top .pill b{font-weight:900;color:var(--gold)}
+#top .pill .nm{font-weight:900}
+
+/* 아래 메뉴 (항상 보여요) */
+#menu{position:fixed;left:0;right:0;bottom:0;z-index:20;display:grid;grid-template-columns:repeat(4,1fr);height:var(--menuH);padding-bottom:var(--safeB);background:rgba(20,26,64,.95);border-top:1.5px solid rgba(255,192,97,.4)}
+#menu button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:56px;border:0;background:none;color:var(--pale);font-size:12px;font-weight:900;letter-spacing:-.01em}
+#menu button i{font-style:normal;font-size:22px;line-height:1}
+#menu button.on{color:var(--gold)}
+#menu button.on::before{content:"";position:absolute;top:0;left:28%;right:28%;height:3px;border-radius:0 0 3px 3px;background:var(--gold)}
+
+/* 첫 화면 */
+#home{position:fixed;left:0;right:0;top:0;bottom:var(--menuH);z-index:10;display:none;flex-direction:column;justify-content:space-between;align-items:center;padding:calc(var(--safeT) + 64px) 0 18px;pointer-events:none}
+body[data-mode=home] #home{display:flex}
+.htitle{text-align:center;text-shadow:0 3px 0 rgba(20,26,64,.5),0 8px 24px rgba(20,26,64,.7)}
+.htitle h1{margin:0;font-size:40px;font-weight:900;letter-spacing:-.04em;line-height:1.1}
+.htitle p{margin:6px 0 0;font-size:16px;color:var(--pale)}
+.hbtns{display:flex;flex-direction:column;gap:10px;width:min(340px,88vw);pointer-events:auto}
+.hbtn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:58px;border-radius:18px;border:2px solid var(--line);background:var(--panel);font-size:19px;font-weight:900;letter-spacing:-.02em;box-shadow:0 10px 26px rgba(20,26,64,.45)}
+.hbtn.primary,.btn.primary{background:var(--orange);border-color:var(--gold);color:#fff}
+
+/* 둘러보기: 미니맵 · 전경 버튼 */
+#minimap{position:fixed;left:12px;bottom:calc(var(--menuH) + 12px);z-index:10;width:106px;height:106px;border-radius:18px;background:rgba(20,26,64,.84);border:2px solid var(--line);overflow:hidden;display:none;box-shadow:0 8px 20px rgba(20,26,64,.45);touch-action:none}
+#minimap canvas{width:100%;height:100%;display:block}
+#wideBtn{position:fixed;right:12px;bottom:calc(var(--menuH) + 12px);z-index:10;display:none;min-height:48px;padding:0 18px;border-radius:999px;background:var(--panel);border:2px solid var(--gold);font-size:15px;font-weight:900;box-shadow:0 8px 20px rgba(20,26,64,.45)}
+body[data-mode=explore] #minimap,body[data-mode=explore] #wideBtn,body[data-mode=game][data-game=cats] #minimap,body[data-mode=game][data-game=cats] #wideBtn{display:block}
+
+/* 방 보기: 이름표 카드 */
+#roomUI{position:fixed;left:0;right:0;bottom:var(--menuH);z-index:10;display:none;padding:0 12px 10px;pointer-events:none}
+body[data-mode=room] #roomUI{display:block}
+#rmHint{text-align:center;font-size:13px;color:var(--pale);margin-bottom:8px;text-shadow:0 2px 8px rgba(20,26,64,.9);transition:opacity .4s}
+#rmHint.off{opacity:0}
+.tagcard{max-width:520px;margin:0 auto;padding:13px 14px 12px;border-radius:22px;background:var(--panel);border:2px solid rgba(255,192,97,.55);box-shadow:0 14px 34px rgba(20,26,64,.5);pointer-events:auto}
+.trow{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.unit{display:inline-block;padding:4px 12px;border-radius:999px;background:var(--orange);font-size:14px;font-weight:900}
+.badge1{display:inline-flex;align-items:center;gap:3px;padding:4px 11px;border-radius:999px;background:linear-gradient(135deg,#ffe3a6,#ffc061 55%,#f4ae6e);color:var(--navy);font-size:14px;font-weight:900;box-shadow:0 0 0 2px rgba(255,227,166,.5),0 4px 14px rgba(255,192,97,.45)}
+.badge1::before{content:"★";font-size:12px}
+.badge1[hidden]{display:none}
+.dayin{margin-left:auto;font-size:13px;color:var(--pale)}
+.rname{margin-top:8px;white-space:nowrap;font-size:25px;font-weight:900;letter-spacing:-.03em;line-height:1.2}
+.rname .nim{font-weight:700;color:var(--pale)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chip{display:inline-block;max-width:100%;white-space:nowrap;padding:4px 12px;border-radius:999px;border:2px solid var(--gold);background:rgba(255,192,97,.14);font-size:15px;font-weight:900}
+.rbtns{display:grid;grid-template-columns:1fr 1.5fr 1fr;gap:6px;margin-top:10px}
+
+/* 버튼 */
+.btn{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;min-height:50px;margin-top:8px;padding:0 10px;border-radius:15px;border:2px solid var(--line);background:var(--indigo);font-size:16px;font-weight:900;letter-spacing:-.02em;text-decoration:none;color:#fff;text-align:center}
+.btn.sm{margin-top:0;font-size:14px;min-height:48px;white-space:nowrap}
+.btn.ghost{background:transparent;border-color:rgba(255,227,166,.35);color:var(--pale)}
+
+/* 창 */
+#veil{position:fixed;inset:0;z-index:30;background:rgba(20,26,64,.55);opacity:0;pointer-events:none;transition:opacity .25s}
+#veil.on{opacity:1;pointer-events:auto}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:40;max-width:520px;margin:0 auto;max-height:82%;overflow:auto;padding:22px 18px calc(18px + var(--safeB));border-radius:24px 24px 0 0;background:var(--navy);border-top:2px solid var(--gold);box-shadow:0 -12px 40px rgba(20,26,64,.6);transform:translateY(105%);transition:transform .28s cubic-bezier(.2,.8,.2,1);visibility:hidden}
+.sheet.on{transform:none;visibility:visible}
+.topsheet{position:fixed;left:0;right:0;top:0;z-index:40;max-width:520px;margin:0 auto;padding:calc(var(--safeT) + 12px) 14px 14px;border-radius:0 0 24px 24px;background:var(--navy);border-bottom:2px solid var(--gold);box-shadow:0 12px 40px rgba(20,26,64,.6);transform:translateY(-105%);transition:transform .28s cubic-bezier(.2,.8,.2,1);visibility:hidden}
+.topsheet.on{transform:none;visibility:visible}
+.x{position:absolute;right:10px;top:10px;width:48px;height:48px;border-radius:50%;border:0;background:rgba(255,255,255,.08);font-size:18px;color:var(--pale)}
+.sheet h2{margin:0 48px 10px 0;font-size:21px;font-weight:900;letter-spacing:-.03em}
+.sheet p{margin:8px 0;font-size:15px;line-height:1.5;color:#fff}
+.sheet .big{font-size:18px;font-weight:900;line-height:1.45;letter-spacing:-.02em}
+.sheet .muted,.muted{color:var(--pale);opacity:.85;font-size:14px}
+.notes{margin:10px 0 4px;padding-left:18px;font-size:14px;line-height:1.6;color:var(--pale)}
+.cmt{display:flex;align-items:center;gap:12px;margin:12px 0;padding:12px 16px;border-radius:18px;background:rgba(255,255,255,.06);border:2px solid var(--gold)}
+.cmt .av{width:40px;height:40px;flex:none;border-radius:50%;background:linear-gradient(135deg,var(--orange),var(--gold));box-shadow:inset 0 0 0 4px var(--navy)}
+.cmt .who{font-size:12px;color:var(--pale)}
+.cmt .txt{font-size:19px;font-weight:900}
+.unitchip{display:inline-block;padding:4px 12px;border-radius:999px;background:var(--dark);border:2px solid var(--gold);font-size:14px;font-weight:900;margin-bottom:8px}
+.game{display:flex;align-items:center;gap:12px;min-height:62px;margin-top:8px;padding:10px 14px;border-radius:16px;background:rgba(255,255,255,.05);border:2px solid rgba(255,227,166,.2)}
+.game .ge{font-size:28px}
+.game b{display:block;font-size:17px;font-weight:900}
+.game small{display:block;font-size:13px;color:var(--pale)}
+.game .soon{margin-left:auto;padding:4px 10px;border-radius:999px;background:rgba(255,192,97,.16);border:1.5px solid var(--gold);font-size:12px;font-weight:900;color:var(--gold);white-space:nowrap}
+.linkbox{width:100%;min-height:48px;margin-top:6px;padding:0 12px;border-radius:12px;border:2px solid var(--gold);background:var(--dark);color:#fff;font:inherit;font-size:16px;-webkit-user-select:text;user-select:text}
+
+/* 내 집 찾기 */
+.sbar{display:flex;gap:8px;align-items:center}
+.sbar .x{position:static;flex:none}
+#q{flex:1;min-width:0;height:50px;padding:0 16px;border-radius:14px;border:2px solid var(--gold);background:var(--dark);color:#fff;font:inherit;font-size:17px;font-weight:700;outline:none;-webkit-user-select:text;user-select:text}
+#q::placeholder{color:rgba(255,227,166,.55)}
+#results{max-height:min(56vh,440px);overflow:auto;margin-top:8px;-webkit-overflow-scrolling:touch}
+.rhead{margin:10px 4px 2px;font-size:13px;color:var(--pale)}
+.res{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;width:100%;min-height:56px;margin-top:6px;padding:8px 14px;border-radius:14px;border:1.5px solid rgba(255,227,166,.22);background:rgba(255,255,255,.05);text-align:left}
+.res b{font-size:17px;font-weight:900;word-break:break-all}
+.res b em{color:var(--gold)}
+.res span{margin-top:2px;font-size:13px;color:var(--pale)}
+.empty{margin:14px 4px 6px;font-size:15px;line-height:1.55;color:var(--pale)}
+
+/* 알림 · 불러오기 */
+#toast{position:fixed;left:50%;top:calc(var(--safeT) + 56px);z-index:50;width:max-content;max-width:88vw;padding:10px 18px;border-radius:20px;background:var(--panel);border:2px solid var(--gold);font-size:14px;font-weight:900;line-height:1.45;text-align:center;white-space:pre-line;opacity:0;transform:translate(-50%,-8px);transition:opacity .25s,transform .25s;pointer-events:none}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+#loading{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;background:linear-gradient(180deg,#141a40 0%,#2c2b66 38%,#6b4580 66%,#e07f63 88%,#f4ae6e 100%);transition:opacity .5s}
+#loading.done{opacity:0;pointer-events:none}
+.lbox{text-align:center}
+.lname{font-size:34px;font-weight:900;letter-spacing:-.04em}
+.lmsg{margin-top:8px;font-size:16px;color:var(--pale);line-height:1.5}
+.lmsg small{font-size:13px}
+.lmsg a{color:var(--gold);font-weight:900}
+.lbar{width:150px;height:8px;margin:16px auto 0;border-radius:99px;background:rgba(255,227,166,.2);overflow:hidden}
+.lbar i{display:block;width:40%;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--orange),var(--gold));animation:lb 1.1s ease-in-out infinite}
+@keyframes lb{0%{transform:translateX(-110%)}100%{transform:translateX(260%)}}
+
+/* 단지 장소 이름표 (가까이 가면 이름까지, 조금 멀면 이모지만, 멀면 숨겨요) */
+#plabels{position:fixed;inset:0;z-index:6;pointer-events:none;display:none;overflow:hidden}
+body[data-mode=explore] #plabels{display:block}
+.plabel{position:absolute;left:0;top:0;display:flex;align-items:center;gap:4px;height:32px;padding:0 11px 0 7px;border-radius:999px;border:2px solid var(--line);background:var(--panel);font-size:13px;font-weight:900;white-space:nowrap;pointer-events:auto;box-shadow:0 4px 12px rgba(20,26,64,.4);transition:opacity .2s}
+.plabel::before{content:"";position:absolute;inset:-9px -6px}
+.plabel::after{content:"";position:absolute;left:50%;bottom:-8px;margin-left:-6px;border:6px solid transparent;border-top-color:var(--gold);border-bottom:0}
+.plabel i{font-style:normal;font-size:16px;line-height:1}
+.plabel.dot{width:32px;padding:0;justify-content:center}
+.plabel.dot span{display:none}
+.plabel.off{opacity:0;pointer-events:none}
+
+/* 미니게임: 위쪽 점수판 · 문제 배너 · 3,2,1 */
+#hud{position:fixed;left:0;right:0;top:0;z-index:20;display:none;padding:calc(var(--safeT) + 8px) 10px 0;pointer-events:none}
+body[data-mode=game] #hud{display:block}
+body[data-mode=game] #top{display:none}
+.hrow{display:flex;align-items:center;gap:5px;max-width:520px;margin:0 auto}
+#gPause,#gSound{pointer-events:auto;flex:none;width:48px;height:48px;border-radius:50%;border:2px solid var(--line);background:var(--panel);font-size:17px;color:var(--pale)}
+#gSound{font-size:19px}
+#gSound.off{opacity:.62}
+.hpill{display:inline-flex;align-items:center;gap:4px;height:42px;padding:0 10px;border-radius:999px;border:2px solid var(--line);background:var(--panel);font-size:15px;font-weight:900;white-space:nowrap}
+.hpill b{font-size:19px;font-weight:900;font-variant-numeric:tabular-nums}
+#gTimeP.low{border-color:var(--orange);color:var(--orange)}
+#gTimeP.low b{animation:blink 1s steps(2) infinite}
+#gScoreP{margin-left:auto}
+#gScoreP b{color:var(--gold)}
+#gScoreP.pop{animation:pop .3s}
+#gScoreP.down{animation:shake .3s}
+.combo{display:none;align-items:center;height:32px;padding:0 8px;border-radius:999px;background:var(--orange);font-size:14px;font-weight:900;white-space:nowrap}
+.combo.on{display:inline-flex}
+.combo.pop{animation:pop .3s}
+.gbanner{max-width:520px;min-height:76px;margin:8px auto 0;padding:9px 12px 8px;border-radius:20px;border:2px solid var(--gold);background:var(--panel);text-align:center;box-shadow:0 10px 26px rgba(20,26,64,.45)}
+.gbanner .gb{display:block;font-size:26px;font-weight:900;letter-spacing:-.03em;line-height:1.25;white-space:nowrap}
+.gbanner .gs{display:block;margin-top:3px;font-size:14px;color:var(--pale);min-height:18px}
+.gbanner.pop{animation:pop .35s}
+.gbanner.shake{animation:shake .35s}
+#gCount{position:fixed;left:0;right:0;top:42%;z-index:25;text-align:center;pointer-events:none;font-size:112px;font-weight:900;line-height:1;letter-spacing:-.04em;color:var(--gold);text-shadow:0 6px 0 rgba(20,26,64,.55),0 12px 36px rgba(20,26,64,.8);transform:translateY(-50%)}
+#gCount.start{font-size:70px}
+#gCount.end{font-size:84px;color:var(--orange)}
+#gCount.go{animation:cnt .8s ease-out both}
+#gfx{position:fixed;inset:0;z-index:15;pointer-events:none;overflow:hidden;display:none}
+body[data-mode=game] #gfx{display:block}
+.flab,.clab{position:absolute;left:0;top:0;font-size:12px;font-weight:900;color:var(--pale);text-shadow:0 1px 4px rgba(20,26,64,.95),0 0 2px rgba(20,26,64,.9);white-space:nowrap;transition:opacity .15s}
+.flab span{display:block;transform:translate(-100%,-50%)}
+.clab span{display:block;transform:translate(-50%,0)}
+#gfx.moving .flab,#gfx.moving .clab{opacity:0}
+.gpop,.gbub,.gspark{position:absolute}
+.gpop{padding:3px 11px 4px;border-radius:14px;border:2px solid var(--gold);background:var(--navy);font-size:22px;font-weight:900;line-height:1.1;color:var(--gold);text-align:center;white-space:nowrap;box-shadow:0 4px 14px rgba(20,26,64,.6);animation:up .9s ease-out forwards}
+.gpop small{display:block;font-size:11px;color:var(--pale)}
+.gpop.bad{border-color:var(--orange);color:var(--orange)}
+.gbub{padding:7px 13px;border-radius:16px;background:var(--cream);color:var(--navy);font-size:15px;font-weight:900;white-space:nowrap;box-shadow:0 6px 18px rgba(20,26,64,.5);animation:bub 1.5s ease-out forwards}
+.gbub b{color:var(--plum)}
+.gbub small{font-size:12px;color:var(--plum)}
+.gspark{width:60px;height:60px;margin-top:-30px;border-radius:50%;border:4px solid var(--gold);box-shadow:0 0 18px var(--gold);animation:spark .55s ease-out forwards}
+.gring{position:absolute;left:0;top:0;border:3px solid var(--orange);border-radius:8px;box-shadow:0 0 0 3px var(--navy),0 0 18px var(--orange);animation:ring 1s ease-in-out infinite;display:none}
+.gring i{position:absolute;left:50%;bottom:100%;margin-bottom:9px;padding:3px 9px;border-radius:10px;background:var(--orange);font-style:normal;font-size:13px;font-weight:900;white-space:nowrap;transform:translateX(-50%);animation:bob .8s ease-in-out infinite}
+.gring i::after{content:"";position:absolute;left:50%;top:100%;margin-left:-5px;border:5px solid transparent;border-top-color:var(--orange);border-bottom:0}
+@keyframes pop{40%{transform:scale(1.12)}}
+@keyframes shake{20%{transform:translateX(-8px)}40%{transform:translateX(7px)}60%{transform:translateX(-5px)}80%{transform:translateX(3px)}}
+@keyframes up{0%{opacity:0;transform:translateY(8px) scale(.7)}20%{opacity:1;transform:translateY(0) scale(1.1)}100%{opacity:0;transform:translateY(-44px) scale(1)}}
+@keyframes bub{0%{opacity:0;transform:translateY(8px) scale(.85)}12%{opacity:1;transform:none}75%{opacity:1}100%{opacity:0;transform:translateY(-14px)}}
+@keyframes spark{0%{opacity:1;transform:scale(.3)}100%{opacity:0;transform:scale(1.6)}}
+@keyframes ring{50%{opacity:.55}}
+@keyframes bob{50%{transform:translate(-50%,-5px)}}
+@keyframes blink{50%{opacity:.35}}
+@keyframes cnt{0%{opacity:0;transform:translateY(-50%) scale(1.6)}25%{opacity:1;transform:translateY(-50%) scale(1)}100%{opacity:1;transform:translateY(-50%) scale(.94)}}
+
+/* 미니게임 카드 (시작 · 일시정지 · 결과) */
+.gcard{text-align:center}
+.gcard h2{margin:0 48px 8px}
+.gemoji{font-size:44px;line-height:1;margin:2px 0 6px}
+.gcard .notes{text-align:left}
+.notes b{color:#fff}
+.bestline{margin:12px 0 4px;padding:11px 12px;border-radius:14px;background:rgba(255,192,97,.12);border:1.5px solid rgba(255,192,97,.45);font-size:16px}
+.bestline b{color:var(--gold);font-weight:900}
+.rscore{margin:4px 0 2px;font-size:22px;font-weight:900}
+.rscore b{font-size:64px;letter-spacing:-.04em;line-height:1;color:var(--gold)}
+.rbest{display:inline-block;margin:4px 0 8px;padding:6px 14px;border-radius:999px;background:rgba(255,255,255,.07);font-size:15px;color:var(--pale)}
+.rbest.new{background:linear-gradient(135deg,#ffe3a6,#ffc061 55%,#f4ae6e);color:var(--navy)}
+.rbest small{font-size:12px}
+.rstats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:6px 0 4px}
+.rstats span{display:flex;flex-direction:column;gap:2px;padding:9px 4px;border-radius:14px;background:rgba(255,255,255,.06);font-size:12px;color:var(--pale)}
+.rstats b{font-size:19px;color:#fff}
+button.game{width:100%;text-align:left}
+.game.on{border-color:var(--gold);background:rgba(255,192,97,.12)}
+.game .go{margin-left:auto;padding:7px 12px;border-radius:999px;background:var(--orange);font-size:13px;font-weight:900;white-space:nowrap}
+
+/* 장소 창 (관리사무소 공지판 · 공사장) */
+.stat3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:10px 0}
+.stat3 div{display:flex;flex-direction:column;align-items:center;padding:10px 4px;border-radius:14px;background:rgba(255,255,255,.06)}
+.stat3 b{font-size:24px;font-weight:900;color:var(--gold)}
+.stat3 small{font-size:12px;color:var(--pale)}
+.nbox{margin:10px 0;padding:12px 14px;border-radius:16px;background:rgba(255,255,255,.05);border:1.5px solid rgba(255,227,166,.22)}
+.nbox .nt{font-size:16px;font-weight:900}
+.nbox .ns{margin-top:6px;font-size:13px;line-height:1.5;color:var(--pale)}
+.pbar{height:12px;margin:8px 0 4px;border-radius:99px;background:var(--dark);overflow:hidden;border:1.5px solid rgba(255,192,97,.35)}
+.pbar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--orange),var(--gold))}
+.mlist{list-style:none;margin:8px 0;padding:0}
+.mlist li{display:flex;justify-content:space-between;align-items:center;padding:9px 4px;border-bottom:1px solid rgba(255,227,166,.12);font-size:15px;color:var(--pale)}
+.mlist li.done{color:#fff}
+.mlist li b{font-size:13px;color:var(--gold)}
+
+/* 분리수거 화면 (물건 · 통 5개) · 길고양이 힌트 버튼 */
+#rc{position:fixed;left:0;top:0;width:100%;height:100%;z-index:14;display:none;touch-action:none}
+body[data-mode=game][data-game=recycle] #rc{display:block}
+#gHint{position:fixed;left:50%;bottom:calc(var(--menuH) + 12px);z-index:16;display:none;min-height:48px;padding:0 18px;border-radius:999px;border:2px solid var(--gold);background:var(--orange);font-size:15px;font-weight:900;white-space:nowrap;transform:translateX(-50%);box-shadow:0 8px 20px rgba(20,26,64,.45)}
+body[data-mode=game][data-game=cats] #gHint{display:block}
+.gtap{position:absolute;width:28px;height:28px;border-radius:50%;border:3px solid var(--pale);opacity:.8;animation:spark .4s ease-out forwards}
+
+/* 단지 미션: 목표 · 친구 기록 · 모두 클리어 · 단계 길 */
+.goalbox{margin:10px 0 4px;padding:11px 12px;border-radius:14px;background:rgba(255,122,69,.12);border:1.5px solid rgba(255,122,69,.55);font-size:15px;line-height:1.4}
+.goalbox small{display:block;margin-top:3px;font-size:13px;color:var(--pale)}
+.goalbox.ok{background:rgba(91,143,116,.22);border-color:#5b8f74}
+.goalbox.no em{color:var(--orange)}
+.vsline{margin:8px 0 2px;padding:9px 12px;border-radius:14px;background:rgba(107,69,128,.35);border:1.5px solid rgba(255,227,166,.3);font-size:15px}
+.vsline b{color:var(--gold)}
+.finalbox{margin:12px 0 4px;padding:16px 12px 14px;border-radius:18px;background:linear-gradient(160deg,rgba(255,192,97,.22),rgba(224,127,99,.22));border:2px solid var(--gold);text-align:center}
+.finalbox .fb1{font-size:21px;font-weight:900;letter-spacing:-.03em}
+.finalbox .fb2{margin-top:6px;font-size:14px;line-height:1.5;color:var(--pale)}
+.fstamps{display:flex;justify-content:center;gap:10px;margin-top:10px}
+.fstamps span{display:flex;flex-direction:column;align-items:center;justify-content:center;width:58px;height:58px;border-radius:50%;background:var(--navy);border:2px solid var(--gold);font-size:24px;line-height:1}
+.fstamps small{margin-top:3px;font-size:10px;color:var(--gold)}
+.btn.big2{min-height:58px;font-size:19px}
+.btn.sm2{min-height:48px;font-size:14px;background:transparent;border-color:rgba(255,227,166,.35);color:var(--pale)}
+.spath{display:flex;align-items:center;justify-content:center;margin:12px 0 6px}
+.spath span{display:flex;flex-direction:column;align-items:center;justify-content:center;width:56px;height:56px;border-radius:50%;background:rgba(255,255,255,.06);border:2px dashed rgba(255,227,166,.3);font-size:22px;line-height:1;opacity:.55}
+.spath span.open{opacity:1;border:2px solid var(--orange)}
+.spath span.done{opacity:1;border:2px solid var(--gold);background:rgba(255,192,97,.15)}
+.spath small{margin-top:3px;font-size:10px;color:var(--pale)}
+.spath i{flex:0 1 28px;height:3px;margin:0 4px;border-radius:2px;background:rgba(255,227,166,.3)}
+.game.locked{opacity:.6}
+.muted.center{text-align:center;margin-top:12px}
+.hprog{margin-left:4px;padding:3px 9px;border-radius:999px;background:rgba(255,192,97,.18);border:1.5px solid var(--gold);font-size:13px;color:var(--gold)}
+@media (prefers-reduced-motion:reduce){.lbar i{animation:none;width:100%}.sheet,.topsheet,#toast{transition:none}.gring,.gring i,#gTimeP.low b{animation:none}}
+</style>
 <script src="config.js"></script>
 <script src="data/residents.js"></script>
 <script src="data/excluded.js"></script>
 <script src="js/apt-core.js"></script>
-
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&display=swap" media="print" onload="this.media='all'">
-
-<style>
-:root{
-  --ink:#2a2420;--muted:#8a7d71;--accent:#ff6b4a;--accent-2:#ffb547;--ok:#1fb260;
-  --facade:#fff5e6;--facade-2:#f7e6cc;--slab:#e9d3b2;--pillar:#ff8a65;--frame:#ffffff;--sill:#e4c9a1;
-  --plate:rgba(255,255,255,.85);--plate-ink:#2a2420;
-  --panel:rgba(255,255,255,.9);--panel-ink:#2a2420;--field:#f3ede6;
-  --grass:#7ccc58;--grass-2:#5fb243;--walk:#ddd5c9;--walk-2:#d2c9bb;
-  /* 입체감(2.5D): 빛은 왼쪽 위에서 와요 → 오른쪽 옆면·아래쪽이 어두워요. --side × --dz = 깊이(옆으로 16px, 위로 10px) */
-  --side:16px;--dz:10px;--pw:9px;
-  --side-wall:#e7d4b8;--side-pillar:#e5704d;--side-slab:#d9c3a1;--side-win:rgba(120,88,55,.2);
-  --deck:#efe0c8;--cap:#fffaf2;--par-side:#dcc5a1;--slab-hi:#fff9ef;--ledge:rgba(110,70,25,.14);
-  --pillar-hi:#ffae8d;--pillar-dk:#f2754f;--pillar-sd:#d45d3c;
-  --shade-top:rgba(255,255,255,.42);--shade-bot:rgba(120,75,20,.1);--rc:rgba(80,45,10,.16);
-  --hill-1:#c3e1dc;--hill-2:#aed6c9;--city:#b3cde0;--city-w:rgba(255,255,255,.5);--tree:#86c86c;
-  --far1:#cde7d6;--far2:#b9dfbf;--meadow:#a2d585;--bal-n:rgba(175,145,112,.5);--bal-floor:#e2cba8;
-  --font:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR","Malgun Gothic","맑은 고딕",system-ui,sans-serif;
-  --fun:"Jua",-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic","맑은 고딕",sans-serif;
-  --emoji:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji","Twemoji Mozilla",sans-serif;
-}
-.app.night{
-  --facade:#4b4570;--facade-2:#3f3a62;--slab:#35305a;--pillar:#d9604a;--frame:#2e2a4a;--sill:#262243;
-  --plate:rgba(24,22,48,.75);--plate-ink:#f3efff;
-  --panel:rgba(22,26,54,.86);--panel-ink:#f1f0ff;--field:rgba(255,255,255,.1);
-  --grass:#2f6b3a;--grass-2:#24552e;--walk:#4a4660;--walk-2:#3f3b55;
-  --side-wall:#34305a;--side-pillar:#b04a37;--side-slab:#2a2650;--side-win:rgba(255,214,130,.2);
-  --deck:#433d6c;--cap:#5a5388;--par-side:#2d2851;--slab-hi:#57507f;--ledge:rgba(5,0,25,.28);
-  --pillar-hi:#e9866f;--pillar-dk:#c4513d;--pillar-sd:#9c3d2d;
-  --shade-top:rgba(255,255,255,.07);--shade-bot:rgba(5,0,25,.2);--rc:rgba(60,25,0,.22);
-  --hill-1:#262f5e;--hill-2:#212955;--city:#1c234d;--city-w:rgba(255,255,255,.05);--tree:#153636;
-  --far1:#222b52;--far2:#1f3343;--meadow:#1d3f35;--bal-n:rgba(255,255,255,.17);--bal-floor:#2f2a52;
-}
-*{box-sizing:border-box;margin:0;padding:0}
-html,body{height:100%}
-body{
-  font-family:var(--font);color:var(--ink);
-  background:radial-gradient(900px 600px at 15% 0%,#ffe3cf 0%,transparent 60%),radial-gradient(900px 700px at 100% 100%,#dce6ff 0%,transparent 60%),#f2ede7;
-  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;
-  overflow:hidden;-webkit-tap-highlight-color:transparent;-webkit-font-smoothing:antialiased;
-}
-button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
-button:focus-visible,[tabindex]:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #5b8cff;outline-offset:2px}
-.fun{font-family:var(--fun);font-weight:800;font-synthesis:none}
-.app{position:relative;width:100%;height:100%;height:100dvh;overflow:hidden;overflow:clip;isolation:isolate;background:#9fd8ff;user-select:none;-webkit-user-select:none}
-input,textarea{user-select:text;-webkit-user-select:text}
-.hint{display:none;font-size:13px;color:#7a6e63;text-align:center;line-height:1.6;padding:0 16px}
-.hint b{color:#ff6b4a}
-@media (min-width:600px) and (min-height:600px){
-  .app{width:412px;height:min(880px,calc(100dvh - 96px));border-radius:42px;box-shadow:0 0 0 10px #1c1a21,0 0 0 12px #44404b,0 30px 70px rgba(50,30,10,.35)}
-  .hint{display:block}
-}
-
-/* ---------- 하늘 ---------- */
-.sky{position:absolute;inset:0;z-index:-1;overflow:hidden;background:linear-gradient(180deg,#6cc1ff 0%,#a9dcff 42%,#ffeccc 100%);transition:background .8s}
-.night .sky{background:linear-gradient(180deg,#081232 0%,#17265a 50%,#3a3470 100%)}
-.sun,.moon{position:absolute;left:20px;top:calc(var(--hdr,120px) + 10px);font-size:46px;line-height:1;font-family:var(--emoji);transition:opacity .8s,transform .8s}
-.sun{filter:drop-shadow(0 0 20px rgba(255,190,40,.9));animation:spin 30s linear infinite}
-.moon{opacity:0;transform:translateY(20px);filter:drop-shadow(0 0 16px rgba(255,240,180,.7))}
-.night .sun{opacity:0;transform:translateY(20px)}
-.night .moon{opacity:1;transform:none}
-.stars{position:absolute;inset:0;opacity:0;transition:opacity .8s;
-  background-image:radial-gradient(1.6px 1.6px at 12% 18%,#fff 50%,transparent 51%),radial-gradient(1.2px 1.2px at 30% 34%,#fff 50%,transparent 51%),radial-gradient(1.8px 1.8px at 72% 22%,#fff 50%,transparent 51%),radial-gradient(1.2px 1.2px at 85% 46%,#fff 50%,transparent 51%),radial-gradient(1.4px 1.4px at 46% 12%,#fff 50%,transparent 51%),radial-gradient(1.2px 1.2px at 60% 56%,#fff 50%,transparent 51%),radial-gradient(1.6px 1.6px at 20% 62%,#fff 50%,transparent 51%),radial-gradient(1.2px 1.2px at 90% 76%,#fff 50%,transparent 51%),radial-gradient(1.3px 1.3px at 8% 84%,#fff 50%,transparent 51%),radial-gradient(1.5px 1.5px at 54% 30%,#fff 50%,transparent 51%);
-  animation:twinkle 2.6s ease-in-out infinite alternate}
-.night .stars{opacity:1}
-.cloud{position:absolute;left:0;width:84px;height:26px;border-radius:26px;background:#fff;opacity:.92;animation:drift 46s linear infinite;transition:opacity .8s}
-.cloud::before,.cloud::after{content:"";position:absolute;border-radius:50%;background:inherit}
-.cloud::before{width:40px;height:40px;left:12px;top:-20px}
-.cloud::after{width:30px;height:30px;left:40px;top:-12px}
-.c1{top:calc(var(--hdr,120px) + 74px);animation-duration:52s;animation-delay:-8s}
-.c2{top:calc(var(--hdr,120px) + 196px);scale:.7;animation-duration:40s;animation-delay:-30s}
-.c3{top:calc(var(--hdr,120px) + 300px);animation-duration:64s;animation-delay:-45s;opacity:.75}
-.night .cloud{opacity:.1}
-@keyframes drift{from{transform:translateX(-130px)}to{transform:translateX(480px)}}
-@keyframes spin{to{rotate:360deg}}
-@keyframes twinkle{to{filter:brightness(.55)}}
-/* 먼 풍경: 언덕 · 먼 건물 · 나무 줄. 지평선은 화면 가운데, 스크롤하면 먼 것일수록 천천히 움직여요 (JS: 시차) */
-.bg{position:absolute;left:0;right:0;bottom:50%;height:0}
-.bgl{position:absolute;left:0;right:0;will-change:transform}
-.bgl svg{position:absolute;left:0;top:0;display:block;width:100%;height:100%}
-.bgl::after{content:"";position:absolute;left:0;right:0;top:calc(100% - 1px);height:100vh;background:var(--ext)}
-.bg-hills{bottom:-10px;height:96px;--ext:var(--far1)}
-.bg-city{bottom:-18px;height:118px;--ext:var(--far2)}
-.bg-trees{bottom:-36px;height:30px;--ext:linear-gradient(var(--meadow),var(--grass) 45%)}
-.bg-hills .h1{fill:var(--hill-1)}.bg-hills .h2{fill:var(--hill-2)}
-.bg-city .cb{fill:var(--city)}.bg-city .cw{fill:var(--city-w)}.bg-city .cl{fill:#ffd36b;opacity:0}
-.night .bg-city .cl{opacity:.8}
-.bg-trees path{fill:var(--tree)}
-
-/* ---------- 위쪽: 세대수 + 내 집 찾기 ---------- */
-.top{position:absolute;z-index:20;left:0;right:0;top:0;padding:calc(10px + env(safe-area-inset-top)) 14px 11px;background:var(--panel);color:var(--panel-ink);backdrop-filter:blur(12px) saturate(1.2);-webkit-backdrop-filter:blur(12px) saturate(1.2);border-radius:0 0 22px 22px;box-shadow:0 6px 24px rgba(30,20,10,.1);transition:background .6s,color .6s}
-.row1{display:flex;align-items:center;gap:9px}
-.logo{width:40px;height:40px;flex:none;display:grid;place-items:center;border-radius:13px;background:linear-gradient(135deg,var(--accent),var(--accent-2));font-size:22px;font-family:var(--emoji);box-shadow:0 3px 0 rgba(0,0,0,.12)}
-.brand{flex:1;min-width:0}
-.t1{display:flex;align-items:center;gap:6px;font-size:21px;line-height:1.15;white-space:nowrap}
-.t1 .dong{font-family:var(--font);font-size:11px;font-weight:800;padding:2px 6px;border-radius:6px;background:var(--ink);color:#fff}
-.night .t1 .dong{background:#fff;color:#1b1f3d}
-.t2{font-size:11.5px;opacity:.65;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.t2.admin{opacity:1;color:var(--accent);font-weight:800}
-.count{flex:none;text-align:right;line-height:1}
-.count .lbl{font-size:10.5px;font-weight:800;opacity:.6}
-.count .big{display:inline-block;font-size:28px;color:var(--accent);margin-top:2px}
-.count .big.bump{animation:bump .55s cubic-bezier(.2,1.6,.4,1)}
-.count .cu{font-size:13px;font-weight:800;margin-left:1px}
-.count .sub{font-size:10.5px;font-weight:700;opacity:.6;margin-top:3px}
-@keyframes bump{40%{transform:scale(1.4)}}
-.iconbtn{width:38px;height:38px;flex:none;border-radius:12px;background:rgba(127,127,127,.14);font-size:18px;font-family:var(--emoji)}
-.search{position:relative;margin-top:10px;display:flex;align-items:center;gap:8px;height:44px;padding:0 6px 0 12px;border-radius:14px;background:var(--field);border:2px solid transparent;transition:border-color .2s,background .2s}
-.search:focus-within{border-color:var(--accent);background:#fff}
-.night .search:focus-within{background:rgba(255,255,255,.16)}
-.search .si{font-size:16px;font-family:var(--emoji)}
-.search input{flex:1;min-width:0;height:100%;border:0;outline:0;background:none;font:inherit;font-size:16px;color:inherit}
-.search input::placeholder{color:inherit;opacity:.5}
-.search input::-webkit-search-cancel-button{display:none}
-.qclear{width:30px;height:30px;border-radius:9px;font-size:13px;opacity:.55;display:none}
-.search.has .qclear{display:block}
-.results{position:absolute;left:14px;right:14px;top:calc(100% + 6px);background:#fff;color:#2a2420;border-radius:16px;box-shadow:0 14px 40px rgba(20,10,0,.24);overflow:auto;max-height:46vh}
-.results[hidden]{display:none}
-.ri{display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;text-align:left;border-bottom:1px solid #f0e8de}
-.ri:last-child{border-bottom:0}
-.ri:active,.ri:hover{background:#fff4ee}
-.ri .re{width:32px;flex:none;font-size:24px;text-align:center;font-family:var(--emoji)}
-.ri .rt{flex:1;min-width:0}
-.ri .rt b{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ri .rt small{display:block;font-size:12px;color:#8a7d71;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ri .rn{flex:none;font-size:12px;font-weight:800;color:#fff;background:var(--accent);border-radius:8px;padding:3px 7px}
-.rmore{padding:9px;text-align:center;font-size:12px;color:#8a7d71}
-.rnone{padding:16px;text-align:center;font-size:14px;line-height:1.5;color:#6a5f55}
-.rnone small{display:block;color:#a09486}
-
-/* ---------- 장면 & 건물 ---------- */
-.scene{position:absolute;inset:0;z-index:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:none;overscroll-behavior:contain;overflow-anchor:none}
-.scene::-webkit-scrollbar{display:none}
-.stage{min-height:100%;display:flex;flex-direction:column;justify-content:flex-end;padding-top:calc(var(--hdr,120px) + 24px)}
-.tower{position:relative;left:calc(var(--side) / -2);width:calc(100% - 52px);max-width:380px;margin:0 auto;--per:3}
-/* 주민 0명일 때만: 건물 위 하늘 가운데 안내 카드 */
-.vacancy{align-self:center;margin:auto 16px;max-width:330px;padding:16px 24px 15px;border-radius:22px;background:var(--panel);color:var(--panel-ink);text-align:center;box-shadow:0 10px 28px rgba(40,30,20,.16);transition:background .6s,color .6s}
-.vacancy[hidden]{display:none}
-.vacancy:not([hidden]) + .tower{margin-top:14px}
-.vacancy .ve{font-family:var(--emoji);font-size:30px;line-height:1;margin-bottom:6px}
-.vacancy b{display:block;font-size:22px;line-height:1.25}
-.vacancy span{display:block;margin-top:3px;font-size:16px;font-weight:800;color:var(--accent)}
-.vacancy small{display:block;margin-top:8px;font-size:12px;line-height:1.45;opacity:.68}
-.night .vacancy span{color:#ffb547}
-@media (max-height:720px){.vacancy{padding:11px 20px 10px}.vacancy .ve{display:none}.vacancy small{margin-top:5px}}
-
-.roof{position:relative;height:92px}
-/* 옥상 난간: 앞면 + 윗면(옥상 바닥, 위로 기울임) + 오른쪽 옆면. z-index 1 → 바로 아래층 옆벽보다 앞 */
-.parapet{position:absolute;z-index:1;left:-7px;right:-7px;bottom:0;height:15px;border-radius:2px 2px 0 0;background:linear-gradient(var(--cap) 0 2px,var(--facade-2) 2px calc(100% - 4px),var(--slab) calc(100% - 4px));transition:background .6s}
-.parapet::before{content:"";position:absolute;left:0;right:0;bottom:100%;height:var(--dz);background:linear-gradient(0deg,var(--cap) 0 2px,var(--deck) 2px calc(100% - 1.5px),var(--cap) calc(100% - 1.5px));transform:skewX(-58deg);transform-origin:0 100%}
-.parapet::after{content:"";position:absolute;left:100%;top:0;bottom:0;width:var(--side);background:linear-gradient(rgba(255,255,255,.14) 0 2px,transparent 2px),var(--par-side);transform:skewY(-32deg);transform-origin:0 0}
-/* 간판: 오른쪽 위로 두께 + 옥상 바닥에 지는 그림자 */
-.sign{position:absolute;left:50%;bottom:15px;transform:translateX(-50%);z-index:2;white-space:nowrap;font-size:19px;padding:5px 14px 4px;border-radius:12px;background:#fff;color:#2a2420;border:3px solid #2a2420;box-shadow:1px -1px 0 #2a2420,2px -1px 0 #2a2420,3px -2px 0 #2a2420,4px -2px 0 #2a2420}
-.sign::after{content:"";position:absolute;left:calc(100% + 5px);bottom:-3px;width:26px;height:7px;background:linear-gradient(90deg,rgba(60,35,10,.2),rgba(60,35,10,0));transform:skewX(-58deg);transform-origin:0 100%}
-.sign .pin{font-family:var(--emoji);font-size:.85em}
-.night .sign{box-shadow:1px -1px 0 #2a2420,2px -1px 0 #2a2420,3px -2px 0 #2a2420,4px -2px 0 #2a2420,0 0 26px rgba(255,214,120,.55)}
-.bubble{position:absolute;right:0;bottom:58px;z-index:2;font-size:11.5px;font-weight:800;line-height:1.3;padding:6px 10px;border-radius:12px;background:#fff;color:#2a2420;box-shadow:0 4px 12px rgba(0,0,0,.12);white-space:nowrap;animation:bob 2.4s ease-in-out infinite;transition:opacity .3s}
-.constructing .bubble{opacity:0}
-.bubble::after{content:"";position:absolute;right:18px;bottom:-6px;border:6px solid transparent;border-top-color:#fff;border-bottom:0}
-/* 물탱크: 원통 음영 + 둥근 뚜껑 + 옥상 바닥 그림자 (옥상 바닥보다 앞: z-index 2) */
-.tank{position:absolute;z-index:2;left:58px;bottom:20px;width:36px;height:24px;border-radius:2px 2px 5px 5px;background:linear-gradient(rgba(0,0,0,.1),rgba(0,0,0,.1)) 50% 8px/72% 2px no-repeat,linear-gradient(rgba(0,0,0,.1),rgba(0,0,0,.1)) 50% 14px/72% 2px no-repeat,linear-gradient(90deg,#d3e2ee,#eef5fa 26%,#b2c8da 62%,#8ba5ba)}
-.tank::before{content:"";position:absolute;left:calc(100% - 2px);bottom:0;width:24px;height:5px;background:linear-gradient(90deg,rgba(60,35,10,.22),rgba(60,35,10,0));transform:skewX(-58deg);transform-origin:0 100%}
-.tank::after{content:"";position:absolute;left:0;right:0;top:-5px;height:10px;border-radius:50%;background:linear-gradient(#f4f9fc,#c5d7e5);box-shadow:inset 0 -1px 0 rgba(0,0,0,.08)}
-.night .tank{background:linear-gradient(rgba(0,0,0,.14),rgba(0,0,0,.14)) 50% 8px/72% 2px no-repeat,linear-gradient(rgba(0,0,0,.14),rgba(0,0,0,.14)) 50% 14px/72% 2px no-repeat,linear-gradient(90deg,#8494b8,#a7b5d2 26%,#6f7fa3 62%,#56658b)}
-.night .tank::after{background:linear-gradient(#b3c0da,#8292b5)}
-.ant{position:absolute;z-index:2;left:6px;bottom:19px;font-size:19px;line-height:1;font-family:var(--emoji)}
-.crane{position:absolute;right:-24px;bottom:6px;z-index:3;font-size:64px;line-height:1;font-family:var(--emoji);opacity:0;transform:translateY(24px) scale(.8);transform-origin:bottom center;transition:opacity .4s,transform .4s;pointer-events:none}
-.constructing .crane{opacity:1;transform:none;animation:sway 2.2s ease-in-out infinite}
-@keyframes sway{50%{rotate:-5deg}}
-@keyframes bob{50%{translate:0 -4px}}
-
-.floors{display:flex;flex-direction:column-reverse;border-inline:var(--pw) solid transparent;transition:background-color .6s;
-  /* 앞 벽: 위는 밝고 아래는 어둡게 · 양쪽 기둥(배경으로 그려서 같이 음영) · 왼쪽 기둥이 벽에 드리우는 그늘 */
-  background:linear-gradient(var(--shade-top),rgba(255,255,255,0) 38%,rgba(0,0,0,0) 62%,var(--shade-bot)) border-box,
-    linear-gradient(var(--pillar),var(--pillar)) 0 0/var(--pw) 100% no-repeat border-box,linear-gradient(var(--pillar),var(--pillar)) 100% 0/var(--pw) 100% no-repeat border-box,
-    linear-gradient(90deg,rgba(0,0,0,.07),transparent) var(--pw) 0/7px 100% no-repeat border-box,
-    var(--facade)}
-.fwrap{position:relative;display:grid;grid-template-rows:1fr;transition:grid-template-rows .8s cubic-bezier(.25,.9,.3,1)}
-/* 오른쪽 옆벽: 층마다 한 조각 (기둥 옆면 + 벽 + 작은 창 + 층 턱). 층이 올라가는 연출에도 같이 자라요 */
-.fwrap::after{content:"";position:absolute;top:0;bottom:0;left:calc(100% + var(--pw));width:var(--side);pointer-events:none;transform:skewY(-32deg);transform-origin:0 0;
-  background:linear-gradient(var(--side-slab) 0 4px,transparent 4px),linear-gradient(var(--side-win),var(--side-win)) 9px 46%/3px 32% no-repeat,linear-gradient(90deg,var(--side-pillar) 0 4px,var(--side-wall) 4px)}
-.fwrap:last-child::after{background:linear-gradient(var(--side-win),var(--side-win)) 9px 46%/3px 32% no-repeat,linear-gradient(90deg,var(--side-pillar) 0 4px,var(--side-wall) 4px)}
-.fwrap.closed{grid-template-rows:0fr}
-.floor{min-height:0}
-.fwrap.closed .floor,.fwrap.rising .floor{overflow:hidden}
-/* 층 사이 턱: 윗면(밝은 줄) + 앞면 + 아래 벽에 지는 그림자. 맨 윗층은 옥상 난간 그림자만 */
-.floor-in{display:grid;grid-template-columns:repeat(var(--per),minmax(0,1fr));gap:6px;padding:11px 7px 6px;background:linear-gradient(var(--slab-hi) 0 1px,var(--slab) 1px 4px,var(--ledge) 4px,transparent 13px) 0 0/100% 13px no-repeat}
-.fwrap:last-child .floor-in{padding-top:8px;background:linear-gradient(var(--ledge),transparent 9px) 0 0/100% 9px no-repeat}
-
-/* ---------- 한 집 ---------- */
-.unit{position:relative;container-type:inline-size;padding:3px 2px 2px;border-radius:12px;cursor:pointer;transition:opacity .3s,filter .3s,transform .15s}
-.unit:active{transform:scale(.95)}
-/* 창틀 안쪽 위·왼쪽에 그늘 → 방이 벽 안으로 쏙 들어가 보여요 (그라데이션이라 가벼워요) */
-.win{position:relative;aspect-ratio:1/.74;border-radius:9px 9px 5px 5px;border:4px solid var(--frame);background:linear-gradient(var(--rc),transparent) 0 0/100% 5cqw no-repeat,linear-gradient(90deg,var(--rc),transparent) 0 0/4cqw 100% no-repeat,var(--wp,none),var(--wall,#fff3df);box-shadow:inset 0 -11cqw 0 rgba(0,0,0,.06),2px 1px 0 rgba(90,55,20,.09);overflow:hidden;transition:background .6s,box-shadow .6s,border-color .6s}
-.ph .win,.bn-win .win{box-shadow:inset 0 -11cqw 0 rgba(0,0,0,.06),0 3px 0 var(--sill)}
-/* 벽지 무늬 (아이디마다 색 × 무늬) */
-.wp1{--wp:repeating-linear-gradient(90deg,var(--wink) 0 2.4cqw,transparent 2.4cqw 8cqw)}
-.wp2{--wp:radial-gradient(circle,var(--wink) 0 1.6cqw,transparent 2cqw) 0 0/8.5cqw 8.5cqw}
-.wp3{--wp:linear-gradient(90deg,var(--wink) 50%,transparent 0) 0 0/10cqw 10cqw,linear-gradient(var(--wink) 50%,transparent 0) 0 0/10cqw 10cqw}
-.wp4{--wp:linear-gradient(0deg,var(--wink) 0 36%,rgba(255,255,255,.8) 36% 38.5%,transparent 38.5%)}
-.wp5{--wp:repeating-linear-gradient(45deg,var(--wink) 0 2.2cqw,transparent 2.2cqw 7.5cqw)}
-.wp6{--wp:linear-gradient(var(--wink) 1px,transparent 1px) 0 0/9cqw 9cqw,linear-gradient(90deg,var(--wink) 1px,transparent 1px) 0 0/9cqw 9cqw}
-.wp7{--wp:linear-gradient(transparent 0 50%,var(--wink) 50%)}
-/* 커튼 (색 × 모양) */
-.win::before,.win::after{content:"";position:absolute;top:0;z-index:3;width:15%;height:80%;background:linear-gradient(var(--rc),transparent) 0 0/100% 5cqw no-repeat,var(--cbg,var(--curtain,#ff9eb5))}
-.win::before{left:0;border-bottom-right-radius:100% 30%;background:linear-gradient(var(--rc),transparent) 0 0/100% 5cqw no-repeat,linear-gradient(90deg,var(--rc),transparent) 0 0/4cqw 100% no-repeat,var(--cbg,var(--curtain,#ff9eb5))}
-.win::after{right:0;border-bottom-left-radius:100% 30%}
-.cu0{--cbg:repeating-linear-gradient(90deg,rgba(255,255,255,.3) 0 3px,transparent 3px 7px),var(--curtain)}
-.cu1{--cbg:linear-gradient(90deg,rgba(0,0,0,.12),rgba(255,255,255,.2) 40%,rgba(0,0,0,.06) 70%,rgba(255,255,255,.14)),var(--curtain)}
-.cu2{--cbg:radial-gradient(circle,rgba(255,255,255,.75) 0 1.1px,transparent 1.5px) 0 0/5px 5px,var(--curtain)}
-.cu3{--cbg:linear-gradient(90deg,rgba(0,0,0,.08),rgba(255,255,255,.22) 50%,rgba(0,0,0,.06)),var(--curtain)}
-.cu3::before,.cu3::after{width:18%;height:94%;border-radius:0}
-.cu3::before{clip-path:polygon(0 0,100% 0,34% 54%,58% 100%,0 100%)}
-.cu3::after{clip-path:polygon(0 0,100% 0,100% 100%,42% 100%,66% 54%)}
-.cu4{--cbg:linear-gradient(90deg,rgba(255,255,255,.38) 50%,transparent 0) 0 0/6px 6px,linear-gradient(rgba(255,255,255,.38) 50%,transparent 0) 0 0/6px 6px,var(--curtain)}
-/* 조명 (모양 × 불빛 색) */
-.fixt{position:absolute;z-index:1;left:50%;top:0;translate:-50% 0;pointer-events:none}
-.lf0 .fixt{width:14cqw;height:15cqw;background:linear-gradient(#5a4a3c,#5a4a3c) 50% 0/1.5px 62% no-repeat,radial-gradient(50% 100% at 50% 100%,var(--shade) 97%,transparent) 50% 100%/100% 40% no-repeat}
-.lf1 .fixt{width:8cqw;height:14cqw;background:linear-gradient(#5a4a3c,#5a4a3c) 50% 0/1.5px 55% no-repeat,radial-gradient(circle closest-side,var(--light2) 90%,transparent) 50% 100%/7cqw 7cqw no-repeat}
-.lf2 .fixt{left:17%;width:66%;translate:none;height:7cqw;background:radial-gradient(circle closest-side,#ff6b6b 78%,transparent) 0 100%/12cqw 4cqw repeat-x,radial-gradient(circle closest-side,#ffd43b 78%,transparent) 4cqw 100%/12cqw 4cqw repeat-x,radial-gradient(circle closest-side,#5bc0ff 78%,transparent) 8cqw 100%/12cqw 4cqw repeat-x,linear-gradient(#5a4a3c,#5a4a3c) 0 1.6cqw/100% 1px no-repeat}
-.lf3 .fixt{width:24cqw;height:4.5cqw;border-radius:0 0 999px 999px;background:var(--shade)}
-/* 소품: 러그·선반·벽 장식 */
-.rug{position:absolute;z-index:1;left:22%;right:22%;bottom:3%;height:10%;border-radius:50%;background:var(--rug);box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.5)}
-.shelf{position:absolute;z-index:1;right:17%;top:39%;width:22%;height:2.4cqw;min-height:2px;border-radius:1px;background:#b07d50;box-shadow:0 1.5px 0 rgba(0,0,0,.15)}
-.e{position:absolute;z-index:2;line-height:1;font-family:var(--emoji);text-shadow:0 2px 1px rgba(0,0,0,.18)}
-.e.job{left:15%;bottom:9%;font-size:var(--js,28cqw)}
-.e.hob{right:14%;bottom:11%;font-size:var(--hs,23cqw)}
-.e.wi{left:20%;top:13%;z-index:1;font-size:11cqw;text-shadow:none}
-.e.x2{right:20%;bottom:61%;z-index:1;font-size:13cqw;text-shadow:none}
-/* 배치 4가지: 0 기본 · 1 좌우 바꿈 · 2 취미 소품을 선반 위에 · 3 = 2의 좌우 바꿈 */
-.ly1 .e.job,.ly3 .e.job{left:auto;right:15%}
-.ly1 .e.hob,.ly3 .e.hob{right:auto;left:14%}
-.ly1 .e.wi,.ly3 .e.wi{left:auto;right:20%}
-.ly1 .e.x2{right:auto;left:20%}
-.ly1 .shelf{right:auto;left:17%}
-.ly2 .e.hob,.ly3 .e.hob{bottom:49%;font-size:calc(var(--hs,23cqw) * .78)}
-.ly2 .shelf,.ly3 .shelf{top:51%;right:15%;width:26%}
-.ly3 .shelf{right:auto;left:15%}
-.ly2 .e.x2,.ly3 .e.x2{bottom:8%;right:17%;font-size:15cqw}
-.ly3 .e.x2{right:auto;left:17%}
-/* 밤: 집마다 다른 불빛 */
-.night .unit.filled .win,.night .ph .win,.night .bn-win .win{background:linear-gradient(var(--rc),transparent) 0 0/100% 5cqw no-repeat,linear-gradient(90deg,var(--rc),transparent) 0 0/4cqw 100% no-repeat,var(--wp,none),radial-gradient(110% 90% at 50% 8%,var(--light,#fff6cf) 0%,var(--light2,#f3b35d) 100%);box-shadow:inset 0 -11cqw 0 rgba(90,50,0,.1),0 0 12px var(--light2,#f3b35d)}
-.night .ph .win,.night .bn-win .win{box-shadow:inset 0 -11cqw 0 rgba(90,50,0,.1),0 0 14px var(--light2,#f3b35d),0 3px 0 var(--sill)}
-/* 밤: 불 켜진 창문 빛이 난간과 아래 벽에 살짝 번져요 (집마다 그라데이션 하나 · 필터 없음) */
-.night .unit.filled .bal::before{content:"";position:absolute;left:-14%;right:-14%;top:0;height:34px;background:radial-gradient(46% 30px at 50% 0,var(--glow,transparent),transparent);pointer-events:none}
-.plate{position:relative;display:flex;align-items:center;gap:4px;margin-top:4px;padding:2px 4px;border-radius:7px;background:var(--plate);color:var(--plate-ink);font-size:11px;line-height:1.35;min-width:0;transition:background .6s}
-.plate b{flex:none;font-size:9.5px;font-weight:800;padding:0 4px;border-radius:5px;background:#2a2420;color:#fff;line-height:1.5}
-.night .plate b{background:#ffd56b;color:#2a2420}
-.plate span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
-/* 발코니 난간: 아이디마다 색(--bc)·모양(bs0~3)이 조금씩 달라요. 손잡이 + 난간 + 바닥판 + 오른쪽 옆면 그늘 + 벽에 지는 그림자 */
-.bal{position:relative;display:block;height:10px;margin:-4px -2px 0;border-radius:2px 2px 1px 1px;--bc:var(--bal-n);
-  background:linear-gradient(var(--bc),var(--bc)) 0 0/100% 2px no-repeat,linear-gradient(rgba(0,0,0,.18),rgba(0,0,0,.18)) 100% 0/3px 100% no-repeat,linear-gradient(var(--bal-floor),var(--bal-floor)) 0 100%/100% 3px no-repeat,var(--bp,repeating-linear-gradient(90deg,var(--bc) 0 1.5px,transparent 1.5px 5px));
-  box-shadow:1px 2px 0 rgba(70,40,10,.13)}
-.bs1{--bp:linear-gradient(transparent 4px,var(--bc) 4px 5.5px,transparent 5.5px),linear-gradient(90deg,var(--bc) 1.5px,transparent 1.5px calc(100% - 1.5px),var(--bc) 0)}
-.bs2{--bp:linear-gradient(90deg,var(--bc) 1.5px,transparent 1.5px calc(100% - 1.5px),var(--bc) 0),linear-gradient(rgba(205,235,255,.6),rgba(160,205,240,.38))}
-.bs3{--bp:repeating-linear-gradient(60deg,var(--bc) 0 1px,transparent 1px 4.5px),repeating-linear-gradient(-60deg,var(--bc) 0 1px,transparent 1px 4.5px)}
-.bc0{--bc:#ffffff}.bc1{--bc:#3d3530}.bc2{--bc:#9a6b43}.bc3{--bc:#4fb3a9}.bc4{--bc:#ff8fab}.bc5{--bc:#5b7bd5}.bc6{--bc:#e0a526}.bc7{--bc:#8a96a8}
-/* 밤에 난간·아래 벽으로 번지는 불빛 색 (방 조명 LIGHTS 순서와 같아요) */
-.lt0{--glow:rgba(243,179,93,.55)}.lt1{--glow:rgba(201,214,238,.55)}.lt2{--glow:rgba(255,158,122,.55)}.lt3{--glow:rgba(255,134,189,.55)}.lt4{--glow:rgba(111,208,164,.55)}.lt5{--glow:rgba(169,139,255,.55)}.lt6{--glow:rgba(125,185,255,.55)}
-
-.unit.vacant .win{display:grid;place-items:center;border-style:dashed;border-color:rgba(160,130,100,.45);background:linear-gradient(var(--rc),transparent) 0 0/100% 5cqw no-repeat,linear-gradient(90deg,var(--rc),transparent) 0 0/4cqw 100% no-repeat,repeating-linear-gradient(135deg,rgba(255,255,255,.6) 0 7px,rgba(255,255,255,.25) 7px 14px);box-shadow:none}
-.unit.vacant .win::before,.unit.vacant .win::after{display:none}
-.vtxt{text-align:center;font-size:10cqw;font-weight:800;line-height:1.2;color:rgba(120,90,60,.75)}
-.vtxt .vi{display:block;font-size:19cqw;font-family:var(--emoji);margin-bottom:2px;opacity:.85}
-.night .unit.vacant .win{background:linear-gradient(var(--rc),transparent) 0 0/100% 5cqw no-repeat,linear-gradient(90deg,var(--rc),transparent) 0 0/4cqw 100% no-repeat,#211e40;border-color:rgba(255,255,255,.18)}
-.night .vtxt{color:rgba(255,255,255,.42)}
-.unit.vacant .plate{opacity:.72}
-.unit.vacant .plate span{font-weight:600}
-
-/* ---------- 공사 중 ---------- */
-.unit.building,.unit.pop,.unit.found{z-index:6}
-.unit.building .win{border-color:#ffd43b;background:#d6cfc4;box-shadow:none}
-.unit.building .win::before,.unit.building .win::after{display:none}
-.construct{position:absolute;inset:0;overflow:hidden;background:linear-gradient(0deg,rgba(0,0,0,.07) 1px,transparent 1px) 0 0/100% 25%,linear-gradient(90deg,rgba(0,0,0,.07) 1px,transparent 1px) 0 0/25% 100%,#d6cfc4}
-.construct .tape{position:absolute;left:-15%;right:-15%;top:44%;height:15%;background:repeating-linear-gradient(45deg,#ffd43b 0 8px,#2b2b2b 8px 16px);rotate:-10deg;box-shadow:0 2px 3px rgba(0,0,0,.2)}
-.construct .lbl{position:absolute;left:50%;top:7%;translate:-50% 0;white-space:nowrap;font-size:9.5cqw;font-weight:900;padding:1px 6px;border-radius:5px;background:#2b2b2b;color:#ffd43b}
-.construct .hm{position:absolute;right:7%;bottom:15%;font-size:22cqw;line-height:1;font-family:var(--emoji);transform-origin:85% 85%;animation:hammer .32s ease-in-out infinite alternate}
-.construct .cn{position:absolute;left:7%;bottom:14%;font-size:17cqw;line-height:1;font-family:var(--emoji)}
-.construct .bar{position:absolute;left:8%;right:8%;bottom:6%;height:7%;min-height:4px;border-radius:9px;background:rgba(0,0,0,.22);overflow:hidden}
-.construct .bar i{display:block;width:0;height:100%;border-radius:inherit;background:linear-gradient(90deg,#2fd07a,#9be15d);transition:width 1s linear}
-@keyframes hammer{from{rotate:-28deg}to{rotate:18deg}}
-
-.utag{position:absolute;left:50%;top:-4px;translate:-50% -100%;z-index:9;white-space:nowrap;font-size:11.5px;font-weight:900;padding:4px 9px;border-radius:999px;background:#2b2b2b;color:#ffd43b;box-shadow:0 4px 10px rgba(0,0,0,.25);animation:tagIn .35s cubic-bezier(.2,1.6,.4,1) both;pointer-events:none}
-.utag::after{content:"";position:absolute;left:50%;bottom:-5px;translate:-50% 0;border:5px solid transparent;border-top-color:#2b2b2b;border-bottom:0}
-.utag.done{background:var(--ok);color:#fff}
-.utag.done::after{border-top-color:var(--ok)}
-@keyframes tagIn{from{opacity:0;transform:translateY(6px) scale(.7)}}
-.unit.pop .win{animation:pop .7s cubic-bezier(.2,1.5,.4,1)}
-@keyframes pop{0%{transform:scale(.4);filter:brightness(2.2)}55%{transform:scale(1.12)}100%{transform:none;filter:none}}
-.fx{position:absolute;left:50%;top:38%;z-index:10;pointer-events:none;font-family:var(--emoji);font-size:15px;line-height:1;animation:fx .9s ease-out forwards}
-@keyframes fx{from{transform:translate(-50%,-50%) scale(.3);opacity:1}to{transform:translate(calc(-50% + var(--dx)),calc(-50% + var(--dy))) scale(1.1);opacity:0}}
-.bang{position:absolute;left:50%;top:8%;z-index:10;pointer-events:none;white-space:nowrap;font-family:var(--fun);font-weight:800;font-synthesis:none;font-size:15px;color:#ff5a36;-webkit-text-stroke:4px #fff;paint-order:stroke fill;animation:bang .8s ease-out forwards}
-@keyframes bang{from{transform:translate(calc(-50% + var(--dx,0px)),0) scale(.6);opacity:0}25%{opacity:1;transform:translate(calc(-50% + var(--dx,0px)),-12px) scale(1.1)}to{transform:translate(calc(-50% + var(--dx,0px)),-32px) scale(1);opacity:0}}
-.fname{position:absolute;left:50%;top:0;z-index:10;pointer-events:none;white-space:nowrap;font-family:var(--fun);font-weight:800;font-synthesis:none;font-size:14px;color:#fff;padding:3px 9px;border-radius:999px;background:var(--accent);box-shadow:0 4px 10px rgba(0,0,0,.2);animation:fname 1.3s ease-out forwards}
-@keyframes fname{from{transform:translate(-50%,0) scale(.5);opacity:0}20%{transform:translate(-50%,-14px) scale(1.05);opacity:1}75%{opacity:1}to{transform:translate(-50%,-40px) scale(1);opacity:0}}
-
-/* 검색 강조 */
-.searching .unit:not(.hit){opacity:.25;filter:grayscale(.8)}
-.unit.found::after{content:"";position:absolute;inset:-3px;border-radius:14px;border:3px solid var(--accent);animation:ring 1.1s ease-out infinite;pointer-events:none}
-@keyframes ring{from{box-shadow:0 0 0 0 rgba(255,107,74,.65)}to{box-shadow:0 0 0 14px rgba(255,107,74,0)}}
-.unit .pin{position:absolute;left:50%;top:-2px;translate:-50% -100%;z-index:9;font-size:24px;line-height:1;font-family:var(--emoji);animation:pinb .6s ease-in-out infinite alternate;pointer-events:none}
-@keyframes pinb{to{transform:translateY(-6px)}}
-.intro .unit.filled{animation:unitIn .55s cubic-bezier(.2,1.3,.4,1) both;animation-delay:var(--d,0ms)}
-@keyframes unitIn{from{opacity:0;transform:translateY(14px) scale(.85)}}
-
-/* ---------- 1층 로비 & 땅 ---------- */
-/* 동 간판은 차양 위 벽에 따로 걸어서 가려지지 않게 */
-.lobby{position:relative;height:100px;border:solid transparent;border-width:4px var(--pw) 0;transition:background-color .6s;
-  background:linear-gradient(var(--slab-hi) 0 1px,var(--slab) 1px 5px,var(--ledge) 5px,transparent 15px) 0 0/100% 15px no-repeat border-box,
-    linear-gradient(rgba(255,255,255,0),var(--shade-bot)) border-box,
-    linear-gradient(var(--pillar),var(--pillar)) 0 0/var(--pw) 100% no-repeat border-box,linear-gradient(var(--pillar),var(--pillar)) 100% 0/var(--pw) 100% no-repeat border-box,
-    linear-gradient(90deg,rgba(0,0,0,.07),transparent) var(--pw) 0/7px 100% no-repeat border-box,
-    var(--facade-2)}
-.lobby::after{content:"";position:absolute;top:-4px;bottom:0;left:calc(100% + var(--pw));width:var(--side);pointer-events:none;transform:skewY(-32deg);transform-origin:0 0;
-  background:linear-gradient(var(--side-slab) 0 5px,transparent 5px),linear-gradient(90deg,var(--side-pillar) 0 4px,var(--side-wall) 4px)}
-.lobby .dsign{position:absolute;left:50%;top:4px;translate:-50% 0;z-index:2;white-space:nowrap;font-size:12.5px;line-height:1.3;padding:1px 9px;border-radius:7px;background:#fff;color:#2a2420;border:2px solid #2a2420;box-shadow:1px -1px 0 #2a2420,2px -1px 0 #2a2420,4px 3px 0 rgba(60,30,0,.13)}
-/* 차양: 앞면 + 윗면 + 오른쪽 옆면 → 앞으로 튀어나와 보여요. 아래 벽·문에 그림자 */
-.lobby .canopy{position:absolute;z-index:1;left:50%;bottom:52px;translate:-50% 0;width:104px;height:9px;border-radius:0 0 2px 2px;background:linear-gradient(var(--pillar) 55%,var(--pillar-dk));box-shadow:5px 7px 4px -2px rgba(50,25,0,.26)}
-.lobby .canopy::before{content:"";position:absolute;left:0;right:0;bottom:100%;height:4px;background:var(--pillar-hi);transform:skewX(-58deg);transform-origin:0 100%}
-.lobby .canopy::after{content:"";position:absolute;left:100%;top:0;bottom:0;width:6.4px;background:var(--pillar-sd);transform:skewY(-32deg);transform-origin:0 0}
-.lobby .door{position:absolute;left:50%;bottom:0;translate:-50% 0;width:78px;height:52px;border:4px solid #6d5a48;border-bottom:0;border-radius:6px 6px 0 0;background:linear-gradient(90deg,transparent 48%,#6d5a48 48% 52%,transparent 52%),linear-gradient(160deg,#d7f0ff,#9fcbe6);box-shadow:inset 4px 3px 0 rgba(0,0,0,.1)}
-.night .lobby .door{background:linear-gradient(90deg,transparent 48%,#6d5a48 48% 52%,transparent 52%),linear-gradient(160deg,#fff2c0,#f3c56c);box-shadow:inset 4px 3px 0 rgba(0,0,0,.12),0 0 24px rgba(255,200,90,.6)}
-.board{position:absolute;left:16px;bottom:12px;width:86px;padding:4px 6px;border-radius:7px;background:#fffdf7;color:#2a2420;border:2px solid #c9a982;box-shadow:3px 3px 0 rgba(70,40,10,.12);line-height:1.3}
-.board small{display:block;font-size:9px;font-weight:900;color:var(--accent)}
-.board b{display:block;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.lobby .pl{position:absolute;right:8px;bottom:0;font-size:28px;line-height:1;font-family:var(--emoji)}
-.lobby .bk{position:absolute;right:40px;bottom:0;font-size:24px;line-height:1;font-family:var(--emoji)}
-.ground{position:relative;height:calc(58px + var(--dock,72px));background:repeating-linear-gradient(90deg,transparent 0 38px,rgba(0,0,0,.06) 38px 40px) 0 24px/100% 34px no-repeat,linear-gradient(var(--grass) 0 20px,var(--grass-2) 20px 24px,var(--walk) 24px 58px,var(--walk-2) 58px);transition:background .6s}
-/* 건물 뒤로 이어지는 땅 (z-index -1: 하늘보다 앞, 건물보다 뒤) */
-.ground::before{content:"";position:absolute;z-index:-1;left:0;right:0;bottom:100%;height:16px;background:linear-gradient(var(--meadow),var(--grass))}
-/* 건물 그림자: 땅에 닿는 곳은 살짝 어둡게 + 오른쪽 옆벽 뒤로 드리운 그늘 */
-.gsh{position:absolute;left:50%;top:0;width:min(calc(100% - 52px),380px);height:16px;translate:calc(-50% - var(--side) / 2) 0;background:linear-gradient(rgba(25,45,10,.3),rgba(25,45,10,.1) 5px,rgba(25,45,10,0));pointer-events:none}
-.gsh::after{content:"";position:absolute;z-index:-1;left:100%;bottom:100%;width:46px;height:var(--dz);background:linear-gradient(90deg,rgba(25,45,10,.26),rgba(25,45,10,0));transform:skewX(-58deg);transform-origin:0 100%}
-.ground span{position:absolute;bottom:calc(100% - 21px);line-height:1;font-family:var(--emoji)}
-.ground .tree{font-size:50px;filter:drop-shadow(0 4px 2px rgba(0,0,0,.15))}
-.ground .tree.l{left:-4px}.ground .tree.r{right:-4px}
-.ground .cat{left:calc(50% + 48px);font-size:22px}
-.ground .fl{right:calc(50% + 46px);font-size:16px;letter-spacing:-3px}
-
-/* ---------- 아래 버튼 & 토스트 ---------- */
-.dock{position:absolute;z-index:20;left:0;right:0;bottom:0;display:flex;gap:9px;padding:10px 14px calc(12px + env(safe-area-inset-bottom));background:linear-gradient(180deg,transparent,rgba(40,30,20,.16))}
-.btn{height:48px;border-radius:16px;display:flex;align-items:center;justify-content:center;gap:6px;font-size:15px;font-weight:800;white-space:nowrap;box-shadow:0 5px 0 rgba(0,0,0,.14),0 8px 18px rgba(0,0,0,.12);transition:transform .12s,box-shadow .12s}
-.btn:active{transform:translateY(3px);box-shadow:0 2px 0 rgba(0,0,0,.14)}
-.btn.ghost{flex:1;background:#fff;color:#2a2420}
-.btn.primary{flex:1.35;background:linear-gradient(135deg,var(--accent),#ff8f4a);color:#fff}
-.btn.ig{flex:1;min-width:0;padding:0 16px;background:linear-gradient(135deg,var(--accent),#ff8f4a);color:#fff;font-size:14.5px;text-decoration:none}
-.btn.ig span{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.btn.ig b{font-weight:900;letter-spacing:-.2px}
-a.btn.ig:not([href]){cursor:default}
-.btn.skip{display:none;flex:1;background:#2b2b2b;color:#fff}
-.dock.playing .btn{display:none}
-.dock.playing .btn.skip{display:flex}
-/* 공개 화면: 관리 버튼·입주 신청 창 숨기기 (주소 끝 ?admin 일 때만 보여요) */
-.app:not(.admin) #tlBtn,.app:not(.admin) #addBtn,.app:not(.admin) #sheet{display:none}
-.app.admin #igLink{display:none}
-/* 알림은 아래쪽에 (지붕 말풍선과 안 겹치게) */
-.toast{position:absolute;z-index:60;left:50%;bottom:calc(var(--dock,72px) + 10px);width:max-content;max-width:calc(100% - 28px);translate:-50% 8px;opacity:0;padding:9px 15px;border-radius:18px;background:rgba(32,26,22,.9);color:#fff;font-size:13.5px;font-weight:700;line-height:1.4;text-align:center;word-break:keep-all;overflow-wrap:anywhere;transition:opacity .25s,translate .25s;pointer-events:none}
-.toast.show{opacity:1;translate:-50% 0}
-
-/* ---------- 입주 완료 배너 ---------- */
-.banner{position:absolute;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;opacity:0;visibility:hidden;transition:opacity .3s,visibility 0s .3s;cursor:pointer}
-.banner.show{opacity:1;visibility:visible;transition:opacity .3s}
-.banner::before{content:"";position:absolute;inset:0;background:radial-gradient(circle at 50% 46%,rgba(30,20,50,.55),rgba(15,10,30,.84) 75%)}
-.cf-layer{position:absolute;inset:0;overflow:hidden;pointer-events:none}
-.cf{position:absolute;top:-18px;border-radius:2px;animation:cf var(--t,2s) cubic-bezier(.25,.55,.45,1) forwards}
-@keyframes cf{0%{transform:translate(0,0) rotate(0)}85%{opacity:1}100%{transform:translate(var(--dx),980px) rotate(var(--r));opacity:0}}
-.bn{position:relative;width:88%;text-align:center;transform:scale(.3);opacity:0;transition:transform .55s cubic-bezier(.2,1.5,.4,1),opacity .3s}
-.banner.show .bn{transform:none;opacity:1}
-.bn-top{display:inline-block;font-size:21px;padding:7px 18px 6px;border-radius:999px;background:var(--ok);color:#fff;box-shadow:0 5px 0 #138a47}
-.bn-win{width:150px;margin:18px auto 10px;container-type:inline-size;filter:drop-shadow(0 10px 18px rgba(0,0,0,.35))}
-.bn-win .win{border-width:6px}
-.bn-win.big{width:auto;font-size:96px;line-height:1.05;font-family:var(--emoji);animation:bob 1.6s ease-in-out infinite}
-.bn-name{font-size:50px;line-height:1.1;color:#fff;word-break:break-all;text-shadow:0 4px 0 var(--accent),0 8px 24px rgba(0,0,0,.45)}
-.bn-name .nim{font-size:.5em;margin-left:6px}
-.bn-sub{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin-top:14px}
-.chip{display:inline-flex;align-items:center;gap:4px;padding:6px 11px;border-radius:999px;background:#fff;color:#2a2420;font-size:13px;font-weight:800;box-shadow:0 3px 0 rgba(0,0,0,.15)}
-.bn-tip{display:inline-block;margin-top:16px;padding:3px 11px;border-radius:999px;background:rgba(0,0,0,.4);font-size:11.5px;color:rgba(255,255,255,.75)}
-
-/* ---------- 주민 카드 ---------- */
-.modal{position:absolute;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:20px 16px;background:rgba(20,14,30,.5);opacity:0;visibility:hidden;transition:opacity .25s,visibility 0s .25s}
-.modal.show{opacity:1;visibility:visible;transition:opacity .25s}
-.card{--ink:#2a2420;--muted:#8a7d71;position:relative;width:100%;max-width:360px;max-height:100%;overflow:auto;border-radius:24px;background:#fff;color:var(--ink);box-shadow:0 24px 60px rgba(0,0,0,.35);transform:translateY(24px) scale(.94);transition:transform .4s cubic-bezier(.2,1.3,.4,1);user-select:text;-webkit-user-select:text}
-.modal.show .card{transform:none}
-.card.flip{animation:flip .4s ease}
-@keyframes flip{50%{transform:rotateY(90deg)}}
-.card-hd{display:flex;align-items:center;gap:8px;padding:12px 12px 12px 16px;background:linear-gradient(100deg,var(--accent),var(--accent-2));color:#fff}
-.card-hd .ttl{flex:1;font-size:16px}
-.card-hd .x{width:34px;height:34px;flex:none;border-radius:11px;background:rgba(255,255,255,.25);font-size:15px;color:#fff}
-.card-bd{padding:16px}
-.idrow{display:flex;gap:14px;align-items:center}
-.idrow .ph{width:118px;flex:none;container-type:inline-size}
-.idrow .idt{min-width:0}
-.idrow .no{display:inline-block;font-size:12px;font-weight:900;color:#fff;background:#2a2420;padding:2px 8px;border-radius:7px}
-.idrow .nm{font-size:27px;line-height:1.15;margin-top:6px;word-break:break-all}
-.idrow .ord{font-size:12px;color:var(--muted);margin-top:4px;font-weight:700}
-.idrow .meta{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
-.idrow .meta span{font-size:11px;font-weight:800;padding:2px 7px;border-radius:6px;background:#f4efe9;color:#6a5f55}
-.idrow .loc{display:inline-block;margin-top:6px;font-size:10.5px;font-weight:800;color:#4b74e0;background:#eef3ff;padding:2px 7px;border-radius:6px}
-.facts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}
-.fact{display:flex;align-items:center;gap:9px;padding:10px 11px;border-radius:15px;background:#faf5ef;min-width:0}
-.fact .fe{font-size:26px;line-height:1;font-family:var(--emoji)}
-.fact .fk{font-size:11px;font-weight:800;color:var(--muted)}
-.fact .fv{font-size:14.5px;font-weight:800;line-height:1.3;word-break:keep-all;overflow-wrap:anywhere}
-.sec{margin-top:16px}
-.sec h4{font-size:12.5px;color:var(--muted);margin-bottom:8px;font-weight:800}
-.nb-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.nbtn{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:8px 10px;border-radius:13px;background:#f4efe9;text-align:left;min-width:0}
-button.nbtn:hover{background:#ffeee6}
-.nbtn .d{font-size:10.5px;font-weight:800;color:var(--muted)}
-.nbtn .n{max-width:100%;font-size:13px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.nbtn.empty{opacity:.55}
-.same{display:flex;flex-wrap:wrap;gap:6px}
-.same button{padding:6px 10px;border-radius:999px;background:#fff1ea;color:#d04a2c;font-size:12.5px;font-weight:800}
-
-/* ---------- 입주 신청 시트 ---------- */
-.sheet-wrap{position:absolute;inset:0;z-index:50;background:rgba(20,14,30,.45);opacity:0;visibility:hidden;transition:opacity .25s,visibility 0s .3s}
-.sheet-wrap.show{opacity:1;visibility:visible;transition:opacity .25s}
-.sheet{--ink:#2a2420;--muted:#8a7d71;position:absolute;left:0;right:0;bottom:0;max-height:90%;overflow:auto;padding:10px 16px calc(18px + env(safe-area-inset-bottom));border-radius:26px 26px 0 0;background:#fff;color:var(--ink);transform:translateY(100%);transition:transform .38s cubic-bezier(.2,1,.3,1)}
-.sheet-wrap.show .sheet{transform:none}
-.grab{width:42px;height:5px;margin:0 auto 12px;border-radius:9px;background:#e3dbd1}
-.sh-hd{display:flex;align-items:center;gap:12px}
-.sh-hd .pv{width:86px;flex:none;container-type:inline-size}
-.sh-hd h3{font-size:21px}
-.sh-hd p{font-size:12.5px;color:var(--muted);margin-top:3px;line-height:1.45}
-.form{display:grid;gap:8px;margin-top:14px}
-.fld{display:grid;gap:4px}
-.fld span{font-size:12px;font-weight:800;color:var(--muted)}
-.fld input,.bulk textarea{width:100%;height:46px;padding:0 13px;border-radius:13px;border:2px solid #efe6db;background:#faf7f3;font:inherit;font-size:16px;color:var(--ink);outline:0;transition:border-color .2s,background .2s}
-.fld input:focus,.bulk textarea:focus{border-color:var(--accent);background:#fff}
-.fld input.bad{border-color:#ff4d4d;animation:shake .35s}
-@keyframes shake{25%{translate:-6px 0}75%{translate:6px 0}}
-.go{height:50px;margin-top:4px;border-radius:15px;background:linear-gradient(135deg,var(--accent),#ff8f4a);color:#fff;font-size:16px;font-weight:900;box-shadow:0 5px 0 #d4502f}
-.go:active{translate:0 3px;box-shadow:0 2px 0 #d4502f}
-.bulk{margin-top:12px;border-radius:15px;background:#faf6f1;padding:2px 12px}
-.bulk summary{padding:11px 0;font-size:13.5px;font-weight:800;cursor:pointer;list-style:none}
-.bulk summary::-webkit-details-marker{display:none}
-.bulk summary::after{content:" ▾";color:var(--muted)}
-.bulk[open] summary::after{content:" ▴"}
-.bulk textarea{height:120px;padding:10px 12px;resize:vertical;line-height:1.5;font-size:15px}
-.bulk .go{width:100%;margin:8px 0 12px;height:44px;font-size:14.5px}
-.tools{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px;padding-top:14px;border-top:1px dashed #e8dfd4}
-.tbtn{min-height:46px;padding:8px;border-radius:13px;background:#f4efe9;font-size:12.5px;font-weight:800;line-height:1.3}
-.tbtn:hover{background:#efe7dd}
-.tbtn.wide{grid-column:1/-1;min-height:40px}
-.note{margin-top:12px;font-size:11.5px;line-height:1.6;color:var(--muted)}
-.note b{color:var(--ink)}
-
-@media (prefers-reduced-motion:reduce){.cloud,.sun,.stars,.bubble,.constructing .crane,.bn-win.big{animation:none}}
-</style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+</script>
 </head>
-<body>
-<div class="app" id="app">
-  <div class="sky" aria-hidden="true">
-    <div class="stars"></div>
-    <div class="sun">☀️</div><div class="moon">🌙</div>
-    <div class="cloud c1"></div><div class="cloud c2"></div><div class="cloud c3"></div>
-    <div class="bg">
-      <div class="bgl bg-hills" data-k=".07"><svg viewBox="0 0 400 120" preserveAspectRatio="none"><path class="h1" d="M0 64C40 34 88 38 128 56S206 24 256 30 334 60 400 40V120H0Z"/><path class="h2" d="M0 92C46 70 96 72 142 86S232 62 286 68 362 92 400 80V120H0Z"/></svg></div>
-      <div class="bgl bg-city" data-k=".15"><svg viewBox="0 0 400 100" preserveAspectRatio="xMidYMax slice"><defs><pattern id="bgw" width="6" height="8" patternUnits="userSpaceOnUse"><rect class="cw" x="2" y="2" width="2" height="3"/></pattern><pattern id="bgl" width="18" height="24" patternUnits="userSpaceOnUse"><rect class="cl" x="2" y="2" width="2" height="3"/><rect class="cl" x="14" y="10" width="2" height="3"/><rect class="cl" x="8" y="18" width="2" height="3"/></pattern></defs><rect class="cb" x="-6" y="31" width="21" height="69"/><rect x="-4" y="34" width="17" height="66" fill="url(#bgw)"/><rect x="-4" y="34" width="17" height="66" fill="url(#bgl)"/><rect class="cb" x="17" y="55" width="32" height="45"/><rect x="19" y="58" width="28" height="42" fill="url(#bgw)"/><rect x="19" y="58" width="28" height="42" fill="url(#bgl)"/><rect class="cb" x="50" y="40" width="25" height="60"/><rect x="52" y="43" width="21" height="57" fill="url(#bgw)"/><rect x="52" y="43" width="21" height="57" fill="url(#bgl)"/><rect class="cb" x="78" y="61" width="20" height="39"/><rect class="cb" x="88" y="54" width="1.5" height="7"/><rect x="80" y="64" width="16" height="36" fill="url(#bgw)"/><rect x="80" y="64" width="16" height="36" fill="url(#bgl)"/><rect class="cb" x="99" y="51" width="26" height="49"/><rect x="101" y="54" width="22" height="46" fill="url(#bgw)"/><rect x="101" y="54" width="22" height="46" fill="url(#bgl)"/><rect class="cb" x="128" y="44" width="31" height="56"/><rect class="cb" x="143" y="37" width="1.5" height="7"/><rect x="130" y="47" width="27" height="53" fill="url(#bgw)"/><rect x="130" y="47" width="27" height="53" fill="url(#bgl)"/><rect class="cb" x="162" y="63" width="29" height="37"/><rect x="164" y="66" width="25" height="34" fill="url(#bgw)"/><rect x="164" y="66" width="25" height="34" fill="url(#bgl)"/><rect class="cb" x="193" y="40" width="28" height="60"/><rect class="cb" x="207" y="33" width="1.5" height="7"/><rect x="195" y="43" width="24" height="57" fill="url(#bgw)"/><rect x="195" y="43" width="24" height="57" fill="url(#bgl)"/><rect class="cb" x="223" y="20" width="24" height="80"/><rect x="225" y="23" width="20" height="77" fill="url(#bgw)"/><rect x="225" y="23" width="20" height="77" fill="url(#bgl)"/><rect class="cb" x="249" y="49" width="29" height="51"/><rect class="cb" x="263" y="42" width="1.5" height="7"/><rect x="251" y="52" width="25" height="48" fill="url(#bgw)"/><rect x="251" y="52" width="25" height="48" fill="url(#bgl)"/><rect class="cb" x="279" y="16" width="19" height="84"/><rect x="281" y="19" width="15" height="81" fill="url(#bgw)"/><rect x="281" y="19" width="15" height="81" fill="url(#bgl)"/><rect class="cb" x="301" y="48" width="29" height="52"/><rect x="303" y="51" width="25" height="49" fill="url(#bgw)"/><rect x="303" y="51" width="25" height="49" fill="url(#bgl)"/><rect class="cb" x="334" y="21" width="24" height="79"/><rect class="cb" x="346" y="14" width="1.5" height="7"/><rect x="336" y="24" width="20" height="76" fill="url(#bgw)"/><rect x="336" y="24" width="20" height="76" fill="url(#bgl)"/><rect class="cb" x="360" y="41" width="24" height="59"/><rect x="362" y="44" width="20" height="56" fill="url(#bgw)"/><rect x="362" y="44" width="20" height="56" fill="url(#bgl)"/><rect class="cb" x="388" y="41" width="22" height="59"/><rect x="390" y="44" width="18" height="56" fill="url(#bgw)"/><rect x="390" y="44" width="18" height="56" fill="url(#bgl)"/></svg></div>
-      <div class="bgl bg-trees" data-k=".3"><svg viewBox="0 0 400 36" preserveAspectRatio="none"><path d="M0 36V22Q8.5 13 17 16Q22 3 27 20Q32.5 10 38 16Q48 12 58 22Q67 5 76 18Q85.5 8 95 20Q100 4 105 21Q114.5 9 124 17Q132.5 5 141 21Q148 3 155 21Q164 8 173 21Q181.5 3 190 16Q199 6 208 19Q213.5 5 219 16Q226.5 2 234 22Q242 4 250 15Q255 5 260 22Q267 8 274 17Q281.5 6 289 19Q296.5 10 304 18Q308.5 11 313 19Q322 12 331 20Q335.5 11 340 19Q344.5 6 349 21Q356.5 12 364 21Q369 13 374 21Q381 13 388 20Q397 10 400 21V36Z"/></svg></div>
-    </div>
+<body data-mode="loading">
+<canvas id="gl" aria-label="랜선아파트 3D 단지"></canvas>
+
+<header id="top"><div class="pill"><span class="nm" id="topName">랜선아파트</span> · <b id="topDay">1일차</b> · 입주민 <b id="topPop">0명</b></div></header>
+
+<section id="home">
+  <div class="htitle"><h1 id="homeName">랜선아파트</h1><p>릴스 속 그 단지에 들어왔어요</p></div>
+  <div class="hbtns">
+    <button class="hbtn primary" data-act="find">🏠 내 집 찾기</button>
+    <button class="hbtn" data-act="explore">🗺️ 단지 둘러보기</button>
+    <button class="hbtn" data-act="games">🎮 미니게임</button>
   </div>
+</section>
 
-  <main class="scene" id="scene">
-    <div class="stage">
-      <div class="vacancy" id="vacancy" hidden>
-        <div class="ve" aria-hidden="true">🏗️</div>
-        <b class="fun">아직 빈 아파트예요</b>
-        <span>1호 입주자가 되어보세요</span>
-        <small id="vacHow"></small>
-      </div>
-      <div class="tower" id="tower">
-        <div class="roof" id="roof">
-          <div class="bubble">입주 신청은<br>댓글로! 💬</div>
-          <span class="ant" aria-hidden="true">📡</span>
-          <div class="tank" aria-hidden="true"></div>
-          <div class="sign fun"><span class="pin">📶</span> <span id="signName">랜선아파트</span></div>
-          <div class="crane" aria-hidden="true">🏗️</div>
-          <div class="parapet"></div>
-        </div>
-        <div class="floors" id="floors"></div>
-        <div class="lobby">
-          <div class="dsign fun" id="lobbyDong">1동</div>
-          <div class="board"><small>🆕 최근 입주</small><b id="boardName">-</b></div>
-          <div class="canopy"></div>
-          <div class="door"></div>
-          <span class="bk" aria-hidden="true">🚲</span><span class="pl" aria-hidden="true">🪴</span>
-        </div>
-      </div>
-      <div class="ground" aria-hidden="true">
-        <i class="gsh"></i>
-        <span class="tree l">🌳</span><span class="tree r">🌳</span>
-        <span class="fl">🌷🌷</span><span class="cat">🐈</span>
-      </div>
+<div id="plabels"></div>
+<div id="minimap" title="미니맵 — 누르면 그곳으로 가요"><canvas aria-label="미니맵"></canvas></div>
+<button id="wideBtn" data-act="wide">🏙️ 전경</button>
+
+<section id="roomUI">
+  <div id="rmHint">↔ 좌우로 밀어서 방을 돌려 보세요</div>
+  <div class="tagcard">
+    <div class="trow"><span id="rmUnit" class="unit"></span><span id="rmBadge" class="badge1" hidden>1호</span><span id="rmDay" class="dayin"></span></div>
+    <div id="rmName" class="rname"></div>
+    <div id="rmChips" class="chips"></div>
+    <div class="rbtns">
+      <button id="rmPrev" class="btn sm" data-act="prev">◀ 옆집</button>
+      <button id="rmShare" class="btn sm primary" data-act="share">🔗 내 방 자랑하기</button>
+      <button id="rmNext" class="btn sm" data-act="next">옆집 ▶</button>
     </div>
-  </main>
-
-  <header class="top" id="top">
-    <div class="row1">
-      <div class="logo" aria-hidden="true">🏢</div>
-      <div class="brand">
-        <div class="t1 fun"><span id="aptName">랜선아파트</span><span class="dong" id="dongName">1동</span></div>
-        <div class="t2" id="sub">댓글 한 줄이면 내 집이 생겨요 🏠</div>
-      </div>
-      <div class="count" aria-live="polite">
-        <div class="lbl">총 세대수</div>
-        <div><span class="big fun" id="cnt">0</span><span class="cu">세대</span></div>
-        <div class="sub" id="flr">1층</div>
-      </div>
-      <button class="iconbtn" id="nightBtn" type="button" aria-label="밤/낮 바꾸기">🌙</button>
-    </div>
-    <div class="search" id="searchBox">
-      <span class="si" aria-hidden="true">🔍</span>
-      <input id="q" type="search" placeholder="내 집 찾기 · 인스타 아이디나 호수" autocomplete="off" enterkeyhint="search" aria-label="내 집 찾기">
-      <button class="qclear" id="qClear" type="button" aria-label="검색 지우기">✕</button>
-    </div>
-    <div class="results" id="results" hidden></div>
-  </header>
-
-  <nav class="dock" id="dock">
-    <a class="btn ig" id="igLink" target="_blank" rel="noopener"><span id="igText">📸 인스타 댓글로 입주 신청!</span></a>
-    <button class="btn ghost" id="tlBtn" type="button">🎬 처음부터 짓기</button>
-    <button class="btn primary" id="addBtn" type="button">＋ 입주 신청</button>
-    <button class="btn skip" id="skipBtn" type="button">⏭ 건너뛰기</button>
-  </nav>
-
-  <div class="toast" id="toast" role="status"></div>
-
-  <div class="banner" id="banner">
-    <div class="cf-layer" id="cfLayer"></div>
-    <div class="bn">
-      <div class="bn-top fun" id="bnTop">🎉 입주 완료!</div>
-      <div class="bn-win" id="bnWin"></div>
-      <div class="bn-name fun" id="bnName"></div>
-      <div class="bn-sub" id="bnSub"></div>
-      <div class="bn-tip">탭하면 넘어가요</div>
-    </div>
+    <button class="btn ghost" data-act="back">단지로 돌아가기</button>
   </div>
+</section>
 
-  <div class="modal" id="modal" aria-hidden="true">
-    <div class="card" id="card" role="dialog" aria-modal="true" aria-labelledby="cardTitle">
-      <div class="card-hd"><span class="ttl fun" id="cardTitle">🪪 입주민 카드</span><button class="x" id="cardX" type="button" aria-label="닫기">✕</button></div>
-      <div class="card-bd" id="cardBody"></div>
-    </div>
+<section id="hud">
+  <div class="hrow">
+    <button id="gPause" data-act="gPause" aria-label="일시정지">⏸</button>
+    <button id="gSound" class="off" data-act="gSound" aria-label="소리 켜기">🔈</button>
+    <div id="gTimeP" class="hpill">⏱ <b id="gTime">0:40</b></div>
+    <span id="gCombo" class="combo"></span>
+    <div id="gScoreP" class="hpill">⭐ <span><b id="gScore">0</b>점</span></div>
   </div>
+  <div id="gBanner" class="gbanner" aria-live="polite"></div>
+</section>
+<canvas id="rc" aria-label="분리수거 — 물건을 알맞은 통으로 밀어요"></canvas>
+<div id="gfx"></div>
+<button id="gHint" data-act="gHint">🔍 힌트 2</button>
+<div id="gCount" aria-live="assertive"></div>
 
-  <div class="sheet-wrap" id="sheet" aria-hidden="true">
-    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
-      <div class="grab"></div>
-      <div class="sh-hd">
-        <div class="pv" id="pv"></div>
-        <div><h3 class="fun" id="sheetTitle">새 주민 입주시키기</h3><p>🔧 관리자 화면 · 직업·취미를 쓰면<br>방이 자동으로 꾸며져요</p></div>
-      </div>
-      <form class="form" id="addForm" autocomplete="off">
-        <label class="fld"><span>인스타 아이디</span><input id="fId" maxlength="30" placeholder="예) sunny-cat" autocapitalize="off" spellcheck="false"></label>
-        <label class="fld"><span>직업</span><input id="fJob" maxlength="24" placeholder="예) 디자이너"></label>
-        <label class="fld"><span>취미</span><input id="fHob" maxlength="30" placeholder="예) 고양이 집사, 캠핑"></label>
-        <label class="fld"><span>친구 태그 수</span><input id="fTag" type="number" min="0" max="999" value="0" inputmode="numeric"></label>
-        <button class="go" type="submit">🏗️ 입주시키기</button>
-      </form>
-      <details class="bulk">
-        <summary>📋 댓글 여러 개 한 번에 붙여넣기</summary>
-        <textarea id="bulk" placeholder="한 줄에 한 명씩&#10;sunny-cat / 디자이너 / 고양이 / 2&#10;coding-bear / 개발자 / 캠핑"></textarea>
-        <button class="go" id="bulkBtn" type="button">🏗️ 모두 입주시키기</button>
-      </details>
-      <div class="tools">
-        <button class="tbtn" id="replayBtn" type="button">🔁 최근 입주<br>다시 보기</button>
-        <button class="tbtn" id="copyBtn" type="button">📋 전체 주민 목록<br>복사하기</button>
-        <button class="tbtn wide" id="resetBtn" type="button">🧹 이 브라우저에서 추가한 주민 지우기</button>
-      </div>
-      <p class="note">💡 여기서 추가한 주민은 <b>이 브라우저에만 임시로</b> 저장되고, 공개 화면엔 안 나와요. 진짜로 입주시키려면 <b>data/residents.js</b>에 한 줄 추가하거나, <b>전체 주민 목록 복사</b> → data/residents.js의 명단 자리에 통째로 붙여넣고 저장하세요.</p>
-    </div>
+<nav id="menu" aria-label="메뉴">
+  <button data-act="find" data-tab="find"><i>🏠</i><span>내 집</span></button>
+  <button data-act="explore" data-tab="explore"><i>🗺️</i><span>둘러보기</span></button>
+  <button data-act="games" data-tab="games"><i>🎮</i><span>게임</span></button>
+  <button data-act="apply" data-tab="apply"><i>✍️</i><span>입주 신청</span></button>
+</nav>
+
+<div id="veil" data-close></div>
+<div id="search" class="topsheet" role="dialog" aria-label="내 집 찾기" aria-hidden="true">
+  <div class="sbar">
+    <input id="q" type="search" placeholder="인스타 아이디 (일부만 써도 돼요)" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="인스타 아이디">
+    <button class="x" data-close aria-label="닫기">✕</button>
   </div>
+  <div class="body" id="results"></div>
 </div>
-<p class="hint" id="hint">🔍 검색창에 인스타 아이디를 넣으면 <b>내 집</b>을 찾아줘요<br>📸 아직 집이 없다면 인스타 릴스에 <b>댓글로 입주 신청!</b></p>
+<div id="sheet" class="sheet" role="dialog" aria-hidden="true"><button class="x" data-close aria-label="닫기">✕</button><div class="body"></div></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="loading"><div class="lbox"><div class="lname">랜선아파트</div><div class="lmsg" id="loadMsg">단지 짓는 중…</div><div class="lbar"><i></i></div></div></div>
 
 <script>
+/* 3D를 못 여는 아주 오래된 브라우저면 안내해요 */
 (function(){
-'use strict';
-
-/* ================= 기본 도구 ================= */
-const CFG = Object.assign({ name: '랜선아파트', dong: '1동', instagram: '', perFloor: 3 }, window.APT_CONFIG || {});
-const PER = Math.min(5, Math.max(2, parseInt(CFG.perFloor, 10) || 3));
-const IG = String(CFG.instagram || '').trim().replace(/^@+/, '').replace(/\s+/g, '');
-// 주소 끝에 ?admin 을 붙이면 관리자 화면 (입주 신청·처음부터 짓기 버튼이 보여요)
-const ADMIN = (() => { try { return new URLSearchParams(location.search).has('admin'); } catch (e) { return /[?&]admin(?:[=&]|$)/.test(location.search); } })();
-const $ = id => document.getElementById(id);
-const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const lower = s => String(s || '').toLowerCase();
-const sNorm = s => lower(s).replace(/[\s@]/g, '');
-const idNorm = s => lower(s).trim().replace(/^@+/, '').replace(/\s+/g, '');
-const pick = (arr, n) => arr[n % arr.length];
-const pad2 = n => String(n).padStart(2, '0');
-const today = () => { const d = new Date(); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); };
-function hash(str){ let h = 2166136261; for (const ch of String(str)) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
-// 같은 아이디면 언제나 같은 순서로 나오는 주사위
-function rng(seed){
-  let a = seed >>> 0;
-  return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-}
-const readList = v => typeof v === 'string' ? v : Array.isArray(v) ? v.join('\n') : '';
-
-/* ================= 브라우저 저장 (안 되면 메모리로) ================= */
-const NS = 'lanseon-apt:' + location.pathname.replace(/index\.html?$/i, '') + ':';
-const mem = {};
-const canStore = (() => { try { const k = NS + '__t'; localStorage.setItem(k, '1'); localStorage.removeItem(k); return true; } catch (e) { return false; } })();
-const store = {
-  get(k, d){ try { const v = canStore ? localStorage.getItem(NS + k) : mem[k]; return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-  set(k, v){ const s = JSON.stringify(v); mem[k] = s; if (canStore) { try { localStorage.setItem(NS + k, s); } catch (e) {} } }
-};
-
-/* ================= 주민 명단 읽기 =================
-   한 줄 = 인스타아이디 / 직업 / 취미 / 친구태그 수 / 입주일(YYYY-MM-DD)
-   (태그 수·입주일은 없어도 돼요) */
-const { DATE_RE, TAG_RE, splitFields, parseLine, JOB_DICT, HOB_DICT, JOB_FB, HOB_FB, compile, JOB_KW, HOB_KW, findEmojis, EMOJI_RE, directEmojis, stripEmoji } = window.AptCore;   // js/apt-core.js (reel.html과 같이 써요)
-// 입주 제외 명단 (data/excluded.js)
-const EXCL = new Set(readList(window.EXCLUDED).split(/\r?\n/).map(l => { const p = parseLine(l); return p ? idNorm(p.id) : ''; }).filter(Boolean));
-const isExcluded = k => EXCL.has(k);
-
-
-/* ================= 방 꾸미기 재료 (아이디마다 다른 조합) ================= */
-const WALLS = ['#ffe4e1', '#e3f0ff', '#e6f7df', '#fff3cf', '#efe5ff', '#ffe8f3', '#dff7f4', '#ffeedd', '#f3ede4', '#e7ebff', '#fdf0d5', '#e9f6e3'];
-const WALL_INK = ['rgba(255,255,255,.75)', 'rgba(255,110,140,.2)', 'rgba(80,140,255,.18)', 'rgba(60,170,110,.18)', 'rgba(255,170,40,.24)', 'rgba(140,90,255,.18)', 'rgba(120,85,50,.12)'];
-const CURTAINS = ['#ff8fab', '#6ea8ff', '#7ccf8a', '#ffc94d', '#b28dff', '#ff9f6e', '#4fc1b8', '#f29bd1', '#8d99ae', '#e76f51', '#2a9d8f', '#c08552'];
-const SHADES = ['#3a332d', '#ffffff', '#ffd43b', '#7ccf8a', '#ff8fab', '#6ea8ff'];
-const LIGHTS = [['#fff6cf', '#f3b35d'], ['#ffffff', '#c9d6ee'], ['#ffeede', '#ff9e7a'], ['#ffe6f3', '#ff86bd'], ['#eafff5', '#6fd0a4'], ['#f2eaff', '#a98bff'], ['#e8f5ff', '#7db9ff']];
-const RUGS = ['#ff9eb5', '#9cc3ff', '#a6e3a1', '#ffd98a', '#c9b2ff', '#f6b48f', '#8fd5cc', '#d9c3a5'];
-const WALL_ITEMS = ['🖼️', '🕰️', '🗓️', '🎐', '🏮', '🎏', '🧿', '🎯', '🪞', '🎀', '⭐', '🪁'];
-const BAL_COLORS = 8;   // 발코니 난간 색 가짓수 (색은 CSS .bc0~.bc7)
-
-
-// 직업·취미 글자로 방 속 이모지를, 아이디로 벽지·커튼·조명·소품 조합을 정하기
-function decorate(r){
-  const d = Array.from({ length: 16 }, rng(hash('room|' + (r.key || idNorm(r.id) || '?'))));   // 앞 14개는 예전과 같아요 (방 모습 그대로)
-  const ri = (k, n) => Math.floor(d[k] * n);
-  const jd = directEmojis(r.job), hd = directEmojis(r.hobby);
-  const jobs = jd.length ? jd : findEmojis(r.job, JOB_KW, true);
-  const hobs = hd.length ? hd : findEmojis(r.hobby, HOB_KW, false);
-  const jobList = jobs.length ? jobs : findEmojis(r.job, HOB_KW, false);
-  const hobList = hobs.length ? hobs : findEmojis(r.hobby, JOB_KW, true);
-  r.jobL = stripEmoji(r.job) || r.job.trim();
-  r.hobL = stripEmoji(r.hobby) || r.hobby.trim();
-  r.jobE = jobList[0] || (r.job.trim() ? JOB_FB[ri(13, JOB_FB.length)] : '🤫');
-  let hobE = hobList[0] || (r.hobby.trim() ? pick(HOB_FB, ri(13, 997)) : '❔');
-  if (hobE === r.jobE && hobList[1]) hobE = hobList[1];
-  r.hobE = hobE;
-  r.hobMatched = hobList.length > 0;
-  r.x2 = hobList.find(e => e !== r.jobE && e !== hobE) || jobList.find(e => e !== r.jobE && e !== hobE) || '';
-  let wi = ri(10, WALL_ITEMS.length);
-  if ([r.jobE, r.hobE, r.x2].includes(WALL_ITEMS[wi])) wi = (wi + 1) % WALL_ITEMS.length;
-  const li = ri(7, LIGHTS.length), light = LIGHTS[li];
-  r.room = {
-    wall: WALLS[ri(0, WALLS.length)], wp: ri(1, 8), ink: WALL_INK[ri(2, WALL_INK.length)],
-    curtain: CURTAINS[ri(3, CURTAINS.length)], cu: ri(4, 5),
-    lf: ri(5, 4), shade: SHADES[ri(6, SHADES.length)], light,
-    rug: d[8] < 0.3 ? '' : RUGS[Math.floor((d[8] - 0.3) / 0.7 * RUGS.length)],
-    ly: ri(9, 4), wi: WALL_ITEMS[wi], js: 26 + ri(11, 5), hs: 21 + ri(12, 5),
-    bal: 'bal bs' + ri(14, 4) + ' bc' + ri(15, BAL_COLORS) + ' lt' + li   // 발코니 모양·색 + 밤에 번지는 불빛 색
-  };
-  return r;
-}
-
-// data/residents.js 명단 (+ 관리자 화면에서 이 브라우저에 임시로 넣은 주민) 합치기
-function buildResidents(){
-  const all = [], byKey = Object.create(null);
-  const add = (x, src) => {
-    const key = idNorm(x.id);
-    if (!key || EXCL.has(key)) return;
-    const had = byKey[key];
-    if (had) { had.tags += Math.max(0, parseInt(x.tags, 10) || 0); return; }   // 이미 사는 주민: 새 집 없이 친구태그 수만 더하기
-    const r = { id: key, job: String(x.job || ''), hobby: String(x.hobby || ''), tags: Math.max(0, parseInt(x.tags, 10) || 0), date: String(x.date || ''), src, key };
-    byKey[key] = r; all.push(r);
-  };
-  readList(window.RESIDENTS).split(/\r?\n/).map(parseLine).filter(Boolean).forEach(x => add(x, 'file'));
-  if (ADMIN) {
-    const localAll = store.get('local', []);
-    const local = (Array.isArray(localAll) ? localAll : []).filter(x => x && x.id && !byKey[idNorm(x.id)] && !EXCL.has(idNorm(x.id)));
-    if (!Array.isArray(localAll) || local.length !== localAll.length) store.set('local', local);
-    local.forEach(x => add(x, 'local'));
-  }
-  all.forEach((r, i) => { r.i = i; decorate(r); });
-  return all;
-}
-
-/* ================= 화면 요소 ================= */
-const app = $('app'), scene = $('scene'), towerEl = $('tower'), floorsEl = $('floors'), roofEl = $('roof');
-const cntEl = $('cnt'), flrEl = $('flr'), boardName = $('boardName'), dock = $('dock');
-const banner = $('banner'), bnTop = $('bnTop'), bnWin = $('bnWin'), bnName = $('bnName'), bnSub = $('bnSub'), cfLayer = $('cfLayer');
-let residents = [];
-let seen = new Set();
-let playing = false;
-
-towerEl.style.setProperty('--per', PER);
-document.title = CFG.name + ' 🏢';
-$('aptName').textContent = CFG.name;
-$('signName').textContent = CFG.name;
-$('dongName').textContent = CFG.dong;
-$('lobbyDong').textContent = CFG.dong;
-
-const unitNo = i => (Math.floor(i / PER) + 1) + String(i % PER + 1).padStart(2, '0');
-const floorOf = i => Math.floor(i / PER) + 1;
-const slot = i => floorsEl.querySelector('.unit[data-i="' + i + '"]');
-const isShown = r => { const el = slot(r.i); return !!el && el.classList.contains('filled'); };
-
-// 방 하나 그리기: 벽지·커튼·조명·러그·선반·벽 장식 + 직업·취미 이모지
-function winHTML(r){
-  const m = r.room;
-  const cls = 'win wp' + m.wp + ' cu' + m.cu + ' lf' + m.lf + ' ly' + m.ly;
-  const st = '--wall:' + m.wall + ';--wink:' + m.ink + ';--curtain:' + m.curtain + ';--shade:' + m.shade +
-    ';--light:' + m.light[0] + ';--light2:' + m.light[1] + ';--js:' + m.js + 'cqw;--hs:' + m.hs + 'cqw' + (m.rug ? ';--rug:' + m.rug : '');
-  return '<div class="' + cls + '" style="' + st + '"><i class="fixt"></i>' + (m.rug ? '<i class="rug"></i>' : '') +
-    (m.ly > 1 || r.x2 ? '<i class="shelf"></i>' : '') + '<span class="e wi">' + esc(m.wi) + '</span>' +
-    (r.x2 ? '<span class="e x2">' + esc(r.x2) + '</span>' : '') +
-    '<span class="e job">' + esc(r.jobE) + '</span><span class="e hob">' + esc(r.hobE) + '</span></div>';
-}
-// 발코니 난간 (빈 집·공사 중은 기본 난간)
-const balHTML = r => '<i class="' + r.room.bal + '"></i>';
-const BAL_EMPTY = '<i class="bal"></i>';
-function setVacant(el){
-  const i = +el.dataset.i;
-  el.className = 'unit vacant';
-  el.innerHTML = '<div class="win"><div class="vtxt"><span class="vi">💬</span>댓글로 입주</div></div>' + BAL_EMPTY + '<div class="plate"><b>' + unitNo(i) + '</b><span>빈 집</span></div>';
-  el.setAttribute('aria-label', unitNo(i) + '호 빈 집' + (ADMIN ? ', 입주시키기' : ', 인스타 댓글로 입주 신청'));
-}
-function setFilled(el, r){
-  el.className = 'unit filled';
-  el.innerHTML = winHTML(r) + balHTML(r) + '<div class="plate"><b>' + unitNo(r.i) + '</b><span>' + esc(r.id) + '</span></div>';
-  el.setAttribute('aria-label', unitNo(r.i) + '호 @' + r.id + ', ' + (r.jobL || '직업 비밀') + ', ' + (r.hobL || '취미 비밀'));
-}
-function setBuilding(el, r, fast){
-  el.className = 'unit building';
-  el.innerHTML = '<div class="win"><div class="construct"><div class="tape"></div><span class="lbl">공사 중</span><span class="cn">🚧</span><span class="hm">🔨</span><div class="bar"><i></i></div></div></div>' + BAL_EMPTY +
-    '<div class="plate"><b>' + unitNo(r.i) + '</b><span>' + (fast ? esc(r.id) : '두근두근…') + '</span></div>';
-}
-function makeFloor(f){
-  const w = document.createElement('div'); w.className = 'fwrap';
-  w.style.setProperty('--d', Math.min((f - 1) * 90, 1100) + 'ms');
-  const fl = document.createElement('div'); fl.className = 'floor';
-  const inner = document.createElement('div'); inner.className = 'floor-in';
-  for (let p = 0; p < PER; p++) {
-    const u = document.createElement('div');
-    u.dataset.i = (f - 1) * PER + p; u.tabIndex = 0; u.setAttribute('role', 'button');
-    setVacant(u); inner.appendChild(u);
-  }
-  fl.appendChild(inner); w.appendChild(fl);
-  return w;
-}
-function addFloorsUpTo(n){
-  const added = [];
-  while (floorsEl.children.length < n) { const w = makeFloor(floorsEl.children.length + 1); floorsEl.appendChild(w); added.push(w); }
-  return added;
-}
-// upto번째 집까지 그리기 (pending 에 든 주민은 아직 빈 집으로)
-function renderUpTo(upto, pending){
-  floorsEl.innerHTML = '';
-  addFloorsUpTo(Math.max(1, Math.ceil(upto / PER)));
-  for (let i = 0; i < Math.min(upto, residents.length); i++) {
-    const r = residents[i];
-    if (pending && pending.has(r.key)) continue;
-    setFilled(slot(i), r);
-  }
-  refreshCount(false);
-  refreshBoard();
-}
-function refreshCount(bump){
-  $('vacancy').hidden = residents.length > 0;   // 주민 0명이면 "아직 빈 아파트예요" 카드
-  cntEl.textContent = floorsEl.querySelectorAll('.unit.filled').length;
-  flrEl.textContent = floorsEl.children.length + '층 · ' + CFG.dong;
-  if (bump) { cntEl.classList.remove('bump'); void cntEl.offsetWidth; cntEl.classList.add('bump'); }
-}
-function refreshBoard(r){
-  const show = r || [...residents].reverse().find(isShown);
-  boardName.textContent = show ? '@' + show.id : '1호 모집 중';
-}
-
-/* ================= 카메라 ================= */
-function scrollToEl(el, smooth){
-  const sr = scene.getBoundingClientRect(), er = el.getBoundingClientRect();
-  const hdr = $('top').offsetHeight, dk = dock.offsetHeight;
-  const band = scene.clientHeight - hdr - dk;
-  const target = scene.scrollTop + (er.top - sr.top) - hdr - (band - er.height) / 2;
-  scene.scrollTo({ top: Math.max(0, target), behavior: smooth === false ? 'auto' : 'smooth' });
-}
-const scrollBottom = () => { scene.scrollTop = scene.scrollHeight; };
-
-/* ================= 먼 풍경 시차: 위층으로 올라갈수록 먼 것은 천천히 내려가요 ================= */
-const bgLayers = [...document.querySelectorAll('.bgl')].map(el => ({ el, k: parseFloat(el.dataset.k) || 0 }));
-const calm = (() => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } })();
-let pxQueued = false;
-function parallax(){
-  pxQueued = false;
-  const up = Math.max(0, scene.scrollHeight - scene.clientHeight - scene.scrollTop);   // 땅(맨 아래)에서 올라온 만큼
-  bgLayers.forEach(L => { L.el.style.transform = 'translate3d(0,' + (up * L.k).toFixed(1) + 'px,0)'; });
-}
-function queueParallax(){ if (calm || pxQueued) return; pxQueued = true; requestAnimationFrame(parallax); }
-scene.addEventListener('scroll', queueParallax, { passive: true });
-if (window.ResizeObserver) new ResizeObserver(queueParallax).observe(scene.firstElementChild);   // 층이 늘거나 화면 크기가 바뀔 때
-
-/* ================= 기다리기 (건너뛰기 지원) ================= */
-let skipAll = false;
-const waiters = new Set();
-function wait(ms){
-  if (skipAll) return Promise.resolve();
-  return new Promise(res => {
-    const done = () => { clearTimeout(t); waiters.delete(done); res(); };
-    const t = setTimeout(done, ms);
-    waiters.add(done);
-  });
-}
-const skipStep = () => [...waiters].forEach(f => f());
-
-/* ================= 효과 ================= */
-let toastT;
-function toast(msg, ms){
-  const t = $('toast');
-  clearTimeout(toastT);
-  if (!msg) { t.classList.remove('show'); return; }
-  t.textContent = msg; t.classList.add('show');
-  toastT = setTimeout(() => t.classList.remove('show'), ms || 2300);
-}
-function burst(el, chars, n, dist){
-  dist = dist || 46;
-  for (let k = 0; k < n; k++) {
-    const s = document.createElement('span'); s.className = 'fx'; s.textContent = chars[k % chars.length];
-    const a = Math.random() * Math.PI * 2, d = dist * (0.6 + Math.random() * 0.7);
-    s.style.setProperty('--dx', (Math.cos(a) * d).toFixed(1) + 'px');
-    s.style.setProperty('--dy', (Math.sin(a) * d * 0.8).toFixed(1) + 'px');
-    el.appendChild(s); setTimeout(() => s.remove(), 950);
-  }
-}
-function addTag(el, text, done){
-  const t = document.createElement('span'); t.className = 'utag' + (done ? ' done' : ''); t.textContent = text;
-  el.appendChild(t); return t;
-}
-function startBangs(el){
-  const words = ['뚝딱!', '쾅쾅!', '뚝딱뚝딱', '영차!'];
-  let k = 0;
-  const fire = () => {
-    const b = document.createElement('span'); b.className = 'bang'; b.textContent = words[k++ % words.length];
-    b.style.setProperty('--dx', Math.round(Math.random() * 50 - 25) + 'px');
-    el.appendChild(b); setTimeout(() => b.remove(), 850);
-    burst(el, ['💨'], 2, 30);
-  };
-  fire();
-  return setInterval(fire, 520);
-}
-function startProgress(el, ms){
-  const bar = el.querySelector('.bar i'); if (!bar) return;
-  bar.style.transitionDuration = ms + 'ms';
-  requestAnimationFrame(() => requestAnimationFrame(() => { bar.style.width = '100%'; }));
-}
-function floatName(el, label){
-  const s = document.createElement('span'); s.className = 'fname'; s.textContent = label + ' 입주!';
-  el.appendChild(s); setTimeout(() => s.remove(), 1300);
-}
-const CF_COLORS = ['#ff6b4a', '#ffd43b', '#5b8cff', '#1fb260', '#ff8fab', '#b28dff', '#4fd1c5'];
-function confetti(n){
-  for (let k = 0; k < n; k++) {
-    const c = document.createElement('i'); c.className = 'cf';
-    const w = 6 + Math.random() * 6;
-    c.style.cssText = 'left:' + (Math.random() * 100).toFixed(1) + '%;width:' + w.toFixed(1) + 'px;height:' + (w * 1.5).toFixed(1) + 'px;background:' + CF_COLORS[k % CF_COLORS.length] +
-      ';--dx:' + Math.round(Math.random() * 180 - 90) + 'px;--r:' + Math.round(Math.random() * 900 - 450) + 'deg;--t:' + (1.8 + Math.random() * 1.4).toFixed(2) + 's;animation-delay:' + (Math.random() * .35).toFixed(2) + 's';
-    cfLayer.appendChild(c); setTimeout(() => c.remove(), 3900);
-  }
-}
-
-// 새 층이 아래에서 솟아오르듯 커지게 (보던 화면은 그대로 붙잡고, 지붕이 위로 올라가요)
-async function rise(added, dur){
-  if (!added.length) return;
-  added.forEach(w => { w.classList.add('closed'); w.style.transitionDuration = dur + 'ms'; });
-  void floorsEl.offsetHeight;
-  const sum = () => added.reduce((s, w) => s + w.offsetHeight, 0);
-  let prev = sum();
-  added.forEach(w => { w.classList.add('rising'); w.classList.remove('closed'); });
-  const t0 = performance.now();
-  await new Promise(res => {
-    const step = now => {
-      const h = sum(), d = h - prev; prev = h;
-      if (d && scene.scrollHeight > scene.clientHeight + 1) scene.scrollTop += d;
-      if (now - t0 < dur + 60 && !skipAll) requestAnimationFrame(step); else res();
-    };
-    requestAnimationFrame(step);
-  });
-  added.forEach(w => { w.classList.remove('rising'); w.style.transitionDuration = ''; });
-}
-
-function nameSize(text){
-  let w = 0;
-  for (const ch of text) w += /[ᄀ-ᇿ㄰-㆏가-힯぀-ヿ一-鿿]/.test(ch) ? 1 : /\p{Extended_Pictographic}/u.test(ch) ? 1.15 : 0.6;
-  return clamp(Math.min(app.clientWidth * 0.86, 380) / Math.max(w, 1), 24, 56);
-}
-async function showBanner(r, o){
-  o = o || {};
-  bnTop.textContent = o.top || '🎉 입주 완료!';
-  if (o.bigEmoji) { bnWin.className = 'bn-win big'; bnWin.textContent = o.bigEmoji; }
-  else { bnWin.className = 'bn-win'; bnWin.innerHTML = winHTML(r); }
-  const name = o.name || '@' + r.id;
-  bnName.innerHTML = esc(name) + (o.name ? '' : '<span class="nim">님</span>');
-  bnName.style.fontSize = nameSize(o.name ? name : name + '님') + 'px';
-  bnSub.innerHTML = o.sub || ('<span class="chip">🏠 ' + unitNo(r.i) + '호</span><span class="chip">' + esc(r.jobE) + ' ' + esc(r.jobL || '직업 비밀') + '</span><span class="chip">' + esc(r.hobE) + ' ' + esc(r.hobL || '취미 비밀') + '</span>');
-  banner.classList.add('show');
-  confetti(o.cf || 46);
-  await wait(o.ms || 2600);
-  banner.classList.remove('show');
-  await wait(350);
-}
-
-/* ================= 한 집 입주: 공사 중 → 입주 완료 ================= */
-async function moveIn(r, fast, dur, pace){
-  const added = addFloorsUpTo(floorOf(r.i));
-  const el = slot(r.i);
-  setBuilding(el, r, fast);
-  towerEl.classList.add('constructing');
-  if (added.length) {
-    if (!fast) { scrollToEl(roofEl, true); await wait(500); }
-    await rise(added, fast ? Math.min(400, dur + 80) : 850);
-  }
-  if (skipAll) return;
-  scrollToEl(el, true);
-  let tag = null, bangs = null;
-  const cdur = fast ? dur : Math.round(1800 * pace);
-  if (!fast) {
-    toast('🚧 ' + unitNo(r.i) + '호 공사 중… 새 이웃이 와요!');
-    await wait(Math.round(450 * pace));
-    tag = addTag(el, '🚧 공사 중');
-    bangs = startBangs(el);
-  }
-  startProgress(el, cdur);
-  await wait(cdur);
-  clearInterval(bangs);
-  setFilled(el, r);
-  el.classList.add('pop'); setTimeout(() => el.classList.remove('pop'), 800);
-  burst(el, ['✨', '🎉', '⭐', '💖'], fast ? 5 : 10);
-  refreshCount(true);
-  refreshBoard(r);
-  if (fast) { floatName(el, '@' + r.id); return; }
-  toast('');
-  tag = addTag(el, '🎉 입주 완료!', true);
-  await wait(Math.round(550 * pace));
-  await showBanner(r, { ms: Math.max(1500, Math.round(2600 * pace)) });
-  tag.remove();
-}
-
-function markSeen(r){ seen.add(r.key); store.set('seen', [...seen]); }
-
-async function play(list, mode){
-  if (playing || !list.length) return;
-  playing = true; skipAll = false;
-  closeCard(); closeSheet(); clearSearch();
-  dock.classList.add('playing');
-  const fast = mode === 'timelapse';
-  const dur = fast ? clamp(Math.round(7000 / list.length), 160, 600) : 0;
-  const pace = list.length <= 3 ? 1 : list.length <= 8 ? 0.75 : 0.55;
-  try {
-    if (fast) await wait(700);
-    else if (list.length > 1) { toast('🎉 새 주민 ' + list.length + '명이 입주해요!'); await wait(900); }
-    for (const r of list) {
-      if (skipAll) break;
-      await moveIn(r, fast, dur, pace);
-      if (mode === 'new') markSeen(r);
-      if (fast) await wait(Math.round(dur * 0.25));
-    }
-    if (fast && !skipAll) {
-      await wait(600);
-      await showBanner(null, { top: '🏗️ 완공!', bigEmoji: '🏢', name: residents.length + '세대 입주 완료',
-        sub: '<span class="chip">🏠 ' + floorsEl.children.length + '층</span><span class="chip">🏢 ' + esc(CFG.name) + ' ' + esc(CFG.dong) + '</span>', ms: 3200, cf: 70 });
-    }
-  } finally {
-    if (skipAll) {
-      if (mode === 'new') list.forEach(markSeen);
-      renderUpTo(residents.length);
-      banner.classList.remove('show');
-      toast('');
-    }
-    towerEl.classList.remove('constructing');
-    dock.classList.remove('playing');
-    playing = false; skipAll = false;
-  }
-}
-
-// 새 주민(fresh)만 빈 집으로 두고 그린 뒤, 차례로 입주시키기
-function startWith(fresh, intro){
-  const pend = new Set(fresh.map(r => r.key));
-  let lastOld = -1;
-  residents.forEach((r, i) => { if (!pend.has(r.key)) lastOld = i; });
-  renderUpTo(lastOld + 1, pend);
-  if (intro) { towerEl.classList.add('intro'); setTimeout(() => towerEl.classList.remove('intro'), 2300); }
-  requestAnimationFrame(residents.length ? scrollBottom : () => { scene.scrollTop = 0; });   // 주민 0명: 안내 카드가 보이게 위에서부터
-  if (fresh.length) setTimeout(() => play(fresh, 'new'), intro ? 1500 : 400);
-}
-
-async function timelapse(){
-  if (playing) return;
-  closeCard(); closeSheet(); clearSearch();
-  if (!residents.length) { toast('아직 주민이 없어요 · 입주 신청부터!'); return; }
-  renderUpTo(0);
-  requestAnimationFrame(scrollBottom);
-  toast('🎬 ' + CFG.name + ' 공사 시작!');
-  play(residents.slice(), 'timelapse');
-}
-
-/* ================= 내 집 찾기 ================= */
-const q = $('q'), results = $('results'), searchBox = $('searchBox');
-let hits = [], hitIdx = 0;
-const applyText = () => IG ? '인스타 @' + IG + ' 댓글로 입주 신청하면 집이 생겨요!' : '인스타 댓글로 입주 신청하면 집이 생겨요!';
-function clearMarks(){
-  floorsEl.querySelectorAll('.hit,.found').forEach(u => { u.classList.remove('hit', 'found'); const p = u.querySelector('.pin'); if (p) p.remove(); });
-  towerEl.classList.remove('searching');
-}
-function clearSearch(){ q.value = ''; searchBox.classList.remove('has'); results.hidden = true; hits = []; clearMarks(); }
-function runSearch(){
-  const raw = q.value;
-  searchBox.classList.toggle('has', !!raw);
-  const nq = sNorm(raw).replace(/호$/, '');
-  clearMarks();
-  if (!nq || playing) { results.hidden = true; hits = []; return; }
-  const scored = [];
-  residents.forEach(r => {
-    if (!isShown(r)) return;
-    const n = sNorm(r.id);
-    let s = 0;
-    if (n === nq) s = 100;
-    else if (unitNo(r.i) === nq) s = 95;
-    else if (n.startsWith(nq)) s = 80;
-    else if (n.includes(nq)) s = 60;
-    else if (sNorm(r.job).includes(nq) || sNorm(r.hobby).includes(nq)) s = 30;
-    if (s) scored.push([s, r]);
-  });
-  scored.sort((a, b) => b[0] - a[0] || a[1].i - b[1].i);
-  hits = scored.map(x => x[1]); hitIdx = 0;
-  towerEl.classList.toggle('searching', hits.length > 0);
-  hits.forEach(r => slot(r.i).classList.add('hit'));
-  results.innerHTML = hits.length
-    ? hits.slice(0, 8).map(r => '<button class="ri" type="button" data-i="' + r.i + '"><span class="re">' + esc(r.jobE) + '</span><span class="rt"><b>@' + esc(r.id) + '</b><small>' + esc(r.jobL || '직업 비밀') + ' · ' + esc(r.hobL || '취미 비밀') + '</small></span><span class="rn">' + unitNo(r.i) + '호</span></button>').join('') +
-      (hits.length > 8 ? '<div class="rmore">외 ' + (hits.length - 8) + '세대 더 있어요 · 건물에 표시했어요</div>' : '')
-    : !residents.length
-      ? '<div class="rnone">🏗️ <b>아직 빈 아파트예요</b><br>1호 입주자가 되어보세요<small>' + esc(applyText()) + '</small></div>'
-      : '<div class="rnone">🙈 <b>' + esc(raw.trim()) + '</b> 님은 아직 입주 전이에요<small>' + esc(applyText()) + '</small></div>';
-  results.hidden = false;
-}
-function goTo(r, openAfter){
-  results.hidden = true;
-  q.blur();
-  const el = slot(r.i); if (!el) return;
-  floorsEl.querySelectorAll('.found').forEach(u => { u.classList.remove('found'); const p = u.querySelector('.pin'); if (p) p.remove(); });
-  if (towerEl.classList.contains('searching')) el.classList.add('hit');
-  el.classList.add('found');
-  const pin = document.createElement('span'); pin.className = 'pin'; pin.textContent = '📍'; el.appendChild(pin);
-  scrollToEl(el, true);
-  if (openAfter !== false) setTimeout(() => openCard(r), 650);
-}
-q.addEventListener('input', runSearch);
-q.addEventListener('focus', () => { if (q.value) runSearch(); });
-q.addEventListener('keydown', e => {
-  if (e.key === 'Enter') { e.preventDefault(); if (hits.length) { goTo(hits[hitIdx % hits.length]); hitIdx++; } }
-  else if (e.key === 'Escape') { clearSearch(); q.blur(); }
-});
-results.addEventListener('click', e => { const b = e.target.closest('.ri'); if (b) goTo(residents[+b.dataset.i]); });
-$('qClear').addEventListener('click', () => { clearSearch(); q.focus(); });
-
-/* ================= 주민 카드 ================= */
-const modal = $('modal'), card = $('card'), cardBody = $('cardBody');
-const fmtDate = d => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || ''); return m ? (+m[2]) + '월 ' + (+m[3]) + '일' : ''; };
-function nbBox(label, j, emptyText){
-  const n = j >= 0 && j < residents.length && isShown(residents[j]) ? residents[j] : null;
-  return n
-    ? '<button class="nbtn" type="button" data-i="' + j + '"><span class="d">' + label + ' · ' + unitNo(j) + '호</span><span class="n">' + esc(n.jobE) + ' ' + esc(n.id) + '</span></button>'
-    : '<div class="nbtn empty"><span class="d">' + label + '</span><span class="n">' + emptyText + '</span></div>';
-}
-function openCard(r, flip){
-  const i = r.i, p = i % PER;
-  const up = nbBox('⬆️ 윗집', i + PER, '💬 입주 모집 중');
-  const down = i < PER ? nbBox('⬇️ 아랫집', -1, '🛎️ 1층 로비') : nbBox('⬇️ 아랫집', i - PER, '빈 집');
-  const left = p > 0 ? nbBox('⬅️ 옆집', i - 1, '빈 집') : nbBox('⬅️ 옆집', -1, '🌳 바깥 풍경');
-  const right = p < PER - 1 ? nbBox('➡️ 옆집', i + 1, '💬 입주 모집 중') : nbBox('➡️ 옆집', -1, '🌳 바깥 풍경');
-  const same = r.hobMatched ? residents.filter(x => x !== r && x.hobMatched && x.hobE === r.hobE && isShown(x)) : [];
-  const meta = [];
-  if (r.date) meta.push('📅 ' + fmtDate(r.date) + ' 입주');
-  if (r.tags) meta.push('👥 친구 태그 ' + r.tags);
-  const nmSize = r.id.length <= 10 ? 26 : r.id.length <= 16 ? 21 : 17;
-  cardBody.innerHTML =
-    '<div class="idrow"><div class="ph">' + winHTML(r) + '</div><div class="idt"><span class="no">' + unitNo(i) + '호</span>' +
-      '<div class="nm fun" style="font-size:' + nmSize + 'px">@' + esc(r.id) + '</div><div class="ord">' + (i + 1) + '번째 입주민 · ' + floorOf(i) + '층</div>' +
-      (meta.length ? '<div class="meta">' + meta.map(t => '<span>' + esc(t) + '</span>').join('') + '</div>' : '') +
-      (r.src === 'local' ? '<span class="loc">이 브라우저에서 임시 추가</span>' : '') + '</div></div>' +
-    '<div class="facts"><div class="fact"><span class="fe">' + esc(r.jobE) + '</span><div><div class="fk">직업</div><div class="fv">' + esc(r.jobL || '비밀') + '</div></div></div>' +
-      '<div class="fact"><span class="fe">' + esc(r.hobE) + '</span><div><div class="fk">취미</div><div class="fv">' + esc(r.hobL || '비밀') + '</div></div></div></div>' +
-    '<div class="sec"><h4>🏘️ 우리 이웃</h4><div class="nb-grid">' + up + down + left + right + '</div></div>' +
-    (same.length ? '<div class="sec"><h4>' + esc(r.hobE) + ' 취미가 같은 이웃 ' + same.length + '명</h4><div class="same">' +
-      same.slice(0, 6).map(x => '<button type="button" data-i="' + x.i + '">' + esc(x.id) + ' · ' + unitNo(x.i) + '</button>').join('') + '</div></div>' : '');
-  modal.classList.add('show');
-  modal.setAttribute('aria-hidden', 'false');
-  card.scrollTop = 0;
-  if (flip) { card.classList.remove('flip'); void card.offsetWidth; card.classList.add('flip'); }
-  setTimeout(() => $('cardX').focus({ preventScroll: true }), 60);
-}
-function closeCard(){ modal.classList.remove('show'); modal.setAttribute('aria-hidden', 'true'); }
-modal.addEventListener('click', e => {
-  if (e.target === modal) { closeCard(); return; }
-  const b = e.target.closest('[data-i]');
-  if (b) { const r = residents[+b.dataset.i]; goTo(r, false); openCard(r, true); }
-});
-$('cardX').addEventListener('click', closeCard);
-
-/* ================= 집 누르기 ================= */
-floorsEl.addEventListener('click', e => {
-  const u = e.target.closest('.unit');
-  if (!u || playing) return;
-  if (u.classList.contains('filled')) openCard(residents[+u.dataset.i]);
-  else if (u.classList.contains('vacant')) { if (ADMIN) openSheet(); else toast('💬 ' + applyText(), 3000); }
-});
-floorsEl.addEventListener('keydown', e => {
-  if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('unit')) { e.preventDefault(); e.target.click(); }
-});
-
-/* ================= 입주 신청 시트 (관리자 화면 ?admin 에서만) ================= */
-const sheet = $('sheet'), fId = $('fId'), fJob = $('fJob'), fHob = $('fHob'), fTag = $('fTag'), pv = $('pv'), bulk = $('bulk');
-const cleanId = s => String(s || '').trim().replace(/^@+/, '').replace(/\s+/g, '');
-function openSheet(){
-  if (!ADMIN || playing) return;
-  closeCard();
-  updatePv();
-  sheet.classList.add('show');
-  sheet.setAttribute('aria-hidden', 'false');
-}
-function closeSheet(){ sheet.classList.remove('show'); sheet.setAttribute('aria-hidden', 'true'); }
-function updatePv(){ pv.innerHTML = winHTML(decorate({ id: cleanId(fId.value) || 'new-resident', job: fJob.value, hobby: fHob.value, tags: 0, date: '' })); }
-[fId, fJob, fHob].forEach(inp => inp.addEventListener('input', () => { inp.classList.remove('bad'); updatePv(); }));
-sheet.addEventListener('click', e => { if (e.target === sheet) closeSheet(); });
-$('addBtn').addEventListener('click', openSheet);
-
-function addResidents(list){
-  if (!ADMIN) return false;
-  const have = new Set(residents.map(r => r.key));
-  const fresh = [], dup = [], blocked = [];
-  list.forEach(x => {
-    const k = idNorm(x.id);
-    if (!k) return;
-    if (isExcluded(k)) blocked.push(x.id);
-    else if (have.has(k)) dup.push(x.id);
-    else { have.add(k); fresh.push(x); }
-  });
-  if (!fresh.length) {
-    if (blocked.length) toast('🚫 @' + blocked[0] + ' 님은 입주 제외 명단에 있어요');
-    else if (dup.length) { const r = residents.find(y => y.key === idNorm(dup[0])); toast('🏠 @' + dup[0] + ' 님은 이미 ' + (r ? unitNo(r.i) + '호에' : '') + ' 살고 있어요'); }
-    return false;
-  }
-  const local = store.get('local', []);
-  fresh.forEach(x => local.push({ id: x.id, job: x.job || '', hobby: x.hobby || '', tags: x.tags || 0, date: x.date || today() }));
-  store.set('local', local);
-  const before = residents.length;
-  residents = buildResidents();
-  const added = residents.slice(before);
-  store.set('lastBatch', added.map(r => r.key));
-  closeSheet();
-  if (dup.length + blocked.length) toast('이미 사는 주민·제외 명단 ' + (dup.length + blocked.length) + '명은 빼고 입주해요');
-  setTimeout(() => play(added, 'new'), 380);
-  return true;
-}
-$('addForm').addEventListener('submit', e => {
-  e.preventDefault();
-  const id = cleanId(fId.value);
-  if (!id) { fId.classList.remove('bad'); void fId.offsetWidth; fId.classList.add('bad'); fId.focus(); return; }
-  if (addResidents([{ id, job: fJob.value.trim(), hobby: fHob.value.trim(), tags: Math.max(0, parseInt(fTag.value, 10) || 0), date: today() }])) {
-    fId.value = fJob.value = fHob.value = ''; fTag.value = '0'; updatePv();
-  }
-});
-$('bulkBtn').addEventListener('click', () => {
-  const list = bulk.value.split(/\r?\n/).map(parseLine).filter(Boolean);
-  if (!list.length) { toast('붙여넣은 줄이 없어요 🙈'); return; }
-  if (addResidents(list)) bulk.value = '';
-});
-$('replayBtn').addEventListener('click', () => {
-  if (playing) return;
-  const keys = new Set(store.get('lastBatch', []));
-  let list = residents.filter(r => keys.has(r.key));
-  if (!list.length && residents.length) list = [residents[residents.length - 1]];
-  closeSheet();
-  startWith(list, false);
-});
-$('copyBtn').addEventListener('click', async () => {
-  const text = residents.map(r => [r.id, r.job, r.hobby, r.tags || 0, r.date || today()].join(' / ')).join('\n');
-  let ok = false;
-  try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {}
-  if (!ok) {
-    const ta = document.createElement('textarea'); ta.value = text; ta.style.cssText = 'position:fixed;left:-9999px;top:0';
-    document.body.appendChild(ta); ta.select();
-    try { ok = document.execCommand('copy'); } catch (e) {}
-    ta.remove();
-  }
-  if (ok) toast('📋 ' + residents.length + '명 복사 완료! data/residents.js에 붙여넣으세요', 3200);
-  else { bulk.value = text; bulk.closest('details').open = true; bulk.focus(); bulk.select(); toast('아래 칸의 목록을 직접 복사해 주세요'); }
-});
-$('resetBtn').addEventListener('click', () => {
-  const local = store.get('local', []);
-  if (!local.length) { toast('이 브라우저에서 추가한 주민이 없어요'); return; }
-  if (!confirm('이 브라우저에서 임시로 추가한 주민 ' + local.length + '명을 지울까요?\n(data/residents.js 명단은 그대로예요)')) return;
-  store.set('local', []);
-  residents = buildResidents();
-  renderUpTo(residents.length);
-  closeSheet();
-  toast('🧹 정리 완료!');
-});
-
-/* ================= 그 밖의 버튼 ================= */
-$('tlBtn').addEventListener('click', timelapse);
-$('skipBtn').addEventListener('click', () => { skipAll = true; skipStep(); });
-banner.addEventListener('click', skipStep);
-function setNight(on){ app.classList.toggle('night', on); $('nightBtn').textContent = on ? '☀️' : '🌙'; }
-$('nightBtn').addEventListener('click', () => { const on = !app.classList.contains('night'); setNight(on); store.set('night', on); });
-document.addEventListener('keydown', e => {
-  if (e.key !== 'Escape') return;
-  if (modal.classList.contains('show')) closeCard();
-  else if (sheet.classList.contains('show')) closeSheet();
-  else results.hidden = true;
-});
-document.addEventListener('click', e => { if (!e.target.closest('.top')) results.hidden = true; });
-function measure(){
-  app.style.setProperty('--hdr', $('top').offsetHeight + 'px');
-  app.style.setProperty('--dock', dock.offsetHeight + 'px');
-}
-window.addEventListener('resize', measure);
-app.addEventListener('scroll', () => { if (app.scrollTop || app.scrollLeft) { app.scrollTop = 0; app.scrollLeft = 0; } });
-
-// 공개 화면 / 관리자 화면(?admin) 나누기
-function setupMode(){
-  app.classList.toggle('admin', ADMIN);
-  const link = $('igLink'), igText = $('igText');
-  if (IG) { link.href = 'https://www.instagram.com/' + encodeURIComponent(IG) + '/'; igText.innerHTML = '📸 인스타 댓글로 입주 신청 → <b>@' + esc(IG) + '</b>'; }
-  else { link.removeAttribute('href'); igText.textContent = '📸 인스타 댓글로 입주 신청!'; }
-  if (ADMIN) {
-    const sub = $('sub');
-    sub.textContent = '🔧 관리자 모드 · 주소 끝 ?admin';
-    sub.classList.add('admin');
-    $('hint').innerHTML = '🔧 관리자 모드 · 주민 추가는 <b>data/residents.js</b>에 한 줄 → 저장 → 새로고침<br>📱 휴대폰 세로 화면 기준 · 화면 녹화해서 <b>릴스·쇼츠</b>로 올려보세요';
-  }
-}
-
-/* ================= 시작! ================= */
-function init(){
-  setupMode();
-  measure();
-  setNight(!!store.get('night', false));
-  residents = buildResidents();
-  $('vacHow').textContent = applyText();
-  if (typeof window.RESIDENTS !== 'string' && !Array.isArray(window.RESIDENTS)) setTimeout(() => toast('⚠️ data/residents.js를 불러오지 못했어요', 6000), 400);
-  const s = store.get('seen', null);
-  let fresh;
-  if (Array.isArray(s)) {
-    seen = new Set(s);
-    fresh = residents.filter(r => !seen.has(r.key));
-  } else {
-    // 처음 열었을 때: 마지막 주민 한 명만 입주 장면으로 보여주기
-    fresh = residents.length ? [residents[residents.length - 1]] : [];
-    seen = new Set(residents.filter(r => !fresh.includes(r)).map(r => r.key));
-    store.set('seen', [...seen]);
-  }
-  if (fresh.length) store.set('lastBatch', fresh.map(r => r.key));
-  startWith(fresh, true);
-}
-init();
+  var msg = function(){ var m = document.getElementById('loadMsg'); if (m) m.innerHTML = location.protocol === 'file:'
+    ? '더블클릭으로 열면 3D 단지를 못 읽어요<br><small>인터넷 주소(GitHub Pages)로 열거나<br><a href="classic.html">예전 앱 화면(classic.html)</a>을 열어 주세요</small>'
+    : '단지를 불러오지 못했어요<br><small>최신 사파리·크롬으로 다시 열어 주세요</small>'; };
+  if (location.protocol === 'file:') { msg(); var lb = document.querySelector('.lbar'); if (lb) lb.style.display = 'none'; }
+  if (window.HTMLScriptElement && HTMLScriptElement.supports && !HTMLScriptElement.supports('importmap')) msg();
+  setTimeout(function(){ if (!(window.GAME && window.GAME.started)) msg(); }, location.protocol === 'file:' ? 0 : 20000);
 })();
 </script>
+<script type="module" src="js/game/main.js"></script>
 </body>
 </html>

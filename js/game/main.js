@@ -1,8 +1,11 @@
-/* 🎮 랜선아파트 게임 (game.html) — 단지 둘러보기 · 내 집 찾기 · 방 보기 · 공유 링크 · 단지 장소 · 미니게임(택배 배달)
+/* 🎮 랜선아파트 게임 (index.html · 예전 주소 game.html은 여기로 넘어와요) — 단지 둘러보기 · 내 집 찾기 · 방 보기 · 공유 링크 · 단지 장소
+   미니게임 = 단지 미션 3단계: 1단계 택배 배달(경비실) → 2단계 분리수거(분리수거장) → 3단계 길고양이 찾기(공원 · 단지 전체)
+   목표를 넘기면 다음 단계가 열리고, 3단계까지 깨면 "✈️ 친구에게 보내기" (js/game/stages.js)
    단지·방은 릴스(reel.html)와 같은 코드(js/world, js/reel-props.js)로 지어요 → 영상에서 본 그 아파트 그대로.
    게임 땅은 릴스 섬 앞·오른쪽에 띠를 붙여서 관리사무소·경비실·분리수거장·공원·목표 시설을 지어요 (js/game/places.js).
    서버 없이 GitHub Pages에서만 돌아가요 (로그인·채팅·결제 없음, 기록은 이 휴대폰에만).
-   · ?id=아이디 → 그 사람 방으로 바로 (공유 링크)   · ?demo=150 → 가짜 주민 150명 (실제 명단은 그대로) */
+   · ?id=아이디 → 그 사람 방으로 바로 (공유 링크)   · ?demo=150 → 가짜 주민 150명 (실제 명단은 그대로)
+   · ?play=recycle&vs=120 → 친구 도전장 (그 게임 시작 카드 + 친구 기록) */
 import * as THREE from 'three';
 import { makeGrid, pickResidents, dayMs, skyTexture, addLights, createRenderer, createComposer, bloomFor, dongTexture, basis, PL, FH, BD } from '../world/index.js';
 import { buildComplex } from './complex.js';
@@ -12,6 +15,9 @@ import { createMinimap } from './minimap.js';
 import { createRoomView } from './room.js';
 import { createRunner } from './minigame.js';
 import { createParcel } from './parcel.js';
+import { createRecycle } from './recycle.js';
+import { createCats } from './cats.js';
+import { STAGES, stageOf, stages } from './stages.js';
 import { $, esc, clamp, toast, showSheet, closeSheet, sheetOpen, shareLink, store } from './ui.js';
 
 const CFG = Object.assign({ name: '랜선아파트', startDate: '', instagram: '', milestones: [], gamtuDate: '', reel: {} }, window.APT_CONFIG || {});
@@ -66,7 +72,7 @@ function boot(){
   const { composer, bloom } = createComposer(renderer, scene, rig.cam, W, H, canHalf ? THREE.HalfFloatType : THREE.UnsignedByteType);
   bloom.enabled = canHalf;   // 창문 빛 번짐 (못 쓰는 기기는 끄고 그려요)
   let wideH = 10, skyTex = null, skyAsp = 0, needs = true, mapDirty = true;
-  const insets = () => ({ top: $('top').getBoundingClientRect().bottom, bottom: $('menu').getBoundingClientRect().top });
+  const insets = () => ({ top: (mode === 'game' ? $('gBanner') : $('top')).getBoundingClientRect().bottom, bottom: $('menu').getBoundingClientRect().top });
 
   function setSky(){
     const asp = W / H;
@@ -145,7 +151,7 @@ function boot(){
     const ins = insets();
     let az = rig.state().az;
     if (Math.cos(az - p.face) < .35) az = AZ0;
-    const y0 = ins.top + 18, side = (W - 520) / 2;   // 창 폭은 최대 520px (game.html .sheet)
+    const y0 = ins.top + 18, side = (W - 520) / 2;   // 창 폭은 최대 520px (index.html .sheet)
     const R = sheetH && side >= 220 ? { x0: 16, x1: side - 16, y0, y1: ins.bottom - 40 }   // 넓은 화면(PC): 창 왼쪽 빈자리에
       : { x0: W * .16, x1: W * .84, y0, y1: sheetH ? Math.max(y0 + 120, H - sheetH - 14) : ins.bottom - 40 };   // 휴대폰: 창 위쪽에
     const st = rig.fit(p.pts, az, R, 1, 0);
@@ -156,17 +162,34 @@ function boot(){
   function sheetHeight(html){ const el = $('sheet'); el.querySelector('.body').innerHTML = html; return el.offsetHeight; }
 
   /* ---------- 미니맵 ---------- */
+  const freeGame = () => mode === 'game' && runner.game() && runner.game().free;   // 둘러보기처럼 손가락으로 움직이는 게임 (길고양이 찾기)
   const minimap = createMinimap($('minimap'), complex, rig, AZ0, () => { const ins = insets(); return { x0: 0, x1: W, y0: ins.top, y1: ins.bottom }; }, (x, z) => {
-    if (mode !== 'explore') return;
+    if (mode !== 'explore' && !(freeGame() && runner.playing())) return;
     const st = rig.state(), ins = insets();
     rig.flyTo(rig.focus(new THREE.Vector3(x, 0, z), W / 2, (ins.top + ins.bottom) / 2, st.H, st.az));
-  }, places.list);
+  }, places.list, () => freeGame() ? runner.game().overlay : null);
 
   /* ---------- 미니게임 ---------- */
-  const runner = createRunner({ leave(){ setMode('explore'); const p = places.byId('guard'); rig.flyTo(p ? placeState(p) : wideState(AZ0), .9); } });
-  const games = { parcel: createParcel({ complex, rig, G, residents }) };
+  const runner = createRunner({
+    name: CFG.name,
+    leave(g, opts){
+      setMode('explore');
+      if (opts && opts.stay) return;
+      const p = places.byId((stageOf(g.id) || {}).place || 'guard');
+      rig.flyTo(p ? placeState(p) : wideState(AZ0), .9);
+    },
+    onResult(){ homeLabel(); }
+  });
+  const games = {
+    parcel: createParcel({ complex, rig, G, residents }),
+    recycle: createRecycle({ rig, places, playing: () => runner.state() === 'play', ctx: () => runner.ctx }),
+    // 길고양이 찾기: 시작과 힌트는 처음 방향(AZ0)에서 봐요 → 고양이 자리는 그 방향에서 건물에 안 가리게 골라 뒀어요
+    cats: createCats({ scene, complex, places, rig, G, core, wide: () => wideState(AZ0), setCam: m => rig.setMode(m), mapDirty: () => { mapDirty = true; },
+      focus: (P, H) => { const ins = insets(); return rig.focus(P, W / 2, (ins.top + ins.bottom) / 2, H, AZ0); } })
+  };
   function startGame(id){
     const g = games[id]; if (!g) return;
+    if (!stages.unlocked(id)) { openPlace(places.byId(stageOf(id).place)); return; }
     closeSheet(true);
     if (room.isOpen()) { room.close(true); setURL(null); roomPrev = null; }
     setMode('game');
@@ -269,12 +292,48 @@ function boot(){
       (ig ? '<a class="btn primary" href="https://www.instagram.com/' + encodeURIComponent(ig) + '/" target="_blank" rel="noopener">📷 인스타 @' + esc(ig) + ' 열기</a>' : '<p class="muted">인스타 계정은 곧 알려 드릴게요</p>') +
       '<button class="btn ghost" data-close>닫기</button>';
   }
+  const josa = (w, a, b) => { const c = String(w).charCodeAt(String(w).length - 1); return c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 ? a : b; };
+  // 단지 미션 3단계 (깬 단계 ✅ · 열린 단계 ▶ · 잠긴 단계 🔒)
   function gamesHTML(){
-    const best = +store.get('best.parcel', 0) || 0;
-    return '<h2>🎮 미니게임</h2><p class="muted">단지 곳곳의 장소에서 해요 · 기록은 이 휴대폰에만 남아요</p>' +
-      '<button class="game on" data-act="goGame" data-game="parcel"><span class="ge">📦</span><div><b>택배 배달</b><small>경비실 · 40초' + (best ? ' · 최고 ' + best.toLocaleString('ko-KR') + '점' : '') + '</small></div><span class="go">하러 가기 ▶</span></button>' +
-      [['♻️', '분리수거', '분리수거장 · 45초'], ['🐈', '길고양이 찾기', '공원 · 단지 곳곳 · 90초']].map(([e, n, s]) => '<div class="game"><span class="ge">' + e + '</span><div><b>' + n + '</b><small>' + s + '</small></div><span class="soon">곧 열려요</span></div>').join('') +
+    const done = stages.clearedCount(), all = stages.allClear();
+    return '<h2>🎮 단지 미션</h2><p class="muted">단계를 깨면 다음 단계가 열려요 · 기록은 이 휴대폰에만 남아요</p>' +
+      '<div class="spath">' + STAGES.map(st => '<span class="' + (stages.cleared(st.id) ? 'done' : stages.unlocked(st.id) ? 'open' : '') + '">' + (stages.cleared(st.id) ? '✅' : st.emoji) + '<small>' + st.no + '단계</small></span>').join('<i></i>') + '</div>' +
+      STAGES.map(st => {
+        const best = +store.get('best.' + st.id, 0) || 0, c = stages.cleared(st.id), u = stages.unlocked(st.id), prev = STAGES[st.no - 2];
+        const sub = u ? st.where + ' · ' + games[st.id].dur + '초 · 목표 ' + st.goalText + (best ? ' · 최고 ' + best.toLocaleString('ko-KR') + '점' : '')
+          : prev.no + '단계 ' + prev.title + josa(prev.title, '을', '를') + ' 깨면 열려요';
+        return '<button class="game' + (u && !c ? ' on' : '') + (u ? '' : ' locked') + '" data-act="goGame" data-game="' + st.id + '"><span class="ge">' + (u ? st.emoji : '🔒') + '</span><div><b>' + st.no + '단계 · ' + st.title + '</b><small>' + sub + '</small></div>' +
+          (c ? '<span class="soon">✅ 클리어</span>' : u ? '<span class="go">하러 가기 ▶</span>' : '<span class="soon">잠김</span>') + '</button>';
+      }).join('') +
+      (all ? '<div class="finalbox"><div class="fb1">🏆 <em>3단계 모두 클리어!</em></div><div class="fb2">이웃 될 친구에게도 보내 보세요</div></div><button class="btn primary" data-act="shareGame">✈️ 친구에게 보내기</button>'
+        : '<p class="muted center">지금 ' + done + '/3단계 · 3단계까지 깨면 친구에게 보낼 수 있어요</p>') +
       '<button class="btn ghost" data-close>닫기</button>';
+  }
+  function lockedHTML(st){
+    const prev = STAGES[st.no - 2];
+    return '<div class="gcard"><div class="unitchip">🔒 ' + st.no + '단계</div><div class="gemoji">' + st.emoji + '</div><h2>' + esc(st.title) + '</h2>' +
+      '<p class="big">' + prev.no + '단계 ' + prev.emoji + ' ' + esc(prev.title) + josa(prev.title, '을', '를') + ' 깨면 열려요</p>' +
+      '<div class="goalbox">🎯 ' + prev.no + '단계 목표 · <em>' + esc(prev.goalText) + '</em></div>' +
+      '<button class="btn primary" data-act="goGame" data-game="' + prev.id + '">▶ ' + prev.no + '단계 하러 가기</button><button class="btn ghost" data-close>닫기</button></div>';
+  }
+  // 장소 = 게임 입구 (경비실 → 택배 배달 · 분리수거장 → 분리수거 · 공원 → 길고양이 찾기)
+  const gameAt = kind => STAGES.find(st => st.place === kind) || null;
+  function gameCardHTML(st){ return stages.unlocked(st.id) ? runner.introHTML(games[st.id]) : lockedHTML(st); }
+  function homeLabel(){
+    const b = document.querySelector('#home [data-act=games]'), n = stages.clearedCount();
+    if (b) b.innerHTML = '🎮 미니게임' + (n ? ' <small class="hprog">' + (n >= 3 ? '🏆 모두 클리어' : n + '/3단계') + '</small>' : '');
+  }
+  homeLabel();
+  const baseURL = () => location.href.split(/[?#]/)[0];
+  function shareGame(){
+    const p = new URLSearchParams(); if (demoOn) p.set('demo', String(demo));
+    const q = p.toString();
+    shareLink(baseURL() + (q ? '?' + q : ''), CFG.name, CFG.name + ' 단지 미션 3단계 다 깼어요! 🏆 너도 와서 내 방 찾고 도전해 봐 🏢');
+  }
+  function shareChallenge(){
+    const R = runner.result(); if (!R) return;
+    const st = stageOf(R.id), p = new URLSearchParams(); p.set('play', R.id); p.set('vs', String(R.score)); if (demoOn) p.set('demo', String(demo));
+    shareLink(baseURL() + '?' + p.toString(), CFG.name, CFG.name + ' ' + (st ? st.emoji + ' ' + st.title : '미니게임') + ' ' + R.score.toLocaleString('ko-KR') + '점! 이길 수 있어? ⚔️');
   }
   /* ---------- 단지 장소 ---------- */
   const pbar = (n, at) => '<div class="pbar"><i style="width:' + clamp(n / at * 100, 0, 100).toFixed(1) + '%"></i></div>';
@@ -302,16 +361,17 @@ function boot(){
       return '<div class="unitchip">🚧 공사 중</div><h2>' + esc(m.name) + ' 짓는 중</h2><p class="big">입주민 <em>' + n(m.at) + '세대</em>가 되면 ' + esc(goalLine(m)) + ' <small>(지금 ' + n(N) + '/' + n(m.at) + ')</small></p>' + pbar(N, m.at) +
         '<p class="muted">앞으로 ' + n(m.at - N) + '세대 · 인스타 댓글 1개 = 1세대</p><button class="btn primary" data-act="apply">✍️ 입주 신청 방법</button><button class="btn ghost" data-close>닫기</button>';
     }
-    const soon = { recycle: ['♻️ 분리수거장', '분리수거 게임 준비 중', '페트병·캔·종이·비닐·유리를 알맞은 통에 쏙!'], park: ['🌳 공원', '길고양이 찾기 준비 중', '단지 곳곳에 숨은 길고양이 7마리를 찾아요'] }[p.kind] || ['📍 ' + esc(p.name), esc(p.name), ''];
-    return '<div class="unitchip">' + soon[0] + '</div><h2>' + soon[1] + '</h2><p class="big">' + soon[2] + '</p><p class="muted">곧 열려요 · 다음 업데이트를 기다려 주세요</p><button class="btn ghost" data-close>닫기</button>';
+    const st = gameAt(p.kind);
+    if (st) return gameCardHTML(st);
+    return '<div class="unitchip">📍 ' + esc(p.name) + '</div><h2>' + esc(p.name) + '</h2><button class="btn ghost" data-close>닫기</button>';
   }
-  // 장소로 날아가서(0.8초) 그 장소 창을 열어요 (경비실 = 택배 배달 시작 카드)
+  // 장소로 날아가서(0.8초) 그 장소 창을 열어요 (경비실·분리수거장·공원 = 그 단계 게임 시작 카드)
   async function openPlace(p){
     if (mode === 'game') return;
     closeSheet(true);
     if (mode === 'room' || mode === 'toRoom') { room.close(true); setURL(null); roomPrev = null; }
     if (mode !== 'explore') setMode('explore');
-    const html = p.kind === 'guard' ? runner.introHTML(games.parcel) : placeHTML(p);
+    const html = placeHTML(p);
     const ok = await rig.flyTo(placeState(p, sheetHeight(html)), .8);
     if (!ok || mode !== 'explore') return;
     showSheet('sheet', html);
@@ -322,6 +382,12 @@ function boot(){
     showSheet('sheet', '<div class="unitchip">' + esc(G.unitName(i)) + '</div><h2>빈집이에요 · 인스타 댓글로 입주 신청</h2>' +
       (k <= 1 ? '<p class="big">✨ 다음 입주자가 들어올 <em>바로 그 집</em>이에요</p>' : '<p>앞으로 <em>' + k.toLocaleString('ko-KR') + '번째</em> 입주자가 살게 될 집이에요</p>') +
       '<button class="btn primary" data-act="apply">✍️ 입주 신청 방법</button><button class="btn ghost" data-close>닫기</button>');
+  }
+
+  // 그 단계 게임 장소로 날아가서 시작 카드 (잠겨 있으면 앞 단계 안내)
+  function goGame(id){
+    const st = stageOf(id), p = st && places.byId(st.place);
+    if (p) openPlace(p); else if (st) showSheet('sheet', gameCardHTML(st));
   }
 
   /* ---------- 누르기 ---------- */
@@ -344,8 +410,13 @@ function boot(){
       case 'prev': case 'next': { const r = room.current(), n = r && neighbor(r.i, b.dataset.act === 'prev' ? -1 : 1); if (n) openResident(n, { fast: true }); break; }
       case 'share': shareRoom(); break;
       case 'back': leaveRoom(); break;
-      case 'goGame': { const p = places.byId('guard'); if (p) openPlace(p); else startGame(b.dataset.game); break; }
+      case 'goGame': goGame(b.dataset.game); break;
+      case 'gNext': runner.exit({ stay: true }); goGame(b.dataset.game); break;
       case 'gStart': startGame(b.dataset.game); break;
+      case 'gSound': runner.toggleSound(); break;
+      case 'gHint': if (games.cats && runner.state() === 'play') games.cats.hint(); break;
+      case 'gChallenge': shareChallenge(); break;
+      case 'shareGame': shareGame(); break;
       case 'gPause': runner.pause(); break;
       case 'gResume': runner.resume(); break;
       case 'gRestart': case 'gReplay': runner.restart(); break;
@@ -356,7 +427,7 @@ function boot(){
   // 실제 동작은 click에서 해요 → 손을 뗀 자리에 바로 창이 떠도 그 창이 같은 click에 닫히지 않아요
   let tap = null, tapAt = 0;
   canvas.addEventListener('pointerdown', e => {
-    if (mode === 'game') { tap = null; if (e.isPrimary && e.button === 0) runner.tap(e.clientX, e.clientY); return; }   // 게임은 누르는 순간 바로
+    if (mode === 'game' && !freeGame()) { tap = null; if (e.isPrimary && e.button === 0) runner.tap(e.clientX, e.clientY); return; }   // 게임은 누르는 순간 바로 (길고양이 찾기는 끌기와 구분해요)
     tap = e.isPrimary ? { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId } : null; tapAt = 0;
   });
   canvas.addEventListener('pointerup', e => {
@@ -366,6 +437,7 @@ function boot(){
   });
   canvas.addEventListener('click', e => { if (tapAt && performance.now() - tapAt < 700) { tapAt = 0; onTap(e.clientX, e.clientY); } });
   function onTap(x, y){
+    if (freeGame()) { runner.tap(x, y); return; }
     if (mode !== 'explore' || rig.flying()) return;
     const ray = rig.ray(x, y), hit = complex.pick(ray), ph = places.pick(ray);
     if (ph && (!hit || ph.dist < hit.dist)) { openPlace(ph.place); return; }   // 장소 (관리사무소·경비실 …)
@@ -415,7 +487,7 @@ function boot(){
     if (mode === 'explore' && (active || mapDirty)) {
       const ins = insets();
       minimap.draw(); places.updateLabels(rig, { x0: 0, x1: W, y0: ins.top, y1: ins.bottom }, true); mapDirty = false;
-    }
+    } else if (freeGame() && (active || mapDirty)) { minimap.draw(); mapDirty = false; }
   }
 
   /* ---------- 시작 ---------- */
@@ -423,7 +495,13 @@ function boot(){
   window.addEventListener('resize', () => { cancelAnimationFrame(rz); rz = requestAnimationFrame(resize); });
   resize();
   const idQ = qs.get('id'), target = idQ ? byKey.get(idNorm(idQ)) : null;
+  const playQ = qs.get('play'), playSt = playQ ? stageOf(playQ) : null;   // 친구 도전장 링크
   if (target) { setMode('explore'); rig.apply(wideState(AZ0)); roomPrev = wideState(AZ0); hinted = true; openResident(target); }
+  else if (playSt) {
+    stages.open(playSt.id); runner.setVs(playSt.id, parseInt(qs.get('vs'), 10) || 0);
+    setMode('explore'); rig.apply(wideState(AZ0)); hinted = true;
+    setTimeout(() => goGame(playSt.id), 350);
+  }
   else { goHome(); if (idQ) toast('@' + idNorm(idQ) + ' 님 집을 아직 못 찾았어요'); }
   rig.tick(nowS()); render(); lastRender = performance.now();
   requestAnimationFrame(frame);
@@ -450,6 +528,10 @@ function boot(){
     openPlace: id => { const p = places.byId(id); if (p) openPlace(p); return !!p; },
     viewPlace: id => { const p = places.byId(id); if (p) { if (mode !== 'explore') setMode('explore'); rig.flyTo(placeState(p), .05); } return !!p; },
     startGame: id => startGame(id),
-    game: () => ({ state: runner.state(), score: runner.ctx.score, t: runner.ctx.t, target: games.parcel.target() })
+    game: () => ({ state: runner.state(), id: runner.game() && runner.game().id, score: runner.ctx.score, t: runner.ctx.t, target: games.parcel.target(), item: games.recycle.peek(), cats: runner.game() === games.cats ? games.cats.peek() : null, result: runner.result() }),
+    goGame: id => goGame(id),
+    stages: () => STAGES.map(st => ({ id: st.id, cleared: stages.cleared(st.id), unlocked: stages.unlocked(st.id) })),
+    tap: (x, y) => onTap(x, y),
+    look: (x, y, z, H) => rig.flyTo(rig.focus(new THREE.Vector3(x, y, z), W / 2, (insets().top + insets().bottom) / 2, H || 2.4, rig.state().az), .3)
   });
 }

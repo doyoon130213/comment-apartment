@@ -2,7 +2,8 @@
    처음 시점(az0)에서 본 방향이 위쪽이에요 → 화면 속 단지와 같은 모양으로 보여요 */
 import { C, BD } from '../world/index.js';
 
-export function createMinimap(el, complex, rig, az0, getView, onPick, places = []){
+// overlay(ctx, toMap) = 지도 위에 더 그릴 것 (길고양이 찾기: 찾은 고양이 · 힌트 자리)
+export function createMinimap(el, complex, rig, az0, getView, onPick, places = [], overlay = null){
   const cv = el.querySelector('canvas'), ctx = cv.getContext('2d');
   const { L, G, ND } = complex, hs = L.S / 2;
   const rx = Math.cos(az0), rz = -Math.sin(az0), dx = Math.sin(az0), dz = Math.cos(az0);   // 지도 → 오른쪽 · 아래(카메라 쪽)
@@ -40,6 +41,7 @@ export function createMinimap(el, complex, rig, az0, getView, onPick, places = [
       ctx.fillStyle = C.navy; ctx.font = '900 ' + Math.max(8, Math.round(s * 1.1)) + 'px Pretendard, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(String(d + 1), px, py + .5);
     }
+    if (overlay) { const o = overlay(); if (o) o(ctx, toMap); }
     // 지금 보고 있는 곳
     const v = getView();
     const corners = [[v.x0, v.y0], [v.x1, v.y0], [v.x1, v.y1], [v.x0, v.y1]].map(([x, y]) => { const g = rig.groundAt(x, y, 0); return [g.x, g.z]; });
