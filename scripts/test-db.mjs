@@ -1,6 +1,8 @@
-// 🧪 supabase/schema.sql 을 진짜 PostgreSQL 에 올려서 RLS(행 보안)·함수를 시험해요
-//   · 게임 기록 저장(saves · save_sync): 계정만 · 익명 불가 · 남의 기록 못 봄 · 합치기 규칙이 js/save-data.js 와 같은지
+// 🧪 supabase/schema.sql + 002_accounts.sql 을 진짜 PostgreSQL 에 올려서 RLS(행 보안)·함수를 시험해요
+//   · 게임 기록 저장(saves · save_sync): 계정만 · 익명 불가 · 남의 기록 못 봄 · 합치기 규칙이 js/save-data.js 와 같은지 · 탈퇴하면 같이 지워져요
 //   · 남의 방 수정 불가 · 인증 없이 채팅 불가 · 금지어 (브라우저 검사와 서버 검사가 똑같은지) · 신고 3명 → 숨김·금지 · 관리자 · 인박스 함수
+//   · 계정(002): 닉네임 검사(금지어·중복·사칭 · 브라우저 = 서버) · 남의 프로필 수정 불가 · 가짜 이메일 못 읽기 · 하루 3개 · 닉네임 하루 1번
+//               익명 기록 옮기기 · 내 위치 숨기기 · 온라인 통행증(흉내·재사용·만료·끄기) · 계정 신고 3명 → 숨김 · 정지 · 탈퇴 · 관리자
 //   · Supabase 를 흉내 내요: anon / authenticated / service_role 역할 + auth.uid() (요청 JWT의 sub)
 //   · 이 컴퓨터에 PostgreSQL(initdb·pg_ctl·psql)이 없으면 건너뛰어요
 // 사용법: node scripts/test-db.mjs
@@ -11,9 +13,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkChat, CHAT } from '../js/chat-rules.js';
 import { cleanSave, mergeSave, saveKey } from '../js/save-data.js';
+import { checkNick, acctLocal, ACCOUNT } from '../js/account-rules.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SCHEMA = readFileSync(join(root, 'supabase', 'schema.sql'), 'utf8');
+const ACC = readFileSync(join(root, 'supabase', '002_accounts.sql'), 'utf8');
 
 // ---------- PostgreSQL 찾기 ----------
 const base = '/usr/lib/postgresql';
@@ -75,7 +79,9 @@ psql(`
 create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
 grant usage on schema public to anon, authenticated, service_role;
 create schema auth; grant usage on schema auth to anon, authenticated, service_role;
-create table auth.users (id uuid primary key);
+create table auth.users (id uuid primary key, email text unique, is_anonymous boolean not null default false, updated_at timestamptz);
+create table auth.identities (id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users (id) on delete cascade,
+  provider text not null default 'email', identity_data jsonb, updated_at timestamptz);
 create function auth.uid() returns uuid language sql stable as $$
   select nullif(coalesce(current_setting('request.jwt.claim.sub', true), (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub')), '')::uuid
 $$;
@@ -355,6 +361,285 @@ section('금지어: 브라우저 검사(js/chat-rules.js) = 서버 검사(chat_c
     if (jk === k) same++; else ok(false, '다름: ' + JSON.stringify(S[+i]), { js: jk, sql: k });
   });
   ok(same === S.length, `${S.length}개 문장 모두 같은 결과 (브라우저 = 서버)`);
+}
+
+/* =====================================================================================================
+   2부: 002_accounts.sql — 간단 계정 · 온라인 표시 (1부의 기기·글·인증 기록 위에 올려요)
+   ===================================================================================================== */
+const lit = s => "'" + String(s).replace(/'/g, "''") + "'";
+const DOM = '@' + ACCOUNT.emailDomain;
+const DEV = n => 'dev' + String(n).padStart(17, '0');            // 브라우저의 기기 표 (무작위 글자 · 시험용)
+const K = { A: 'k01', B: 'k02', C: 'k03', D: 'k04', E: 'k05', F: 'k06', G: 'k07', H: 'k08', X: 'k09', Y: 'k10' };
+Object.keys(K).forEach(k => { K[k] = '00000000-0000-4000-9000-000000000' + K[k].slice(1).padStart(3, '0'); });
+// 가입 = Supabase Auth 가 가짜 주소로 사용자 만들기(흉내) → 그 사용자로 signup_finish
+function signup(uid, nick, { dev = DEV(1), ticket = null, animal = 'cat', color = 'orange', email } = {}){
+  const em = email || acctLocal(nick) + DOM;
+  psql(`insert into auth.users (id, email) values ('${uid}', ${lit(em)}) on conflict (id) do update set email = excluded.email;
+        insert into auth.identities (user_id, provider, identity_data) values ('${uid}', 'email', jsonb_build_object('email', ${lit(em)}));`);
+  return one(`select public.signup_finish(${lit(nick)}, ${lit(dev)}, ${lit(animal)}, ${lit(color)}, ${ticket ? lit(ticket) : 'null'})::text`, uid);
+}
+const status = who => one('select public.my_status()::text', who);
+const ppass = (who, key) => one(`select public.presence_pass(${lit(key)})::text`, who);
+const check = (items, who = 'anon') => one(`select public.presence_check(${J(items)})::text`, who);
+
+section('002_accounts.sql 올리기');
+{
+  psql(ACC); ok(true, '002_accounts.sql 올리기');
+  psql(ACC); ok(true, '다시 붙여넣어도 오류 없음 (두 번째)');
+  ok(status('anon').v === 2 && status('anon').presence === true && status('anon').verified_only === true, '내 상태 v2 (온라인 표시 켜짐 · 수다는 ✅ 주민만)', status('anon'));
+  ok(psql("select tablename from pg_publication_tables where pubname = 'supabase_realtime'").out.includes('app_settings'), '실시간: 스위치(app_settings)');
+  ok(/permission denied/.test(fails('select * from public.app_secret', U.A)) && /permission denied/.test(fails('select * from public.app_secret', 'anon')), '서버 비밀값(app_secret)은 아무도 못 읽어요');
+  ok(/permission denied/.test(fails('select * from public.signup_log', U.A)) && /permission denied/.test(fails('select * from public.move_tickets', U.A)), '가입 기록·옮기기 표도 못 읽어요');
+  ok(/permission denied/.test(fails('update public.app_settings set presence_on = false', U.ADM)), '스위치는 직접 못 바꿔요 (관리자 함수로만)');
+}
+
+section('닉네임 검사 — 브라우저(js/account-rules.js) = 서버(nick_check)');
+{
+  const NICKS = ['하늘고양이', 'SkyCat', 'sky_cat_7', '고양이99', '민지2010', '민지10', '3살', '13살', '중2', '서울중학생', '관리자', '관리사무소장', '운영자님', '경비원아저씨',
+    '랜선', 'lanseon', 'LANSEON_fan', 'admin', 'Admin_kim', '고양이admin', 'badminton', 'gm_jin', 'magma', 'gmail', 'mod', 'model', 'dev', 'devil', 'help_me', 'helper',
+    '카톡친구', '카카오', 'kakao_kim', 'line', 'blueline', 'online', 'dm_me', 'ig_love', 'pig', 'yt', 'insta', 'instant', 'snap', 'snapback', 'fb', 'fbi', '디코', '디코딩',
+    '시발점', '시발역', '시발', 'ㅅㅂ', '씨발놈', 'fuck', 'sex_cat', '병신', '바보', '똥강아지', 'a', '가', '가나', '가'.repeat(12), '가'.repeat(13), 'abc def', 'abc-def', '___',
+    '_a_', '고양이_', 'こんにちは', '😀고양이', 'Ｋａｋａｏ', '０１０', '', ' 하늘 ', '하늘　', '죽고싶다', '자살', '만나자', '사진줘', '진짜이름', '김민지', '토끼좋아', '중딩', '초6', '고1토끼', '여고생', '6학년', '남고양이', '고등어', '집중', '최고'];
+  const sql = NICKS.map((n, i) => `select ${i}, coalesce(public.nick_check(${lit(n)}), 'ok');`).join('\n');
+  const rows = psql(sql, 'super').out.split('\n').filter(Boolean).map(l => l.split('|'));
+  let same = 0;
+  rows.forEach(([i, k]) => {
+    const js = checkNick(NICKS[+i]), jk = js.ok ? 'ok' : js.kind;
+    if (jk === k) same++; else ok(false, '다름: ' + JSON.stringify(NICKS[+i]), { js: jk, sql: k });
+  });
+  ok(same === NICKS.length && rows.length === NICKS.length, `${NICKS.length}개 닉네임 모두 같은 결과 (브라우저 = 서버)`);
+  const want = { '관리자': 'fake', 'Admin_kim': 'fake', 'lanseon': 'fake', '카톡친구': 'contact', 'dm_me': 'contact', '민지2010': 'digits', '3살': 'meet', '시발점': 'bad',
+    '씨발놈': 'bad', 'abc def': 'chars', '가': 'short', ['가'.repeat(13)]: 'long', '하늘고양이': 'ok', 'badminton': 'ok', 'blueline': 'ok', '디코딩': 'contact' };
+  const got = Object.fromEntries(Object.keys(want).map(n => [n, (r => r.ok ? 'ok' : r.kind)(checkNick(n))]));
+  ok(Object.keys(want).every(n => want[n] === got[n]), '금지어·사칭·연락처·숫자·모양 막기 (예시)', got);
+  ok(one("select public.nick_check('바보똥개')") === 'bad' && checkNick('바보똥개').ok, '관리자가 넣은 금지어도 닉네임에서 막혀요 (서버가 기준)');
+  const H = ['하늘고양이', 'SkyCat', 'skycat', ' 하늘고양이 ', 'Gim_99', 'ab'];
+  const sh = H.map((n, i) => `select ${i}, public.acct_local(${lit(n)});`).join('\n');
+  const hr = psql(sh).out.split('\n').filter(Boolean).map(l => l.split('|'));
+  ok(hr.length === H.length && hr.every(([i, v]) => v === acctLocal(H[+i])), '가짜 주소(u + 32자): 브라우저 = 서버', hr.map(([i, v]) => [H[+i], v, acctLocal(H[+i])]));
+  ok(acctLocal('SkyCat') === acctLocal('skycat') && /^u[0-9a-f]{32}$/.test(acctLocal('하늘고양이')), '가짜 주소는 대소문자 구분 없이 같아요 · 닉네임이 안 보여요');
+}
+
+section('가입 · 중복 · 하루 3개 · 사칭');
+{
+  const b1 = one(`select public.signup_begin('하늘고양이', ${lit(DEV(1))})::text`, 'anon');
+  ok(b1.ok && b1.nick === '하늘고양이' && b1.ticket == null, '가입 1단계 (로그인 전에도 · 닉네임 검사)', b1);
+  ok(one(`select public.signup_begin('관리사무소', ${lit(DEV(1))})::text`, 'anon').kind === 'fake', '사칭 닉네임 → 가입 1단계에서 막혀요');
+  ok(one(`select public.signup_begin('하늘', 'x')::text`, 'anon').err === 'device', '기기 표 모양 검사');
+  const a = signup(K.A, '하늘고양이', { animal: 'rabbit', color: 'lilac' });
+  ok(a.ok && a.nick === '하늘고양이' && a.moved === false, '가입 → 프로필 (닉네임 + 캐릭터)', a);
+  ok(one(`select public.signup_finish('하늘고양이', ${lit(DEV(1))})::text`, K.A).already === true, '두 번 눌러도 프로필은 하나');
+  ok(one(`select public.signup_begin('하늘고양이', ${lit(DEV(2))})::text`, 'anon').kind === 'taken', '같은 닉네임 → 이미 있어요');
+  const b = signup(K.B, 'SkyCat');
+  ok(b.ok, '영어 닉네임 SkyCat 가입', b);
+  ok(one(`select public.signup_begin('skycat', ${lit(DEV(2))})::text`, 'anon').kind === 'taken' && one(`select public.signup_begin('SKYCAT', ${lit(DEV(2))})::text`, 'anon').kind === 'taken', '중복은 대소문자 구분 없이');
+  const wrong = signup(K.X, '다른닉네임', { email: acctLocal('엉뚱한닉') + DOM, dev: DEV(9) });
+  ok(wrong.err === 'email', '로그인 주소와 다른 닉네임으로는 프로필 못 만들어요', wrong);
+  const c3 = signup(K.C, '구름토끼');
+  ok(c3.ok, '같은 기기 세 번째 가입', c3);
+  ok(one(`select public.signup_begin('네번째닉', ${lit(DEV(1))})::text`, 'anon').err === 'device_limit', '같은 기기 하루 3개까지 (1단계)');
+  ok(signup(K.D, '네번째닉').err === 'device_limit', '같은 기기 하루 3개까지 (2단계도 서버가 다시 봐요)');
+  ok(one(`select public.nick_check('carol', '${K.D}')`) === 'fake', '인증한 인스타 아이디와 같은 닉네임 = 사칭');
+  ok(signup(K.D, 'carol', { dev: DEV(4) }).kind === 'fake', '→ 가입도 막혀요');
+  ok(signup(K.D, '바다고양이', { dev: DEV(4), animal: 'dragon' }).ok && one(`select animal from public.profiles where uid = '${K.D}'`) === 'cat', '없는 캐릭터는 기본(고양이)으로');
+  ok(/permission denied/.test(fails(`insert into public.profiles (uid, nickname, nick_key) values ('${K.E}', 'x', 'x')`, K.E)), '프로필 직접 만들기 불가 (함수로만)');
+  ok(/permission denied/.test(fails(`select public.signup_finish('x', 'y')`, 'anon')), '로그인 안 한 사람은 2단계 불가');
+}
+
+section('남의 프로필 · 가짜 이메일 — 못 읽고 못 고쳐요');
+{
+  ok(+one('select count(*) from public.profiles', K.B) === 1 && one('select nickname from public.profiles', K.B) === 'SkyCat', '프로필은 내 줄만 보여요');
+  ok(/permission denied/.test(fails('select * from public.profiles', 'anon')), '로그인 안 하면 프로필 못 봐요');
+  psql(`update public.profiles set animal = 'frog' where uid = '${K.A}'`, K.B);
+  ok(one(`select animal from public.profiles where uid = '${K.A}'`) === 'rabbit', '남의 프로필 update → 안 바뀌어요 (RLS)');
+  ok(/permission denied/.test(fails(`update public.profiles set nickname = '바꿈', nick_key = '바꿈' where uid = '${K.B}'`, K.B)), '내 닉네임도 직접은 못 바꿔요 (함수로만 · 검사 거치게)');
+  ok(/permission denied/.test(fails(`update public.profiles set suspended_until = null, flagged_at = null where uid = '${K.B}'`, K.B)), '정지·신고 칸은 못 고쳐요');
+  psql(`update public.profiles set animal = 'frog', color = 'gold' where uid = '${K.B}'`, K.B);
+  ok(one(`select animal || color from public.profiles where uid = '${K.B}'`) === 'froggold', '내 캐릭터는 고칠 수 있어요');
+  ok(/profiles_avatar_ok/.test(fails(`update public.profiles set animal = 'mickey' where uid = '${K.B}'`, K.B)), '캐릭터 모양 검사 (저작권 캐릭터 같은 이름 불가)');
+  ok(one("select public.account_save('dog', 'blue', null)::text", K.B).ok && one("select public.account_save('robot', 'blue', null)::text", K.B).err === 'shape', '캐릭터 저장 함수 · 모양 검사');
+  ok(one("select public.account_save('dog', 'blue', null)::text", U.E).err === 'account', '계정 없는 기기는 저장 불가');
+  ok(/permission denied/.test(fails('select email from auth.users', K.B)) && /permission denied/.test(fails('select email from auth.users', 'anon')), '가짜 이메일(auth.users)은 브라우저가 못 읽어요');
+  const st = status(K.A), all = JSON.stringify(st) + JSON.stringify(one('select public.admin_accounts()::text', U.ADM)) + JSON.stringify(one('select public.admin_overview()::text', U.ADM));
+  ok(st.account && st.account.nick === '하늘고양이' && st.account.animal === 'rabbit' && !all.includes(ACCOUNT.emailDomain) && !all.includes(acctLocal('하늘고양이')), '내 상태·관리자 화면에도 이메일이 안 나와요', st);
+  ok(!JSON.stringify(st).includes(K.A.slice(-6)) || st.uid === K.A, '화면 번호(id)는 로그인 번호와 달라요');
+  ok(st.account.id && st.account.id !== K.A && /^[0-9a-f]{12}$/.test(st.account.id), '화면 번호 = 12자');
+}
+
+section('닉네임 바꾸기 (하루 1번 · 로그인 주소도 같이)');
+{
+  const r1 = one("select public.account_rename('구름고양이')::text", K.A);
+  ok(r1.ok && r1.nick === '구름고양이' && r1.next_at, '닉네임 바꾸기', r1);
+  ok(one(`select email from auth.users where id = '${K.A}'`) === acctLocal('구름고양이') + DOM, '→ 새 닉네임으로 로그인 (주소가 같이 바뀌어요)');
+  ok(one(`select identity_data->>'email' from auth.identities where user_id = '${K.A}'`) === acctLocal('구름고양이') + DOM, '→ 로그인 신원 표도 같이');
+  const r2 = one("select public.account_rename('비구름')::text", K.A);
+  ok(r2.err === 'once' && r2.next_at, '하루 1번', r2);
+  psql(`update public.profiles set renamed_at = now() - interval '25 hours' where uid = '${K.A}'`);
+  ok(one("select public.account_rename('SkyCat')::text", K.A).kind === 'taken', '이미 있는 닉네임으로는 못 바꿔요');
+  ok(one("select public.account_rename('운영자')::text", K.A).kind === 'fake', '사칭 닉네임으로는 못 바꿔요');
+  ok(one("select public.account_rename('구름고양이')::text", K.A).err === 'same', '같은 닉네임');
+  ok(one("select public.account_rename('하늘고양이')::text", K.A).ok, '하루 지나면 또 바꿀 수 있어요 (전 닉네임으로 돌아가기)');
+  ok(one("select public.signup_begin('구름고양이', " + lit(DEV(5)) + ")::text", 'anon').ok, '전 닉네임은 다시 비어요');
+  ok(one("select public.account_rename('새닉')::text", U.E).err === 'account', '계정 없는 기기는 못 바꿔요');
+}
+
+section('익명 로그인 기록 → 계정으로 옮기기 (인증 ✅)');
+{
+  const tB = one(`select public.signup_begin('밥아저씨', ${lit(DEV(6))})::text`, U.B);
+  ok(tB.ok && /^[0-9a-f]{32}$/.test(tB.ticket), '인증한 익명 기기 → 옮기기 표', tB);
+  ok(status(U.B).old_handle === 'bob_2' && status(U.B).handle == null && status(U.B).account == null, '계정 전에는 old_handle 로만 알려 줘요 (✅ 아님)');
+  ok(one("select public.request_verify('newbie')::text", U.E).err === 'account', '이제 인증 요청은 계정으로만');
+  ok(one("select public.save_room('bob_2', " + J(ROOM) + ")::text", U.B).err === 'owner', '꾸미기도 계정으로만 (익명 기기 불가)');
+  const kb = signup(K.E, '밥아저씨', { dev: DEV(6), ticket: tB.ticket });
+  ok(kb.ok && kb.moved === true && kb.handle === 'bob_2', '가입하면서 인증 옮기기', kb);
+  ok(status(K.E).handle === 'bob_2' && status(U.B).old_handle == null, '→ 계정에 ✅ bob_2 · 익명 기기엔 없음');
+  ok(signup(K.Y, '훔친표', { dev: DEV(7), ticket: tB.ticket }).moved === false, '옮기기 표는 한 번만');
+  const tC = one(`select public.signup_begin('캐롤', ${lit(DEV(7))})::text`, U.C), tD = one(`select public.signup_begin('단단이', ${lit(DEV(8))})::text`, U.D);
+  ok(signup(K.F, '캐롤', { dev: DEV(7), ticket: tC.ticket }).handle === 'carol' && signup(K.G, '단단이', { dev: DEV(8), ticket: tD.ticket }).handle === 'dan', '다른 주민도 옮기기 (carol · dan)');
+  ok(one("select public.save_room('bob_2', " + J(ROOM) + ")::text", K.E).ok, '✅ 계정 → 내 방 꾸미기');
+  ok(one("select public.save_room('carol', " + J(ROOM) + ")::text", K.E).err === 'owner', '✅ 계정도 남의 방은 못 꾸며요');
+  // 새 계정이 인증하기
+  const v = one("select public.request_verify('erin.k')::text", K.B);
+  ok(v.ok && one(`select public.inbox_resolve(${v.id}, true, null, 'c-erin')::text`, 'service').ok && status(K.B).handle === 'erin.k', '계정으로 인증 → ✅ (인박스 그대로)');
+  ok(one("select public.account_rename('carol')::text", K.G).kind === 'fake' && one(`select coalesce(public.nick_check('carol', '${K.F}'), 'ok')`) === 'ok', '남의 인증 아이디는 사칭 · 내 인증 아이디는 괜찮아요');
+}
+
+section('동네 수다 (계정) — 이름은 닉네임 (+✅면 아이디)');
+{
+  psql("update public.chat_messages set created_at = now() - interval '1 minute'");
+  ok(one("select public.send_chat('안녕')::text", U.C).err === 'account', '계정 없는 기기는 못 써요');
+  ok(one("select public.accept_chat_rules()::text", U.C).err === 'account', '규칙 확인도 계정으로');
+  ['A', 'B', 'E', 'F', 'G'].forEach(k => one('select public.accept_chat_rules()::text', K[k]));
+  ok(one("select public.send_chat('안녕하세요')::text", K.A).err === 'verify', '✅ 주민만 (기본 · config.chat.verifiedOnly)');
+  const s1 = one("select public.send_chat('반가워요 🏠')::text", K.E);
+  ok(s1.ok && s1.handle === 'bob_2' && s1.nick === '밥아저씨' && s1.pid, '✅ 계정 → 보내기 (닉네임 + 아이디)', s1);
+  const row = one(`select row_to_json(m)::text from public.chat_messages m where id = ${s1.id}`, 'anon');
+  ok(row.nick === '밥아저씨' && !JSON.stringify(row).includes(K.E) && !('uid' in row), '글에는 로그인 번호가 없어요 (닉네임·화면 번호만)', row);
+  ok(one('select public.admin_chat_scope(false)::text', K.A).err === 'admin' && one('select public.admin_chat_scope(false)::text', U.ADM).ok, '관리자 → 로그인한 계정 모두 쓰기');
+  const s2 = one("select public.send_chat('저도 왔어요')::text", K.A);
+  ok(s2.ok && s2.handle == null && s2.nick === '하늘고양이', '✅ 아닌 계정도 → 닉네임만', s2);
+  ok(one("select public.send_chat('또')::text", K.A).err === 'slow', '10초에 1번 (계정마다)');
+  ok(one("select public.send_chat('카톡 줘')::text", K.B).kind === 'contact', '금지어 검사 그대로');
+  // 인증 안 한 계정 글 신고 → '#화면 번호' 로 금지
+  [K.E, K.F].forEach(u => one(`select public.report_chat(${s2.id})::text`, u));
+  ok(one(`select public.report_chat(${s2.id})::text`, K.A).err === 'self', '내 글은 신고 못 해요 (계정)');
+  const r3 = one(`select public.report_chat(${s2.id})::text`, K.G);
+  const pidA = status(K.A).account.id;
+  ok(r3.hidden === true && status(K.A).banned === true, '✅ 주민 3명 신고 → 숨김 + 그 계정 24시간 금지', r3);
+  ok(one(`select count(*) from public.chat_bans where handle = '#${pidA}'`) == 1, '금지는 #화면 번호로 (닉네임을 바꿔도 그대로)');
+  ok(one("select public.send_chat('왜')::text", K.A).err === 'banned', '금지 중엔 못 써요');
+  ok(one(`select public.admin_unban('#${pidA}')::text`, U.ADM).ok && !status(K.A).banned, '관리자 → 풀기');
+  ok(one(`select public.admin_ban('#${pidA}', 1, '시험')::text`, U.ADM).ok && status(K.A).banned && one(`select public.admin_ban('#zz', 1)::text`, U.ADM).err === 'handle', '관리자 → #화면 번호로 금지 (모양 검사)');
+  one(`select public.admin_unban('#${pidA}')::text`, U.ADM);
+  one('select public.admin_chat_scope(true)::text', U.ADM);
+  ok(one("select public.send_chat('다시')::text", K.A).err === 'verify', '다시 ✅ 주민만');
+  const ov = one('select public.admin_overview()::text', U.ADM);
+  ok(ov.v === 2 && ov.messages.some(m => m.nick === '밥아저씨') && ov.bans !== undefined && ov.accounts >= 7, '관리자 화면: 글에 닉네임', { v: ov.v, accounts: ov.accounts });
+}
+
+section('🟢 온라인 표시 — 통행증 · 내 위치 숨기기');
+{
+  const kA = 'keya0000001', kB = 'keyb0000001';
+  const pa = ppass(K.A, kA);
+  ok(pa.ok && /^[0-9a-f]+\.[0-9a-f]{24}$/.test(pa.pass), '통행증 받기 (계정만)', pa);
+  ok(ppass(U.C, kA).err === 'account' && /permission denied/.test(fails(`select public.presence_pass('${kA}')`, 'anon')), '계정 없으면 통행증 없음 (숫자에만 세요)');
+  ok(ppass(K.A, 'NO!').err === 'key', '접속 표 모양 검사');
+  const c1 = check([{ k: kA, n: '하늘고양이', p: pa.pass }]);
+  ok(c1[0].ok && c1[0].n === '하늘고양이' && c1[0].a === 'rabbit' && c1[0].id === status(K.A).account.id && c1[0].h == null, '누구나 확인 → 서버의 닉네임·캐릭터', c1);
+  ok(!JSON.stringify(c1).includes(K.A) && !JSON.stringify(c1).includes('@'), '확인 결과에 로그인 번호·이메일 없음');
+  ok(check([{ k: kA, n: 'SkyCat', p: pa.pass }])[0].ok === false, '남의 닉네임 흉내 → 실패');
+  ok(check([{ k: kB, n: '하늘고양이', p: pa.pass }])[0].ok === false, '통행증을 다른 접속 표로 → 실패');
+  ok(check([{ k: kA, n: '하늘고양이', p: pa.pass.replace(/.$/, c => c === '0' ? '1' : '0') }])[0].ok === false, '통행증 고치기 → 실패');
+  const old = one(`select to_hex(floor(extract(epoch from now()) / 60)::bigint - 1) || '.' || public.presence_sig('${K.A}', '${kA}', floor(extract(epoch from now()) / 60)::bigint - 1)`);
+  ok(check([{ k: kA, n: '하늘고양이', p: old }])[0].ok === false, '만료된 통행증 → 실패');
+  const pe = ppass(K.E, kB);
+  const c2 = check([{ k: kA, n: '하늘고양이', p: pa.pass }, { k: kB, n: '밥아저씨', p: pe.pass }, { k: 'x', n: '', p: '' }, { k: 'y' }]);
+  ok(c2.length === 4 && c2[0].ok && c2[1].ok && c2[1].h === 'bob_2' && !c2[2].ok && !c2[3].ok, '여러 명 한 번에 · ✅면 아이디(→ 동·호수)', c2);
+  ok(one(`select jsonb_array_length(public.presence_check((select jsonb_agg(jsonb_build_object('k', g)) from generate_series(1, 100) g)))`) == 60, '한 번에 60명까지');
+  ok(one('select public.account_save(null, null, true)::text', K.A).ok && status(K.A).account.hide === true, '📍 내 위치 숨기기 켜기');
+  ok(check([{ k: kA, n: '하늘고양이', p: pa.pass }])[0].ok === false, '숨기기 → 다른 사람 화면에 캐릭터·목록 안 나와요 (통행증이 있어도)');
+  one('select public.account_save(null, null, false)::text', K.A);
+  ok(check([{ k: kA, n: '하늘고양이', p: pa.pass }])[0].ok === true, '숨기기 끄면 다시 보여요');
+  // 전체 끄기
+  ok(one('select public.admin_presence(false)::text', K.B).err === 'admin', '주민은 온라인 표시 스위치 불가');
+  ok(one('select public.admin_presence(false)::text', U.ADM).ok && status('anon').presence === false && ppass(K.A, kA).err === 'off', '관리자 → 온라인 표시 전체 끄기');
+  ok(check([{ k: kA, n: '하늘고양이', p: pa.pass }])[0].ok === false, '끄면 확인도 전부 실패');
+  one('select public.admin_presence(true)::text', U.ADM);
+  ok(check([{ k: kA, n: '하늘고양이', p: pa.pass }])[0].ok === true, '다시 켜기');
+}
+
+section('🚩 계정 신고 → 3명이면 숨김 + 관리자 목록 · 정지');
+{
+  const pidB = status(K.B).account.id;
+  ok(/permission denied/.test(fails(`select public.report_account('${pidB}', 'name')`, 'anon')), '로그인 안 하면 신고 불가');
+  ok(one(`select public.report_account('${pidB}', 'name')::text`, U.C).err === 'account', '계정 없는 기기는 신고 불가');
+  ok(one(`select public.report_account('${pidB}', 'name')::text`, K.B).err === 'self', '나는 신고 못 해요');
+  const r1 = one(`select public.report_account('${pidB}', 'name')::text`, K.A);
+  ok(r1.ok && !r1.hidden && one(`select public.report_account('${pidB}', 'etc')::text`, K.A).dup, '신고 1 · 같은 사람은 한 번만', r1);
+  one(`select public.report_account('${pidB}', 'follow')::text`, K.E);
+  const r3 = one(`select public.report_account('${pidB}', 'hack')::text`, K.F);
+  ok(r3.hidden === true && status(K.B).account.flagged === true, '서로 다른 3명 → 숨김', r3);
+  const pb = ppass(K.B, 'keyb0000002');
+  ok(pb.err === 'hidden', '숨김 계정은 통행증 없음 (다른 사람 화면에 안 나와요)');
+  ok(/permission denied/.test(fails('select * from public.account_reports', K.A)) || +one('select count(*) from public.account_reports', K.A) === 0, '신고 목록은 관리자만');
+  const ac = one('select public.admin_accounts()::text', U.ADM);
+  ok(ac.ok && ac.accounts[0].nick === 'SkyCat' && ac.accounts[0].flagged && ac.accounts[0].reports === 3 && ac.accounts[0].handle === 'erin.k', '관리자 목록: 숨김 계정이 맨 위 (신고 수 · ✅)', ac.accounts[0]);
+  ok(ac.accounts[0].reasons.includes('etc') && ac.accounts[0].reasons.includes('name'), '모르는 이유는 etc 로', ac.accounts[0].reasons);
+  ok(one("select public.admin_accounts('sky')::text", U.ADM).accounts.length === 1 && one("select public.admin_accounts('erin')::text", U.ADM).accounts[0].nick === 'SkyCat', '닉네임·아이디로 찾기');
+  ok(one(`select public.admin_clear_account('${K.B}')::text`, U.ADM).ok && !status(K.B).account.flagged && ppass(K.B, 'keyb0000002').ok, '관리자 확인 → 숨김 풀기');
+  ok(one(`select public.admin_accounts()::text`, K.A).err === 'admin', '주민은 계정 목록 불가');
+  // 정지
+  ok(one(`select public.admin_suspend('${K.E}', 2, '시험')::text`, U.ADM).ok, '관리자 → 2시간 정지');
+  const se = status(K.E);
+  ok(se.account.suspended && se.account.suspended_until, '내 상태: 정지', se.account);
+  ok(one("select public.send_chat('정지?')::text", K.E).err === 'suspended' && ppass(K.E, 'keye0000001').err === 'suspended', '정지 → 수다 · 온라인 표시 불가');
+  ok(one("select public.save_room('bob_2', " + J(ROOM) + ")::text", K.E).err === 'owner' && one("select public.account_rename('밥선생')::text", K.E).err === 'suspended', '정지 → 꾸미기 · 닉네임 바꾸기 불가');
+  ok(one(`select public.admin_suspend('${K.E}', -1)::text`, U.ADM).ok && !status(K.E).account.suspended, '정지 풀기');
+  ok(one(`select public.admin_suspend('${U.ADM}', 1)::text`, U.ADM).err === 'self', '관리자 자신은 정지 불가');
+  // 닉네임 강제 변경
+  const ar = one(`select public.admin_rename('${K.G}', '단단한돌')::text`, U.ADM);
+  ok(ar.ok && status(K.G).account.nick === '단단한돌' && one(`select email from auth.users where id = '${K.G}'`) === acctLocal('단단한돌') + DOM, '관리자 → 닉네임 강제 변경 (로그인 주소도)', ar);
+  ok(one(`select public.admin_rename('${K.G}', '관리자')::text`, U.ADM).kind === 'fake' && one(`select public.admin_rename('${K.G}', 'skycat')::text`, U.ADM).kind === 'taken', '강제 변경도 검사 (사칭·중복)');
+}
+
+section('탈퇴 · 관리자 삭제 (내 기록 지우기)');
+{
+  // K.G(dan): 방 꾸미기 + 글 → 탈퇴
+  psql(`set session_replication_role = replica; update public.rooms set updated_at = now() - interval '1 minute';`);
+  ok(one("select public.save_room('dan', " + J(ROOM) + ")::text", K.G).ok, '탈퇴 전: 꾸민 방');
+  one('select public.admin_chat_scope(false)::text', U.ADM);
+  const m = one("select public.send_chat('잘 있어요')::text", K.G);
+  ok(m.ok, '탈퇴 전: 글', m);
+  const pidG = status(K.G).account.id;
+  ok(one(`select public.save_sync(${J({ best: { parcel: 30 } })})::text`, K.G).ok, '탈퇴 전: ☁️ 게임 기록 (계정이라 저장돼요)');
+  ok(one('select public.account_delete()::text', K.G).ok, '탈퇴');
+  const left = one(`select json_build_object('p', (select count(*) from public.profiles where uid = '${K.G}'), 'o', (select count(*) from public.owners where uid = '${K.G}'),
+    'r', (select count(*) from public.rooms where handle = 'dan'), 'm', (select count(*) from public.chat_messages where pid = '${pidG}'),
+    'u', (select count(*) from auth.users where id = '${K.G}'), 'h', (select count(*) from public.chat_hidden where id = ${m.id}), 's', (select count(*) from public.saves where uid = '${K.G}'))::text`);
+  ok(left.p === 0 && left.o === 0 && left.r === 0 && left.m === 0 && left.u === 0 && left.h === 1 && left.s === 0, '프로필·인증·꾸민 방·글·게임 기록·로그인 계정 모두 지워져요 (화면에서도 지우라고 알려요)', left);
+  ok(one(`select public.signup_begin('단단한돌', ${lit(DEV(11))})::text`, 'anon').ok, '탈퇴한 닉네임은 다시 비어요');
+  ok(one('select public.account_delete()::text', U.C).err === 'account', '계정 없는 기기는 탈퇴할 것이 없어요');
+  ok(one(`select public.admin_delete_account('${U.ADM}')::text`, U.ADM).err === 'self', '관리자 자신은 삭제 불가');
+  ok(one(`select public.admin_delete_account('${K.D}')::text`, K.A).err === 'admin', '주민은 삭제 불가');
+  ok(one(`select public.admin_delete_account('${K.D}')::text`, U.ADM).ok && one(`select count(*) from public.profiles where uid = '${K.D}'`) == 0, '관리자 → 계정 삭제');
+  one('select public.admin_chat_scope(true)::text', U.ADM);
+}
+
+section('관리자 정하기 (README 한 줄) · 다시 붙여넣기');
+{
+  psql(`insert into public.owners (uid, role) select uid, 'admin' from public.profiles where nick_key = lower('SkyCat') on conflict (uid) do update set role = 'admin';`);
+  ok(status(K.B).admin === true && status(K.B).handle === 'erin.k' && one('select public.admin_accounts()::text', K.B).ok, 'README 의 한 줄 → 그 닉네임 계정이 관리자 (✅ 그대로)');
+  const before = one(`select json_build_object('p', (select count(*) from public.profiles), 'o', (select count(*) from public.owners), 'm', (select count(*) from public.chat_messages),
+    'r', (select count(*) from public.account_reports), 's', (select secret from public.app_secret))::text`);
+  const pa = ppass(K.A, 'keya0000009');
+  psql(SCHEMA);
+  ok(status(K.A).v === undefined, 'schema.sql 만 다시 붙이면 v2 가 빠져요 (게임이 알아채요)');
+  psql(ACC);
+  const after = one(`select json_build_object('p', (select count(*) from public.profiles), 'o', (select count(*) from public.owners), 'm', (select count(*) from public.chat_messages),
+    'r', (select count(*) from public.account_reports), 's', (select secret from public.app_secret))::text`);
+  ok(JSON.stringify(before) === JSON.stringify(after) && status(K.A).v === 2, 'schema.sql → 002 다시 붙여넣어도 계정·인증·글·신고·비밀값 그대로', { before: { ...before, s: '…' }, after: { ...after, s: '…' } });
+  ok(check([{ k: 'keya0000009', n: '하늘고양이', p: pa.pass }])[0].ok, '다시 붙여도 통행증 그대로');
+  ok(one("select public.send_chat('되나')::text", K.A).err === 'verify' && status(K.E).handle === 'bob_2', '다시 붙인 뒤에도 계정 규칙 그대로');
 }
 
 console.log(`\n${fail ? '❌' : '✅'} DB 시험: 통과 ${pass} · 실패 ${fail}`);

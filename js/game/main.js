@@ -29,6 +29,8 @@ import { $, esc, clamp, toast, showSheet, closeSheet, sheetOpen, shareLink, stor
 import { createNet } from './net.js';
 import { createSocial } from './social.js';
 import { createCloudSave } from './save.js';
+import { createAccount } from './account.js';
+import { createOnline } from './online.js';
 
 const CFG = Object.assign({ name: '랜선아파트', startDate: '', instagram: '', milestones: [], gamtuDate: '', reel: {} }, window.APT_CONFIG || {});
 const core = window.AptCore;
@@ -225,7 +227,7 @@ async function boot(){
   }
 
   /* ---------- 모드: home(첫 화면) · explore(둘러보기) · toRoom(창문으로 가는 중) · room(방 보기) · game(미니게임) ---------- */
-  let mode = 'loading', roomPrev = null, roomR = null, hinted = false, social = null, cloud = null;
+  let mode = 'loading', roomPrev = null, roomR = null, hinted = false, social = null, cloud = null, account = null, online = null;
   // 실내 위 줄의 🔈 (게임의 소리 버튼과 같은 소리 설정)
   function sndIcon(){ const b = $('sndBtn'); if (!b) return; b.textContent = sfx.on ? '🔊' : '🔈'; b.setAttribute('aria-label', sfx.on ? '소리 끄기' : '소리 켜기'); }
   function setMode(m){
@@ -539,6 +541,7 @@ async function boot(){
 
   /* ---------- 누르기 ---------- */
   document.addEventListener('click', e => {
+    if (mode !== 'game' && ((account && account.click(e)) || (online && online.click(e)))) return;   // 👤 계정 · 🟢 접속 목록·프로필 카드
     if (social && mode !== 'game' && social.click(e)) return;   // 인증 · 꾸미기 · 동네 수다 · 관리자
     // 게임 중에 아래 메뉴를 누르면: 하는 중이면 일시정지, 아니면 게임을 끝내고 그 메뉴로
     if (mode === 'game' && e.target.closest('#menu')) { if (runner.pause() || runner.state() === 'pause') return; runner.exit(); }
@@ -595,6 +598,7 @@ async function boot(){
     if (mode === 'room' && social && social.decorActive()) { social.decorTap(x, y); return; }   // 꾸미는 중: 소품 고르기·옮기기
     if ((mode === 'room' || mode === 'inside') && stage.on) { stage.tap(x, y); return; }
     if (mode !== 'explore' || rig.flying()) return;
+    if (online) { const k = online.pick(x, y); if (k) { online.openProfile(k); return; } }   // 다른 사람 캐릭터 → 프로필 카드
     const ray = rig.ray(x, y), hit = complex.pick(ray), ph = places.pick(ray);
     if (ph && (!hit || ph.dist < hit.dist)) { openPlace(ph.place); return; }   // 장소 (관리사무소·경비실 …)
     if (!hit) return;
@@ -647,6 +651,7 @@ async function boot(){
     let active = rig.tick(t);
     if (stage.on) { if (stage.tick(t)) active = true; }   // 실내에 있는 동안엔 단지는 쉬어요
     else { const c = rig.cam.position, T = rig.controls.target; if (complex.update(t, Math.atan2(c.x - T.x, c.z - T.z))) active = true; }
+    if (online && online.tick(t, active)) active = true;    // 다른 사람 캐릭터가 움직이는 동안
     if (mode === 'game' && runner.tick(t)) active = true;   // 게임 중엔 매 장면 그려요
     if (!(active || needs || ms - lastRender > 90)) return;   // 가만히 있을 땐 1초에 10번쯤만 (다음 입주 자리 반짝임·구름)
     render();
@@ -681,7 +686,14 @@ async function boot(){
   /* ---------- 주민 기능 (Supabase · config.supabase 가 있을 때만 · ?mock 은 가짜 서버) ---------- */
   const net = createNet(CFG, { qs, residents, demoOn });
   if (net) {
+    // 내 상태(my_status)를 받으면 셋에게 같이 나눠 줘요: 주민 기능 · 👤 계정 · 🟢 온라인 표시
+    const statusAll = st => { if (!st || st.offline) return; social.setStatus(st); account.setStatus(st); online.setStatus(st); document.body.classList.toggle('acct', st.v === 2); };
     social = createSocial({ net, CFG, residents, byKey, G, demoOn, hooks: {
+      status: st => statusAll(st),
+      openLogin: msg => account.openLogin(msg),
+      openSignup: () => account.openSignup(),
+      isBlocked: id => online.isBlocked(id),
+      block: info => online.block(info),
       room: () => (mode === 'room' ? roomR : null),
       stage: () => stage,
       fitTag: () => fitTag(),
@@ -691,6 +703,25 @@ async function boot(){
       // 같은 방을 다시 올려요 (꾸미는 중 · 저장 뒤) — 보던 방향 그대로
       remount: ({ custom, edit, keep }) => { if (!roomR) return; stage.show(buildRoomSet(roomR, { ...roomOpt(roomR, custom), edit }), roomArea(), nowS(), { intro: false, keep }); needs = true; }
     } });
+    account = createAccount({ net, byKey, G, hooks: {
+      status: st => statusAll(st),
+      verify: () => social.startVerify(),
+      openResident: r => openResident(r),
+      blocked: () => online.blocked()
+    } });
+    online = createOnline({ net, CFG, scene, rig, complex, G, residents, byKey, places, hooks: {
+      mode: () => mode,
+      room: () => (mode === 'room' ? roomR : null),
+      view: () => { const ins = insets(); return { x0: 0, x1: W, y0: ins.top, y1: ins.bottom }; },
+      openResident: r => openResident(r),
+      openLogin: msg => account.openLogin(msg),
+      needs: () => { needs = true; },
+      layout: () => requestAnimationFrame(() => { if (mode === 'home') startPano(rig.state().az); needs = true; }),
+      blockChanged: () => social.blockChanged(),
+      blockedRefresh: () => account.refreshBlocked(),
+      shop: () => (shopPlace ? doorOf(shopPlace) : null),
+      realDemo: demoOn && net.kind === 'real'
+    } });
     social.init().catch(e => console.warn(e));
     $('menuChat').hidden = false;
     if (qs.has('admin')) { $('adminBtn').hidden = false; setTimeout(() => social.openAdmin(), 600); }
@@ -699,7 +730,7 @@ async function boot(){
       homeLabel();
       const sh = $('sheet');
       if (sh.classList.contains('on') && sh.querySelector('.spath')) sh.querySelector('.body').innerHTML = gamesHTML();   // 미션 화면이 열려 있으면 새로
-      if (kind === 'out') toast('로그아웃해서 이 기기의 기록을 비웠어요\n다시 로그인하면 돌아와요', 3200);
+      if (kind === 'out') setTimeout(() => toast('로그아웃해서 이 기기의 게임 기록을 비웠어요\n다시 로그인하면 돌아와요', 3200), 1600);   // '로그아웃했어요' 다음에
       else if ((kind === 'joined' || kind === 'switched') && changed && !empty) toast('☁️ 서버에 저장된 기록을 불러왔어요', 2600);
       else if (kind === 'joined' && !changed) toast('☁️ 이제 기록이 서버에도 저장돼요', 2400);
     } });
@@ -744,7 +775,7 @@ async function boot(){
     goGame: id => goGame(id),
     stages: () => STAGES.map(st => ({ id: st.id, cleared: stages.cleared(st.id), unlocked: stages.unlocked(st.id) })),
     cloud: () => ({ on: !!cloud, active: !!(cloud && cloud.active()), owner: store.get('save.uid', null), best: STAGES.map(st => +store.get('best.' + st.id, 0) || 0), server: net && net.mockServer ? net.mockServer() : null }),
-    mockAuth: on => (net && net.mockAuth ? net.mockAuth(on) : null),
+    mockAuth: on => { const r = net && net.mockAuth ? net.mockAuth(on) : null; if (account) account.refresh(); return r; },
     tap: (x, y) => onTap(x, y),
     inside: () => stage.info(),
     fire: id => stage.fire(id),
@@ -752,6 +783,8 @@ async function boot(){
     lookIn: () => toggleLook(),
     back: () => (mode === 'inside' ? leaveInside() : leaveRoom()),
     social: () => social,
+    online: () => online && online.info(),
+    account: () => account && account.status(),
     look: (x, y, z, H) => rig.flyTo(rig.focus(new THREE.Vector3(x, y, z), W / 2, (insets().top + insets().bottom) / 2, H || 2.4, rig.state().az), .3)
   });
 }

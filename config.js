@@ -55,10 +55,18 @@ window.APT_CONFIG = {
   // useCustomRooms: true 면 릴스에도 주민이 게임에서 꾸민 방이 나와요 (기본 false = 댓글로 지어 준 원래 방)
   reel: { floors: 20, perFloor: 5, useCustomRooms: false },
 
-  // 동네 수다(채팅) · 내 방 인증 · 내 방 꾸미기 — Supabase 무료 프로젝트 (README의 'Supabase 만들기' 참고)
+  // 동네 수다(채팅) · 내 방 인증 · 내 방 꾸미기 · 👤 간단 계정 · 🟢 온라인 표시 — Supabase 무료 프로젝트 (README의 'Supabase 만들기' 참고)
   //   url = Project URL (https://○○○.supabase.co), anonKey = anon public 키. 둘 다 비어 있으면 이 기능들은 숨고 게임은 지금처럼 돌아요
   //   ⚠️ service_role 키는 절대 여기(저장소)에 넣지 않아요. 브라우저에는 anon 키만!
+  //   (고칠 일 거의 없음) emailDomain: '' → 계정마다 만드는 가짜 이메일의 끝부분. 비우면 users.lanseon.invalid (화면엔 절대 안 나와요)
   supabase: { url: '', anonKey: '' },
+  // 동네 수다 글쓰기: verifiedOnly true = ✅ 인스타 인증한 주민 계정만 (기본) · false = 로그인한 계정이면 누구나
+  //   바꾸면 관리자 화면(?admin)을 한 번 열어 주세요 → 서버 규칙도 똑같이 맞춰져요
+  chat: { verifiedOnly: true },
+  // 🟢 온라인 표시 (Supabase Realtime): on: false = 끄기 · max = 단지에 보이는 다른 사람 캐릭터 수 (가까운 순, 최대 60)
+  //   everySec = 내 위치를 보내는 간격(초, 1 이상) · minMove = 이만큼(m) 움직였을 때만 새 자리 보내기 (무료 메시지 아끼기)
+  //   급할 땐 관리자 화면(?admin) 👥 계정 탭의 '전체 끄기'로 모두에게서 바로 꺼요
+  online: { on: true, max: 30, everySec: 1, minMove: 2 },
   // 인증 댓글을 다는 곳 안내 (비워두면 instagram 계정)
   verifyAt: ''
 };

@@ -1,16 +1,19 @@
-// supabase/schema.sql 의 '자동 생성' 부분을 새로 만들어요 (금지어 js/chat-rules.js · 꾸미기 목록 js/room-style.js 를 고친 뒤)
-// 사용법: npm run sql   → 그다음 Supabase SQL 창에 schema.sql 을 통째로 다시 붙여넣기 (글·방·인증 기록은 안 지워져요)
+// supabase/ 의 SQL 파일 속 '자동 생성' 부분을 새로 만들어요
+//   schema.sql       ← 금지어 js/chat-rules.js · 꾸미기 목록 js/room-style.js
+//   002_accounts.sql ← 닉네임 규칙·캐릭터 js/account-rules.js
+// 사용법: npm run sql   → 그다음 Supabase SQL 창에 바뀐 파일을 통째로 다시 붙여넣기 (schema.sql 이면 002_accounts.sql 도 이어서 · 글·방·계정 기록은 안 지워져요)
 //         npm run sql -- --check   → 바꿀 게 있는지만 확인 (테스트에서 써요)
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CHAT, NORM, PAT, KIND_ORDER, EXCEPT, ruleList } from '../js/chat-rules.js';
 import { ROOM_KEYS, ROOM_ENUMS, PROP_IDS, MAX_PROPS, SPAN, ROOM_V } from '../js/room-style.js';
+import { ACCOUNT, ANIMAL_IDS, AVATAR_COLORS, REPORT_REASONS, NICK_WORDS, NICK_BAD } from '../js/account-rules.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const FILE = join(root, 'supabase', 'schema.sql');
 const q = s => "'" + String(s).replace(/'/g, "''") + "'";
 const arr = list => 'array[' + list.map(q).join(', ') + ']';
+const tarr = list => arr(list) + '::text[]';
 
 /* ---------- 1) 채팅 숫자·글자 다듬기·검사 ---------- */
 function chatBlock(){
@@ -108,19 +111,60 @@ insert into public.chat_words (kind, target, word, re, src) values
 ${rows.join(',\n')};`;
 }
 
-const BLOCKS = { chat: chatBlock, room: roomBlock, words: wordsBlock };
-const src = readFileSync(FILE, 'utf8');
-let out = src;
-for (const [name, make] of Object.entries(BLOCKS)) {
-  const a = `-- ▼ 자동 생성 (npm run sql): ${name}`, b = `-- ▲ 자동 생성 끝: ${name}`;
-  const i = out.indexOf(a), j = out.indexOf(b);
-  if (i < 0 || j < i) throw new Error('schema.sql 에 ' + name + ' 자리 표시가 없어요');
-  out = out.slice(0, i + a.length) + '\n' + make() + '\n' + out.slice(j);
+/* ---------- 4) 계정: 숫자 규칙 · 캐릭터 · 신고 이유 · 닉네임 금지 목록 ---------- */
+function accountBlock(){
+  const conf = { nick_min: ACCOUNT.nickMin, nick_max: ACCOUNT.nickMax, nick_digits: ACCOUNT.nickDigits, pw_min: ACCOUNT.pwMin,
+    rename_hours: ACCOUNT.renameHours, signups_per_day: ACCOUNT.signupsPerDay, report_hide: ACCOUNT.reportHide,
+    reports_per_day: ACCOUNT.reportsPerDay, pass_hours: ACCOUNT.passHours };
+  const lists = { fake_ko: NICK_WORDS.fake.ko, fake_en: NICK_WORDS.fake.en, apps_ko: NICK_WORDS.apps.ko, apps_en: NICK_WORDS.apps.en, bad_ko: NICK_BAD,
+    meet_ko: NICK_WORDS.meet.ko, meet_re: NICK_WORDS.meet.re };
+  // _ko 는 다듬은 닉네임(영어 소문자·숫자·한글)에 그대로 찾고, _en 은 정규식 낱말로 넣어요 → 모양이 다르면 서버와 브라우저가 달라져요
+  //   _re 는 정규식 그대로 (브라우저·PostgreSQL 둘 다 되는 간단한 식만: 글자 · | · ( ) · [ ] · - )
+  for (const [k, list] of Object.entries(lists)) for (const w of list)
+    if (!(k.endsWith('_en') ? /^[a-z0-9]+$/ : k.endsWith('_re') ? /^[0-9a-z가-힣|()[\]-]+$/ : /^[0-9a-z가-힣]+$/).test(w)) throw new Error('닉네임 금지 목록 ' + k + ' 에 쓸 수 없는 글자: ' + w);
+  return `-- 계정 숫자 규칙 (js/account-rules.js ACCOUNT)
+create or replace function public.acct_conf(k text) returns int language sql immutable as $f$
+  select (${q(JSON.stringify(conf))}::jsonb ->> k)::int
+$f$;
+-- 캐릭터: 동물 ${ANIMAL_IDS.length}종 × 색 ${AVATAR_COLORS.length}가지 (js/account-rules.js ANIMALS · AVATAR_COLORS)
+create or replace function public.avatar_ok(a text, c text) returns boolean language sql immutable as $f$
+  select coalesce(a = any (${tarr(ANIMAL_IDS)}) and c = any (${tarr(AVATAR_COLORS)}), false)
+$f$;
+-- 계정 신고 이유 (js/account-rules.js REPORT_REASONS)
+create or replace function public.report_reason_ok(r text) returns boolean language sql immutable as $f$
+  select coalesce(r = any (${tarr(REPORT_REASONS.map(x => x[0]))}), false)
+$f$;
+-- 닉네임 금지 목록 (js/account-rules.js NICK_WORDS · NICK_BAD)
+--   fake = 사칭 · apps = 다른 앱 이름 · bad = 닉네임 말장난 / _ko = 들어 있으면 · _en = 영어 낱말로 따로 있으면
+create or replace function public.nick_list(k text) returns text[] language sql immutable as $f$
+  select case k
+${Object.entries(lists).map(([k, list]) => `    when ${q(k)} then ${tarr(list)}`).join('\n')}
+    else array[]::text[] end
+$f$;`;
 }
-if (process.argv.includes('--check')) {
-  if (out !== src) { console.error('❌ supabase/schema.sql 이 금지어·꾸미기 목록과 달라요 → npm run sql'); process.exit(1); }
-  console.log('✅ schema.sql 이 목록과 같아요');
-} else {
-  writeFileSync(FILE, out);
-  console.log(out === src ? 'schema.sql 그대로 (바뀐 것 없음)' : '✅ supabase/schema.sql 새로 만들었어요 → Supabase SQL 창에 통째로 다시 붙여넣어 주세요');
+
+const FILES = {
+  'schema.sql': { chat: chatBlock, room: roomBlock, words: wordsBlock },
+  '002_accounts.sql': { account: accountBlock }
+};
+const check = process.argv.includes('--check');
+let bad = 0;
+for (const [file, blocks] of Object.entries(FILES)) {
+  const path = join(root, 'supabase', file);
+  const src = readFileSync(path, 'utf8');
+  let out = src;
+  for (const [name, make] of Object.entries(blocks)) {
+    const a = `-- ▼ 자동 생성 (npm run sql): ${name}`, b = `-- ▲ 자동 생성 끝: ${name}`;
+    const i = out.indexOf(a), j = out.indexOf(b);
+    if (i < 0 || j < i) throw new Error(file + ' 에 ' + name + ' 자리 표시가 없어요');
+    out = out.slice(0, i + a.length) + '\n' + make() + '\n' + out.slice(j);
+  }
+  if (check) {
+    if (out !== src) { console.error('❌ supabase/' + file + ' 이 규칙 파일(js/)과 달라요 → npm run sql'); bad++; }
+    else console.log('✅ ' + file + ' 이 규칙 파일과 같아요');
+  } else {
+    if (out !== src) writeFileSync(path, out);
+    console.log(out === src ? file + ' 그대로 (바뀐 것 없음)' : '✅ supabase/' + file + ' 새로 만들었어요 → Supabase SQL 창에 통째로 다시 붙여넣어 주세요');
+  }
 }
+if (bad) process.exit(1);

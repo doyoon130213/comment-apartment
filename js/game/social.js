@@ -1,14 +1,18 @@
 /* 🤝 주민 기능 (서버 Supabase · js/game/net.js) — config.supabase 가 있을 때만 (없으면 아무것도 안 보여요)
    ✋ 내 방 인증: 방 보기 '✋ 내 방이에요' → 아이디 → 숫자 4자리 코드 → 인스타 최신 릴스에 '인증 4821' 댓글
-      → -lanseon-inbox 의 GitHub Actions 가 10분마다 확인 → owners 에 이 기기 ↔ 아이디 → 여기서 "✅ 인증됐어요!" + 꽃가루
-   🎨 내 방 꾸미기: 인증한 주인만 자기 방만. 고르기만 해요 (글자 입력 없음) → rooms 테이블 (누가 들어와도 꾸민 방)
-   💬 동네 수다: 단지 전체 열린 채팅방 하나 · 읽기는 누구나, 쓰기는 인증한 주민만 · 금지어 검사(브라우저 + 서버) · 길게 눌러 신고
-   🛠️ 관리자 (?admin): 메시지·신고·금지·금지어·채팅 잠금 */
+      → -lanseon-inbox 의 GitHub Actions 가 10분마다 확인 → owners 에 내 계정 ↔ 아이디 → 여기서 "✅ 인증됐어요!" + 꽃가루
+      (002_accounts.sql 이 있으면 👤 계정으로 로그인한 사람만 · 인증은 계정에 남아요. 없으면 예전처럼 이 기기에)
+   🎨 내 방 꾸미기: ✅ 인증한 계정만 자기 방만. 고르기만 해요 (글자 입력 없음) → rooms 테이블 (누가 들어와도 꾸민 방)
+   💬 동네 수다: 단지 전체 열린 채팅방 하나 · 읽기는 누구나 · 쓰기는 로그인한 계정 (config.chat.verifiedOnly 가 true면 ✅ 주민만, 기본)
+      이름 = 닉네임 (+ ✅ 면 동·호수) · 금지어 검사(브라우저 + 서버) · 길게 눌러 신고 · 🙈 안 보기
+   🛠️ 관리자 (?admin): 👥 계정(닉네임 바꾸기·정지·삭제·신고 확인·🟢 온라인 표시 끄기) · 메시지·신고·금지·금지어·채팅 잠금 */
 import * as THREE from 'three';
 import { C } from '../world/palette.js';
 import { checkChat, BLOCK_MSG, CHAT } from '../chat-rules.js';
 import { PAPERS, FLOORS, RUGS, WINS, COLORS, COLOR_NAMES, PROPS, PROP_GROUPS, PROP_IDS, MAX_PROPS, SPAN, propInfo, checkRoom, tidyRoom, sameRoom } from '../room-style.js';
 import { HANDLE_RE, quietNow } from './net.js';
+import { NICK_MSG } from '../account-rules.js';
+import { avatarSVG } from './avatar.js';
 import { $, esc, toast, showSheet, closeSheet, sheetOpen, copyLink, store } from './ui.js';
 import { sfx } from './sfx.js';
 
@@ -43,21 +47,32 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, hooks }){
   const igAt = String(CFG.verifyAt || CFG.instagram || '').trim().replace(/^@+/, '');
   const igURL = igAt ? 'https://www.instagram.com/' + encodeURIComponent(igAt) + '/' : '';
   const realDemo = demoOn && net.kind === 'real';   // 가짜 주민 미리 보기 + 진짜 서버 → 인증·꾸미기는 안 해요
-  let me = { uid: null, handle: null, admin: false, rules: false, banned: false, locked: false };
+  let me = { uid: null, handle: null, admin: false, rules: false, banned: false, locked: false, account: null, old_handle: null, verified_only: true };
+  const v2 = () => me.v === 2;                                    // 002_accounts.sql 이 들어간 서버 (👤 계정)
+  const cfgVO = !(CFG.chat && CFG.chat.verifiedOnly === false);   // 수다 글쓰기: ✅ 주민만 (기본) · false = 로그인한 계정 모두
+  const needVerify = () => cfgVO || me.verified_only !== false;   // 서버 스위치(app_settings)가 기준 · config 가 더 엄격하면 config 대로
+  const blocked = pid => !!(pid && hooks.isBlocked && hooks.isBlocked(pid));
   let verified = new Set();
   const rooms = new Map();   // 아이디 → 꾸민 방 (null = 원래 방)
 
   document.body.classList.add('net');
   const unitOf = h => { const r = byKey.get(h); return r ? G.unitName(r.i) : ''; };
 
-  /* ---------- 시작 ---------- */
+  /* ---------- 시작 · 내 상태 (main.js 가 계정·온라인 표시에도 같이 나눠 줘요) ---------- */
   async function init(){
     const [st, vs] = await Promise.all([net.status(), net.verified()]);
-    me = Object.assign(me, st || {}); verified = vs || new Set();
-    if (me.handle) verified.add(me.handle);
-    refreshRoom();
+    verified = vs || new Set();
+    hooks.status(st);
     resumeVerify();
   }
+  function setStatus(st){
+    if (!st || st.offline) return;
+    me = Object.assign(me, st);
+    if (me.handle) verified.add(me.handle);
+    refreshRoom();
+    if (chat.open) { renderFoot(); renderList(false); }
+  }
+  const pullStatus = () => net.status().then(st => { hooks.status(st); return st; });
 
   /* ======================================================================
      ✋ 내 방 인증
@@ -65,16 +80,20 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, hooks }){
   let vStop = null, vTimer = 0, vReq = null;
   const canVerify = () => !realDemo;
   function verifyStartHTML(r, msg = ''){
-    return '<div class="unitchip">✋ 내 방 인증</div><h2>이 방 주인인가요?</h2>' +
-      '<p>인스타 아이디를 써 주세요. 인증하면 <em>🎨 방 꾸미기</em>와 <em>💬 동네 수다</em> 글쓰기를 할 수 있어요.</p>' +
-      '<div class="vin"><span>@</span><input id="vId" type="text" inputmode="email" placeholder="인스타 아이디" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="31" aria-label="인스타 아이디"></div>' +
+    return '<div class="unitchip">✋ 내 방 인증</div><h2>' + (r ? '이 방 주인인가요?' : '내 방 연결하기') + '</h2>' +
+      '<p>인스타 아이디를 써 주세요. 인증하면 ' + (v2() ? '계정에 <em>✅ 주민</em> 표시가 붙고, ' : '') + '<em>🎨 방 꾸미기</em>와 <em>💬 동네 수다</em> 글쓰기를 할 수 있어요.</p>' +
+      '<div class="vin"><span>@</span><input id="vId" type="text" inputmode="email" placeholder="인스타 아이디" value="' + esc(r ? r.id : '') + '" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="31" aria-label="인스타 아이디"></div>' +
       '<p id="vErr" class="verr" role="alert">' + esc(msg) + '</p>' +
       '<button class="btn primary big2" data-act="vReq">🔢 인증 코드 받기</button>' +
-      '<ul class="notes"><li>입주민 명단에 있는 아이디만 인증할 수 있어요</li><li>인증은 <b>이 기기</b>에만 남아요 (다른 기기에선 다시 인증)</li><li>코드는 30분 동안 쓸 수 있어요 · 30분에 3번까지</li></ul>' +
+      '<ul class="notes"><li>입주민 명단에 있는 아이디만 인증할 수 있어요</li>' +
+      (v2() ? '<li>인증은 <b>내 계정</b>에 남아요 (다른 기기에서도 로그인하면 그대로)</li>' : '<li>인증은 <b>이 기기</b>에만 남아요 (다른 기기에선 다시 인증)</li>') +
+      '<li>코드는 30분 동안 쓸 수 있어요 · 30분에 3번까지</li></ul>' +
       '<button class="btn ghost" data-close>닫기</button>';
   }
   function openVerify(r){
     if (!canVerify()) { toast('가짜 주민 미리 보기에서는 인증할 수 없어요'); return; }
+    if (v2() && !me.account) { closeSheet(true); hooks.openLogin('✋ 내 방 인증은 계정으로 로그인한 다음에 해요 · 인증하면 계정에 ✅ 주민 표시가 붙어요'); return; }
+    if (v2() && me.account.suspended) { toast('⏸ 이용 정지 중이라 인증할 수 없어요'); return; }
     const p = store.get('verify', null);
     if (p && vReq && p.id === vReq.id && new Date(p.expires_at) > new Date()) { showCode(p); return; }
     showSheet('sheet', verifyStartHTML(r));
@@ -94,8 +113,9 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, hooks }){
     if (btn) { btn.disabled = false; btn.textContent = '🔢 인증 코드 받기'; }
     if (!res || !res.ok) {
       const e = res && res.err;
+      if (e === 'account' || e === 'login') { closeSheet(true); pullStatus(); hooks.openLogin('✋ 내 방 인증은 계정으로 로그인한 다음에 해요'); return; }
       say(e === 'rate' ? '코드는 30분에 3번까지 받을 수 있어요 · ' + (res.retry_at ? kstText(res.retry_at) + ' 뒤에' : '조금 뒤에') + ' 다시 해 주세요'
-        : e === 'handle' ? '아이디 모양이 이상해요' : '연결이 잠깐 끊겼어요 · 다시 눌러 주세요');
+        : e === 'handle' ? '아이디 모양이 이상해요' : e === 'suspended' ? '⏸ 이용 정지 중이라 인증할 수 없어요' : '연결이 잠깐 끊겼어요 · 다시 눌러 주세요');
       return;
     }
     if (res.already) { me.handle = res.handle; verified.add(res.handle); verifyDone(res.handle, false); return; }
@@ -145,11 +165,11 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, hooks }){
   document.addEventListener('visibilitychange', () => { if (!document.hidden && vReq && vStop) { net.verifyRow(vReq.id).then(row => { if (row && row.status !== 'pending' && vStop) { vStop(); vStop = null; store.set('verify', null); if (row.status === 'done') { me.handle = row.handle; verified.add(me.handle); verifyDone(me.handle, true); } else verifyFail(vReq, row); } }); } });
   function verifyDone(h, party){
     vReq = null; clearInterval(vTimer);
-    net.status().then(st => { me = Object.assign(me, st || {}); refreshRoom(); });
+    pullStatus();
     refreshRoom();
     if (party) { confetti(); sfx.play('clear'); }
     showSheet('sheet', '<div class="vdone"><div class="vbig">✅</div><h2>인증됐어요!</h2><p class="big">@' + esc(h) + ' 님, 이제 이 방의 주인이에요</p>' +
-      '<p class="muted">🎨 내 방 꾸미기 · 💬 동네 수다 글쓰기를 할 수 있어요<br>(이 기기에서만 · 다른 기기에선 다시 인증)</p></div>' +
+      '<p class="muted">🎨 내 방 꾸미기 · 💬 동네 수다 글쓰기를 할 수 있어요<br>' + (v2() ? '(내 계정에 ✅ 주민 표시 · 다른 기기에서도 로그인하면 그대로)' : '(이 기기에서만 · 다른 기기에선 다시 인증)') + '</p></div>' +
       '<button class="btn primary big2" data-act="dMine">🎨 내 방 꾸미러 가기</button><button class="btn" data-act="chat">💬 동네 수다 가기</button><button class="btn ghost" data-close>닫기</button>');
   }
   function verifyFail(p, row){
@@ -172,6 +192,7 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, hooks }){
     const v = $('rmName') && $('rmName').querySelector('.vchk');
     if (verified.has(r.key) && !v && $('rmName')) { const sp = document.createElement('span'); sp.className = 'vchk'; sp.title = '인증한 주인'; sp.textContent = '✅'; $('rmName').querySelector('.id').after(sp); hooks.fitTag && hooks.fitTag(); }
     if (isMine(r)) { box.hidden = false; box.innerHTML = '<button class="btn sm primary" data-act="decor">🎨 내 방 꾸미기</button>'; }
+    else if (v2() && !me.account && me.old_handle === r.key) { box.hidden = false; box.innerHTML = '<button class="btn sm primary" data-act="acctNew">👤 계정 만들고 내 방 이어가기</button>'; }
     else if (!me.handle) { box.hidden = false; box.innerHTML = '<button class="btn sm" data-act="verify">✋ 내 방이에요</button>'; }
     else { box.hidden = true; box.innerHTML = ''; }
     hooks.relayout && hooks.relayout();
@@ -206,6 +227,7 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, hooks }){
   function enterDecor(){
     const r = hooks.room();
     if (!r || !isMine(r)) { toast('인증한 내 방만 꾸밀 수 있어요'); return; }
+    if (v2() && me.account && me.account.suspended) { toast('⏸ 이용 정지 중이라 꾸밀 수 없어요'); return; }
     const set = hooks.stage().set;
     const saved = rooms.get(r.key);
     const draft = saved ? clone(saved) : fromBase(set);
@@ -293,13 +315,13 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, hooks }){
   }
   function selectRing(){ const s = hooks.stage().set; if (s && s.select) s.select(D.sel); }
   // 방을 누르기: 소품 → 고르기 · 바닥(가구 위) → 고른 소품 옮기기
-  const ray = new THREE.Raycaster(), v2 = new THREE.Vector2();
+  const ray = new THREE.Raycaster(), tapV = new THREE.Vector2();
   function decorTap(x, y){
     if (!D) return false;
     const st = hooks.stage(), set = st.set;
     if (!set) return true;
-    v2.set(x / window.innerWidth * 2 - 1, -(y / window.innerHeight) * 2 + 1);
-    ray.setFromCamera(v2, st.cam);
+    tapV.set(x / window.innerWidth * 2 - 1, -(y / window.innerHeight) * 2 + 1);
+    ray.setFromCamera(tapV, st.cam);
     const seen = o => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
     const hit = ray.intersectObject(set.group, true).find(h => h.object.isMesh && !h.object.userData.noPick && seen(h.object));
     if (!hit) return true;
@@ -320,7 +342,7 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, hooks }){
     btn.disabled = false; btn.textContent = '💾 저장';
     if (!res || !res.ok) {
       const e = res && res.err;
-      toast(e === 'slow' ? '잠깐만요 · 2초 뒤에 다시 눌러 주세요' : e === 'owner' ? '이 방 주인으로 인증한 기기에서만 저장할 수 있어요' : e === 'shape' ? '저장할 수 없는 모양이에요' : '연결이 잠깐 끊겼어요 · 다시 눌러 주세요', 3000);
+      toast(e === 'slow' ? '잠깐만요 · 2초 뒤에 다시 눌러 주세요' : e === 'owner' ? (v2() ? '이 방 주인으로 인증한 계정만 저장할 수 있어요' : '이 방 주인으로 인증한 기기에서만 저장할 수 있어요') : e === 'shape' ? '저장할 수 없는 모양이에요' : '연결이 잠깐 끊겼어요 · 다시 눌러 주세요', 3000);
       return;
     }
     rooms.set(D.r.key, data);
@@ -351,7 +373,7 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, hooks }){
     closeSheet(true);
     if (rooms.get(D.r.key)) {
       const res = await net.resetRoom(D.r.key);
-      if (!res || !res.ok) { toast(res && res.err === 'owner' ? '이 방 주인으로 인증한 기기에서만 돌릴 수 있어요' : '연결이 잠깐 끊겼어요 · 다시 해 주세요'); return; }
+      if (!res || !res.ok) { toast(res && res.err === 'owner' ? (v2() ? '이 방 주인으로 인증한 계정만 돌릴 수 있어요' : '이 방 주인으로 인증한 기기에서만 돌릴 수 있어요') : '연결이 잠깐 끊겼어요 · 다시 해 주세요'); return; }
     }
     rooms.set(D.r.key, null);
     exitDecor(null);
@@ -380,7 +402,7 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, hooks }){
     if (!store.get('chat.rules', false)) showRules(); else $('chatRules').hidden = true;
     const [list, st] = await Promise.all([net.messages(), net.status()]);
     if (!chat.open) return;
-    me = Object.assign(me, st || {});
+    hooks.status(st);
     if (list) { chat.msgs = []; chat.ids.clear(); list.forEach(add); }
     renderList(true); renderFoot();
     if (!chat.unsub) chat.unsub = net.subscribe({
@@ -406,33 +428,48 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, hooks }){
   }
   function add(m){
     if (!m || chat.ids.has(m.id)) return false;
-    chat.ids.add(m.id); chat.msgs.push({ id: m.id, handle: m.handle, body: m.body, created_at: m.created_at });
+    chat.ids.add(m.id); chat.msgs.push({ id: m.id, handle: m.handle || null, nick: m.nick || null, pid: m.pid || null, body: m.body, created_at: m.created_at });
     chat.msgs.sort((a, b) => a.id - b.id);
     while (chat.msgs.length > 100) chat.ids.delete(chat.msgs.shift().id);
     return true;
   }
   const atBottom = () => { const l = $('chatList'); return l.scrollHeight - l.scrollTop - l.clientHeight < 60; };
+  // 내 글: 계정(화면 번호)이 같거나, 예전 글은 인증한 아이디가 같으면
+  const mineMsg = m => !!((me.account && m.pid && m.pid === me.account.id) || (me.handle && m.handle && m.handle === me.handle && (!m.pid || !v2())));
+  // 이름: 닉네임 (+ ✅ 면 동·호수) · 예전 글은 @아이디
+  const nameOf = m => (m.nick ? '<b>' + esc(m.nick) + '</b>' + (m.handle ? '<span class="mvf">✅ ' + esc(unitOf(m.handle) || '주민') + '</span>' : '')
+    : '<b>@' + esc(m.handle || '이웃') + '</b>' + (unitOf(m.handle) ? '<span>' + esc(unitOf(m.handle)) + '</span>' : ''));
   function renderList(scroll){
     const l = $('chatList');
-    if (!chat.msgs.length) { l.innerHTML = '<p class="cempty">아직 조용해요 · 첫 인사를 남겨 보세요 👋</p>'; return; }
-    l.innerHTML = '<p class="chint">글을 길게 누르면 신고할 수 있어요</p>' + chat.msgs.map(m => {
-      const mine = me.handle && m.handle === me.handle, u = unitOf(m.handle);
-      return '<div class="msg' + (mine ? ' mine' : '') + '" data-mid="' + m.id + '"><div class="mwho"><b>@' + esc(m.handle) + '</b>' + (u ? '<span>' + esc(u) + '</span>' : '') + '<small>' + ago(m.created_at) + '</small></div><div class="mbody">' + esc(m.body) + '</div></div>';
+    const list = chat.msgs.filter(m => !blocked(m.pid));
+    if (!list.length) { l.innerHTML = '<p class="cempty">아직 조용해요 · 첫 인사를 남겨 보세요 👋</p>'; return; }
+    l.innerHTML = '<p class="chint">글을 길게 누르면 신고할 수 있어요</p>' + list.map(m => {
+      const mine = mineMsg(m);
+      return '<div class="msg' + (mine ? ' mine' : '') + '" data-mid="' + m.id + '"><div class="mwho">' + nameOf(m) + '<small>' + ago(m.created_at) + '</small></div><div class="mbody">' + esc(m.body) + '</div></div>';
     }).join('');
     if (scroll) l.scrollTop = l.scrollHeight;
   }
   // 아래 칸: 글쓰기 · 또는 왜 못 쓰는지
   function renderFoot(){
     const f = $('chatFoot');
+    f.dataset.k0 = f.dataset.k || '';
     let why = '';
     if (me.locked) why = '🔒 지금은 동네 수다가 잠겨 있어요 · 읽기만 할 수 있어요';
     else if (quietNow()) why = '🌙 밤 12시~아침 7시는 채팅 쉬는 시간이에요 · 아침에 만나요';
     else if (me.banned) why = me.forever ? '⛔ 신고가 여러 번 쌓여 더는 글을 쓸 수 없어요' : '⛔ 신고가 쌓여 ' + (me.until ? kstText(me.until) + '까지' : '잠시') + ' 글을 쓸 수 없어요';
+    else if (v2() && me.account && me.account.suspended) why = '⏸ 이용 정지 중이라 글을 쓸 수 없어요' + (me.account.suspended_until && !/infinity/i.test(me.account.suspended_until) ? ' · ' + kstText(me.account.suspended_until) + '까지' : '');
+    f.dataset.k = 'why';
     if (why) { f.innerHTML = '<div class="cwhy">' + why + '</div>'; return; }
-    if (!me.handle) {
-      f.innerHTML = '<div class="cwhy">✋ <b>내 방 인증</b>을 한 주민만 글을 쓸 수 있어요 · 읽기는 누구나</div>' + (realDemo ? '' : '<button class="btn sm primary" data-act="cVerify">🏠 내 방 찾아서 인증하기</button>');
+    if (v2() && !me.account) {
+      f.innerHTML = '<div class="cwhy">👤 <b>로그인한 계정</b>' + (needVerify() ? ' 중 ✅ 주민' : '') + '만 글을 쓸 수 있어요 · 읽기는 누구나</div><button class="btn sm primary" data-act="cLogin">👤 로그인 · 계정 만들기</button>';
       return;
     }
+    if (v2() ? needVerify() && !me.handle : !me.handle) {
+      f.innerHTML = '<div class="cwhy">✋ <b>내 방 인증</b>을 한 ' + (v2() ? '✅ ' : '') + '주민만 글을 쓸 수 있어요 · 읽기는 누구나</div>' + (realDemo ? '' : '<button class="btn sm primary" data-act="cVerify">🏠 내 방 찾아서 인증하기</button>');
+      return;
+    }
+    if (f.dataset.k0 === 'input' && $('chatIn')) { f.dataset.k = 'input'; return; }   // 쓰던 글은 그대로 (상태만 새로 받았을 때)
+    f.dataset.k = 'input';
     f.innerHTML = '<div id="chatWarn" class="cwarn" role="alert"></div><div class="cin"><input id="chatIn" type="text" maxlength="' + CHAT.maxLen + '" placeholder="이웃에게 한마디 (' + CHAT.maxLen + '자까지)" autocomplete="off" enterkeyhint="send" aria-label="보낼 말"><span id="chatCnt" class="ccnt">0/' + CHAT.maxLen + '</span><button class="csend" data-act="cSend" aria-label="보내기">➤</button></div>';
     const inp = $('chatIn');
     inp.addEventListener('input', () => { $('chatCnt').textContent = [...inp.value].length + '/' + CHAT.maxLen; $('chatWarn').textContent = ''; });
@@ -442,10 +479,11 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, hooks }){
   async function acceptRules(){
     store.set('chat.rules', true);
     $('chatRules').hidden = true;
-    if (me.handle && !me.rules) { const r = await net.acceptRules(); if (r && r.ok) me.rules = true; }
+    if ((v2() ? me.account : me.handle) && !me.rules) { const r = await net.acceptRules(); if (r && r.ok) me.rules = true; }
   }
   const SEND_ERR = {
-    login: '잠깐 연결이 안 돼요 · 다시 보내 주세요', verify: '✋ 내 방 인증을 한 주민만 글을 쓸 수 있어요', locked: '🔒 지금은 동네 수다가 잠겨 있어요',
+    login: v2() ? '로그인이 풀렸어요 · 다시 로그인해 주세요' : '잠깐 연결이 안 돼요 · 다시 보내 주세요', account: '로그인이 풀렸어요 · 다시 로그인해 주세요',
+    verify: '✋ 내 방 인증을 한 주민만 글을 쓸 수 있어요', locked: '🔒 지금은 동네 수다가 잠겨 있어요', suspended: '⏸ 이용 정지 중이라 글을 쓸 수 없어요',
     night: '🌙 밤 12시~아침 7시는 채팅 쉬는 시간이에요', daily: '오늘은 ' + CHAT.perDay + '번까지 다 썼어요 · 내일 또 만나요', net: '연결이 잠깐 끊겼어요 · 다시 보내 주세요'
   };
   let sending = false;
@@ -470,16 +508,18 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, hooks }){
     else if (e === 'banned') { me.banned = true; me.until = res.until; me.forever = res.forever; renderFoot(); }
     else if (e === 'locked') { me.locked = true; renderFoot(); }
     else if (e === 'night') renderFoot();
-    else if (e === 'verify') { me.handle = null; renderFoot(); }
-    else warn.textContent = SEND_ERR[e] || SEND_ERR.net;
+    else if (e === 'verify') { if (v2()) me.verified_only = true; else me.handle = null; pullStatus(); renderFoot(); }
+    else if (v2() && (e === 'login' || e === 'account' || e === 'suspended')) { pullStatus().then(() => { renderFoot(); const w = $('chatWarn'); if (w) w.textContent = SEND_ERR[e]; }); }
+    else warn.textContent = (e === 'login' && v2() ? SEND_ERR.account : SEND_ERR[e]) || SEND_ERR.net;
   }
   // 길게 누르기 → 신고
   function showAct(id){
     const m = chat.msgs.find(q => q.id === id); if (!m) return;
-    if (me.handle && m.handle === me.handle) { toast('내 글은 신고할 수 없어요'); return; }
+    if (mineMsg(m)) { toast('내 글은 신고할 수 없어요'); return; }
     chat.act = id;
     const el = $('chatAct');
-    el.innerHTML = '<div class="cbox"><div class="cq">@' + esc(m.handle) + '<p>' + esc(m.body) + '</p></div><button class="btn primary" data-act="cReport">🚩 이 글 신고하기</button><button class="btn ghost" data-act="cCancel">취소</button></div>';
+    el.innerHTML = '<div class="cbox"><div class="cq">' + (m.nick ? esc(m.nick) : '@' + esc(m.handle || '이웃')) + '<p>' + esc(m.body) + '</p></div><button class="btn primary" data-act="cReport">🚩 이 글 신고하기</button>' +
+      (m.pid && hooks.block ? '<button class="btn" data-act="cBlock">🙈 이 사람 글 안 보기</button>' : '') + '<button class="btn ghost" data-act="cCancel">취소</button></div>';
     el.hidden = false;
     try { navigator.vibrate && navigator.vibrate(18); } catch (e) { /* */ }
   }
@@ -517,27 +557,52 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, hooks }){
   /* ======================================================================
      🛠️ 관리자 (?admin)
      ====================================================================== */
-  const A = { tab: 'msgs', data: null, armed: null, armT: 0 };
+  const A = { tab: 'msgs', data: null, armed: null, armT: 0, acc: null, q: '', ren: null };
   async function openAdmin(){
     showSheet('admin', null);
+    $('adTabs').innerHTML = '';
     $('adBody').innerHTML = '<p class="cempty">불러오는 중…</p>';
-    await net.ensure();
-    const st = await net.status(); me = Object.assign(me, st || {});
+    await pullStatus();
+    if (!v2()) { await net.ensure(); await pullStatus(); }   // 예전 서버: 이 기기(익명 로그인)가 관리자
     if (!me.admin) { renderNotAdmin(); return; }
+    if (v2() && A.tab === 'msgs' && !A.data) A.tab = 'accts';
+    await syncScope();
     await loadAdmin();
   }
+  // config.chat.verifiedOnly ↔ 서버 스위치: 관리자 화면을 열 때 config 대로 맞춰요 (config 한 곳에서 바꾸게)
+  async function syncScope(){
+    if (!v2() || !(CFG.chat && typeof CFG.chat.verifiedOnly === 'boolean') || me.verified_only === CFG.chat.verifiedOnly) return;
+    const r = await net.admin.chatScope(CFG.chat.verifiedOnly);
+    if (r && r.ok) { me.verified_only = CFG.chat.verifiedOnly; toast('💬 수다 글쓰기 범위를 config.js 대로 맞췄어요 · ' + (CFG.chat.verifiedOnly ? '✅ 주민만' : '로그인한 계정 모두'), 3200); }
+  }
+  const sqlNick = n => String(n || '').replace(/'/g, "''");
+  const adminSQL = () => (v2() && me.account
+    ? 'insert into public.owners (uid, role) select uid, \'admin\' from public.profiles where nick_key = lower(\'' + sqlNick(me.account.nick) + '\')\non conflict (uid) do update set role = \'admin\';'
+    : 'insert into public.owners (uid, role) values (\'' + (me.uid || '') + '\', \'admin\')\non conflict (uid) do update set role = \'admin\';');
   function renderNotAdmin(){
-    const uid = me.uid || '(연결 안 됨)';
     $('adTabs').innerHTML = '';
-    $('adBody').innerHTML = '<h2>🛠️ 관리자 화면</h2><p>이 기기는 아직 관리자가 아니에요. Supabase <b>SQL Editor</b>에 아래를 한 번 붙여넣고 <b>Run</b> → 이 화면을 새로고침해요.</p>' +
-      '<div class="dlab">이 기기 번호</div><input class="linkbox" readonly value="' + esc(uid) + '">' +
-      '<pre class="sql">insert into public.owners (uid, role) values (\'' + esc(uid) + '\', \'admin\')\non conflict (uid) do update set role = \'admin\';</pre>' +
+    if (v2() && !me.account) {
+      $('adBody').innerHTML = '<h2>🛠️ 관리자 화면</h2><p>관리자도 <b>👤 계정</b>으로 로그인해야 해요. 로그인한 다음 이 화면을 다시 열어 주세요.</p>' +
+        '<button class="btn primary big2" data-act="adLogin">👤 로그인 · 계정 만들기</button><p class="muted">처음이면 계정을 만들고, README의 \'관리자 정하기\' SQL 한 줄을 붙여요</p><button class="btn ghost" data-close>닫기</button>';
+      return;
+    }
+    const who = v2() ? '<div class="dlab">내 닉네임</div><input class="linkbox" readonly value="' + esc(me.account.nick) + '">' : '<div class="dlab">이 기기 번호</div><input class="linkbox" readonly value="' + esc(me.uid || '(연결 안 됨)') + '">';
+    $('adBody').innerHTML = '<h2>🛠️ 관리자 화면</h2><p>' + (v2() ? '이 계정은' : '이 기기는') + ' 아직 관리자가 아니에요. Supabase <b>SQL Editor</b>에 아래를 한 번 붙여넣고 <b>Run</b> → 이 화면을 새로고침해요.</p>' +
+      who + '<pre class="sql">' + esc(adminSQL()) + '</pre>' +
       '<button class="btn" data-act="adCopy">📋 SQL 복사</button><p class="muted">자세한 방법은 README의 \'관리자 정하기\'</p><button class="btn ghost" data-close>닫기</button>';
   }
   async function loadAdmin(){
     const d = await net.admin.overview();
     if (!d || !d.ok) { if (d && d.err === 'admin') renderNotAdmin(); else $('adBody').innerHTML = '<p class="cempty">불러오지 못했어요 · 다시 열어 주세요</p>'; return; }
-    A.data = d; renderAdmin();
+    A.data = d;
+    if (d.v === 2 && (A.tab === 'accts' || !A.acc)) await loadAccounts(false);
+    renderAdmin();
+  }
+  async function loadAccounts(draw = true){
+    const r = await net.admin.accounts(A.q);
+    if (r && r.ok) { A.acc = r; if (A.data) { A.data.presence = r.presence; A.data.verified_only = r.verified_only; } }
+    else if (r && r.err) toast(r.err === 'admin' ? '관리자만 볼 수 있어요' : '계정 목록을 못 불러왔어요');
+    if (draw) renderAdmin();
   }
   function arm(btn, key){   // 지우기·영구 금지는 한 번 더 눌러야 돼요
     if (A.armed === key) { A.armed = null; return true; }
@@ -546,23 +611,58 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, hooks }){
     A.armT = setTimeout(() => { A.armed = null; btn.textContent = t0; btn.classList.remove('armed'); }, 3000);
     return false;
   }
+  // 관리자 화면 이름: 예전 글 @아이디 · 계정 글 닉네임(+✅ @아이디) · 인증 안 한 계정 금지는 '#화면 번호'
+  const who = hd => (String(hd || '').startsWith('#') ? '<b>계정 ' + esc(hd) + '</b>' : '<b>@' + esc(hd) + '</b>' + (unitOf(hd) ? ' <span class="u">' + esc(unitOf(hd)) + '</span>' : ''));
+  const whoM = m => (m.nick ? '<b>' + esc(m.nick) + '</b>' + (m.handle ? ' <span class="u">✅ @' + esc(m.handle) + (unitOf(m.handle) ? ' · ' + esc(unitOf(m.handle)) : '') + '</span>' : ' <span class="u">인증 전 계정</span>') : who(m.handle));
+  const whoT = (hd, nick) => (nick ? '<b>' + esc(nick) + '</b> <span class="u">' + (String(hd || '').startsWith('#') ? '인증 전 계정' : '✅ @' + esc(hd)) + '</span>' : who(hd));
+  const banKey = m => m.handle || (m.pid ? '#' + m.pid : '');
+  function chatLockCard(d){
+    return '<div class="adlock' + (d.locked ? ' on' : '') + '"><div><b>' + (d.locked ? '🔒 채팅 잠김' : '🟢 채팅 열림') + '</b><small>' + (d.locked ? '아무도 글을 못 써요 (읽기만)' : (d.v === 2 ? (d.verified_only === false ? '로그인한 계정이 글을 쓸 수 있어요' : '✅ 주민 계정이 글을 쓸 수 있어요') : '인증 주민이 글을 쓸 수 있어요')) + '</small></div><button class="btn sm ' + (d.locked ? 'primary' : '') + '" data-adlock="' + (d.locked ? 0 : 1) + '">' + (d.locked ? '🔓 열기' : '🔒 전체 잠그기') + '</button></div>';
+  }
+  const REASON = { name: '닉네임', follow: '따라다님', etc: '그 밖에' };
+  const dayText = iso => { const d = new Date(new Date(iso).getTime() + 9 * 3600e3); return (d.getUTCMonth() + 1) + '/' + d.getUTCDate(); };
+  function accountsHTML(d){
+    const R = A.acc, on = d.presence !== false;
+    let h = '<div class="adlock' + (on ? '' : ' on') + '"><div><b>' + (on ? '🟢 온라인 표시 켜짐' : '⛔ 온라인 표시 꺼짐') + '</b><small>' + (on ? '접속 수와 다른 사람 캐릭터가 보여요' : '아무에게도 접속 수·캐릭터가 안 보여요') + '</small></div><button class="btn sm ' + (on ? '' : 'primary') + '" data-adpres="' + (on ? 0 : 1) + '">' + (on ? '⛔ 전체 끄기' : '🟢 다시 켜기') + '</button></div>' +
+      '<p class="muted">💬 수다 글쓰기: <b>' + (d.verified_only === false ? '로그인한 계정 모두' : '✅ 주민만') + '</b> <small>(config.js 의 chat.verifiedOnly · 관리자 화면을 열 때 맞춰요)</small></p>' +
+      '<div class="adform two"><input id="adQ" class="linkbox" placeholder="닉네임 · 인스타 아이디로 찾기" value="' + esc(A.q) + '" autocapitalize="none" autocomplete="off" enterkeyhint="search"><button class="btn sm primary" data-act="adQ">🔍 찾기</button></div>';
+    if (!R) return h + '<p class="cempty">불러오는 중…</p>';
+    const list = R.accounts || [];
+    h += '<p class="muted">계정 ' + (R.total || 0).toLocaleString('ko-KR') + '개' + (d.flagged ? ' · 🚩 신고로 숨겨진 계정 <b>' + d.flagged + '</b>' : '') + ' · 신고 많은 순 → 최근 가입 순 (이메일은 없어요)</p>';
+    if (!list.length) return h + '<p class="cempty">' + (A.q ? '찾는 계정이 없어요' : '아직 계정이 없어요') + '</p>';
+    return h + list.map(a => {
+      const u = a.handle ? unitOf(a.handle) : '', susp = a.suspended, forever = susp && (!a.suspended_until || /infinity/i.test(a.suspended_until));
+      return '<div class="adrow acc' + (a.flagged ? ' flag' : '') + (susp ? ' hid' : '') + '"><div class="adm accm">' + avatarSVG(a.animal, a.color, 38) + '<div><b>' + esc(a.nick) + '</b>' +
+        (a.admin ? ' <span class="abadge">👑 관리자</span>' : '') + (a.handle ? ' <span class="abadge ok">✅ @' + esc(a.handle) + (u ? ' · ' + esc(u) : '') + '</span>' : '') +
+        '<small>' + dayText(a.created_at) + ' 가입' + (a.reports ? ' · 🚩 신고 ' + a.reports + '명' + (a.reasons && a.reasons.length ? ' (' + a.reasons.map(x => REASON[x] || x).join(', ') + ')' : '') : '') + '</small>' +
+        (a.flagged ? '<small class="aflag">🙈 신고 ' + 3 + '명 이상 → 다른 사람 화면에서 숨김 · 확인해 주세요</small>' : '') +
+        (susp ? '<small class="aflag">⏸ 정지 ' + (forever ? '영구' : kstText(a.suspended_until) + '까지') + (a.suspend_reason ? ' · ' + esc(a.suspend_reason) : '') + '</small>' : '') + '</div></div>' +
+        (A.ren === a.uid ? '<div class="adform two"><input id="adRen" class="linkbox" value="' + esc(a.nick) + '" maxlength="16" autocomplete="off"><button class="btn sm primary" data-adrengo="' + esc(a.uid) + '">바꾸기</button></div>' : '') +
+        '<div class="adb"><button class="dch" data-adren="' + esc(a.uid) + '">✏️ 닉네임</button>' +
+        (susp ? '<button class="dch" data-adsus="' + esc(a.uid) + '" data-h="-1">▶ 정지 풀기</button>' : '<button class="dch" data-adsus="' + esc(a.uid) + '" data-h="24">⏸ 24시간</button><button class="dch warn" data-adsus="' + esc(a.uid) + '" data-h="0">⏸ 영구</button>') +
+        (a.reports || a.flagged ? '<button class="dch" data-adclr="' + esc(a.uid) + '">🚩 확인 끝</button>' : '') +
+        '<button class="dch warn" data-addacc="' + esc(a.uid) + '">🗑️ 삭제</button></div></div>';
+    }).join('');
+  }
   function renderAdmin(){
     const d = A.data, n = x => (x || []).length;
-    const tabs = [['msgs', '💬 메시지', n(d.messages)], ['reps', '🚩 신고', n(d.reports)], ['bans', '⛔ 금지', n(d.bans)], ['words', '🔤 금지어', n(d.words)]];
-    $('adTabs').innerHTML = tabs.map(([k, name, c]) => '<button class="dch' + (A.tab === k ? ' on' : '') + '" data-adtab="' + k + '">' + name + ' <small>' + c + '</small></button>').join('');
-    let h = '<div class="adlock' + (d.locked ? ' on' : '') + '"><div><b>' + (d.locked ? '🔒 채팅 잠김' : '🟢 채팅 열림') + '</b><small>' + (d.locked ? '아무도 글을 못 써요 (읽기만)' : '인증 주민이 글을 쓸 수 있어요') + '</small></div><button class="btn sm ' + (d.locked ? 'primary' : '') + '" data-adlock="' + (d.locked ? 0 : 1) + '">' + (d.locked ? '🔓 열기' : '🔒 전체 잠그기') + '</button></div>';
-    const who = hd => '<b>@' + esc(hd) + '</b>' + (unitOf(hd) ? ' <span class="u">' + esc(unitOf(hd)) + '</span>' : '');
+    const tabs = [...(d.v === 2 ? [['accts', '👥 계정', A.acc ? A.acc.total || 0 : d.accounts || 0, d.flagged]] : []), ['msgs', '💬 메시지', n(d.messages)], ['reps', '🚩 신고', n(d.reports)], ['bans', '⛔ 금지', n(d.bans)], ['words', '🔤 금지어', n(d.words)]];
+    if (d.v !== 2 && A.tab === 'accts') A.tab = 'msgs';
+    $('adTabs').innerHTML = tabs.map(([k, name, c, warn]) => '<button class="dch' + (A.tab === k ? ' on' : '') + '" data-adtab="' + k + '">' + name + ' <small>' + c + '</small>' + (warn ? ' <small class="awarn">🚩' + warn + '</small>' : '') + '</button>').join('');
+    let h = d.v === 2 ? '' : '<div class="anote">⚠️ <b>supabase/002_accounts.sql</b> 을 아직 안 붙였어요 → 👤 계정 · 🟢 온라인 표시가 꺼져 있어요 (README)</div>';
+    if (A.tab === 'accts') { $('adBody').innerHTML = h + accountsHTML(d); bindAdminInputs(); return; }
+    h += chatLockCard(d);
     if (A.tab === 'msgs') {
-      h += (d.messages || []).length ? d.messages.map(m => '<div class="adrow' + (m.hidden ? ' hid' : '') + '"><div class="adm">' + who(m.handle) + ' <small>' + ago(m.created_at) + (m.reports ? ' · 🚩' + m.reports : '') + (m.hidden ? ' · 숨김' + (m.hidden_reason === 'reports' ? '(신고)' : '') : '') + '</small><p>' + esc(m.body) + '</p></div>' +
-        '<div class="adb"><button class="dch" data-adhide="' + m.id + '" data-on="' + (m.hidden ? 0 : 1) + '">' + (m.hidden ? '👁️ 보이기' : '🙈 숨기기') + '</button><button class="dch warn" data-addel="' + m.id + '">🗑️ 지우기</button><button class="dch" data-adban="' + esc(m.handle) + '" data-h="24">⛔ 24시간</button></div></div>').join('') : '<p class="cempty">메시지가 없어요</p>';
+      h += (d.messages || []).length ? d.messages.map(m => '<div class="adrow' + (m.hidden ? ' hid' : '') + '"><div class="adm">' + whoM(m) + ' <small>' + ago(m.created_at) + (m.reports ? ' · 🚩' + m.reports : '') + (m.hidden ? ' · 숨김' + (m.hidden_reason === 'reports' ? '(신고)' : '') : '') + '</small><p>' + esc(m.body) + '</p></div>' +
+        '<div class="adb"><button class="dch" data-adhide="' + m.id + '" data-on="' + (m.hidden ? 0 : 1) + '">' + (m.hidden ? '👁️ 보이기' : '🙈 숨기기') + '</button><button class="dch warn" data-addel="' + m.id + '">🗑️ 지우기</button>' + (banKey(m) ? '<button class="dch" data-adban="' + esc(banKey(m)) + '" data-h="24">⛔ 24시간</button>' : '') + '</div></div>').join('') : '<p class="cempty">메시지가 없어요</p>';
     } else if (A.tab === 'reps') {
       const g = new Map();
       (d.reports || []).forEach(r => { const k = r.message_id || ('x' + r.id); if (!g.has(k)) g.set(k, { ...r, n: 0, by: [] }); const q = g.get(k); q.n++; q.by.push(r.reporter_handle ? '@' + r.reporter_handle : '인증 안 한 사람'); });
-      h += g.size ? [...g.values()].map(r => '<div class="adrow' + (r.hidden ? ' hid' : '') + '"><div class="adm">' + who(r.target_handle) + ' <small>🚩 ' + r.n + '명 · ' + ago(r.created_at) + (r.hidden ? ' · 숨김' : '') + '</small><p>' + esc(r.body_snip || '') + '</p><small class="by">신고: ' + esc(r.by.slice(0, 5).join(', ')) + '</small></div>' +
+      h += g.size ? [...g.values()].map(r => '<div class="adrow' + (r.hidden ? ' hid' : '') + '"><div class="adm">' + whoT(r.target_handle, r.target_nick) + ' <small>🚩 ' + r.n + '명 · ' + ago(r.created_at) + (r.hidden ? ' · 숨김' : '') + '</small><p>' + esc(r.body_snip || '') + '</p><small class="by">신고: ' + esc(r.by.slice(0, 5).join(', ')) + '</small></div>' +
         '<div class="adb">' + (r.message_id && !r.hidden ? '<button class="dch" data-adhide="' + r.message_id + '" data-on="1">🙈 숨기기</button>' : '') + (r.message_id ? '<button class="dch warn" data-addel="' + r.message_id + '">🗑️ 지우기</button>' : '') + '<button class="dch" data-adban="' + esc(r.target_handle) + '" data-h="24">⛔ 24시간</button><button class="dch warn" data-adban="' + esc(r.target_handle) + '" data-h="0">⛔ 영구</button></div></div>').join('') : '<p class="cempty">신고가 없어요 🙂</p>';
     } else if (A.tab === 'bans') {
       h += '<div class="adform"><input id="adBanH" class="linkbox" placeholder="@아이디" autocapitalize="none" autocomplete="off"><select id="adBanT" class="linkbox"><option value="24">24시간</option><option value="72">3일</option><option value="168">7일</option><option value="0">영구</option></select><button class="btn sm primary" data-act="adBan">⛔ 금지</button></div>';
-      h += (d.bans || []).length ? d.bans.map(b => '<div class="adrow"><div class="adm">' + who(b.handle) + ' <small>' + (b.forever ? '영구 금지' : kstText(b.until) + '까지') + ' · 신고 숨김 ' + (b.strikes || 0) + '번</small><p>' + esc(b.reason || '') + '</p></div><div class="adb"><button class="dch" data-adunban="' + esc(b.handle) + '">✅ 풀기</button></div></div>').join('') : '<p class="cempty">금지된 사람이 없어요</p>';
+      h += (d.bans || []).length ? d.bans.map(b => '<div class="adrow"><div class="adm">' + whoT(b.handle, b.nick) + ' <small>' + (b.forever ? '영구 금지' : kstText(b.until) + '까지') + ' · 신고 숨김 ' + (b.strikes || 0) + '번</small><p>' + esc(b.reason || '') + '</p></div><div class="adb"><button class="dch" data-adunban="' + esc(b.handle) + '">✅ 풀기</button></div></div>').join('') : '<p class="cempty">금지된 사람이 없어요</p>';
     } else {
       h += '<div class="adform"><input id="adWord" class="linkbox" placeholder="막을 말 (띄어쓰기 없이)" autocomplete="off"><select id="adKind" class="linkbox"><option value="bad">나쁜 말</option><option value="contact">연락처</option><option value="meet">만남</option><option value="harm">자해</option></select><button class="btn sm primary" data-act="adWord">➕ 추가</button></div>' +
         '<p class="muted">파일 금지어 ' + (d.fileWords || 0) + '개 (js/chat-rules.js) + 여기서 넣은 말 · 넣자마자 서버에서 막혀요</p>';
@@ -570,11 +670,29 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, hooks }){
     }
     $('adBody').innerHTML = h;
   }
+  function bindAdminInputs(){
+    const q = $('adQ'); if (q) q.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); A.q = q.value.trim(); loadAccounts(); } });
+    const r = $('adRen'); if (r) { r.focus(); r.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); adRename(A.ren); } }); }
+  }
+  const ADM_ERR = { admin: '관리자만 할 수 있어요', self: '나 자신에게는 할 수 없어요', missing: '없는 계정이에요', handle: '아이디 모양이 이상해요', server: '서버에서 바꾸지 못했어요' };
+  async function adRename(uid){
+    const inp = $('adRen'); if (!inp) return;
+    const r = await net.admin.rename(uid, inp.value);
+    if (!r || !r.ok) { toast(r && r.err === 'nick' ? NICK_MSG[r.kind] || NICK_MSG.bad : ADM_ERR[r && r.err] || '연결이 잠깐 끊겼어요'); return; }
+    A.ren = null; toast('닉네임을 ‘' + r.nick + '’(으)로 바꿨어요 · 그 사람은 새 닉네임으로 로그인해요', 3000);
+    await loadAccounts();
+  }
   function adminClick(e){
-    const t = e.target.closest('[data-adtab],[data-adlock],[data-adhide],[data-addel],[data-adban],[data-adunban],[data-adunword]');
+    const t = e.target.closest('[data-adtab],[data-adlock],[data-adhide],[data-addel],[data-adban],[data-adunban],[data-adunword],[data-adpres],[data-adren],[data-adrengo],[data-adsus],[data-adclr],[data-addacc]');
     if (!t) return false;
-    const ad = net.admin, done = p => p.then(r => { if (!r || !r.ok) toast(r && r.err === 'admin' ? '관리자만 할 수 있어요' : r && r.err ? '안 됐어요 (' + r.err + ')' : '연결이 잠깐 끊겼어요'); return loadAdmin(); });
-    if (t.dataset.adtab) { A.tab = t.dataset.adtab; renderAdmin(); }
+    const ad = net.admin, done = (p, after = loadAdmin) => p.then(r => { if (!r || !r.ok) toast(ADM_ERR[r && r.err] || (r && r.err ? '안 됐어요 (' + r.err + ')' : '연결이 잠깐 끊겼어요')); return after(); });
+    if (t.dataset.adtab) { A.tab = t.dataset.adtab; A.ren = null; if (A.tab === 'accts') loadAccounts(); else renderAdmin(); }
+    else if (t.dataset.adpres) { const on = t.dataset.adpres === '1'; done(ad.presence(on).then(r => { if (r && r.ok) { toast(on ? '🟢 온라인 표시를 다시 켰어요' : '⛔ 온라인 표시를 모두 껐어요 · 아무에게도 안 보여요', 2800); pullStatus(); } return r; })); }
+    else if (t.dataset.adren) { A.ren = A.ren === t.dataset.adren ? null : t.dataset.adren; renderAdmin(); bindAdminInputs(); }
+    else if (t.dataset.adrengo) adRename(t.dataset.adrengo);
+    else if (t.dataset.adsus) { const h = +t.dataset.h; if (h !== 0 || arm(t, 'sus' + t.dataset.adsus)) done(ad.suspend(t.dataset.adsus, h, '관리자').then(r => { if (r && r.ok) toast(h < 0 ? '정지를 풀었어요' : h ? '24시간 정지했어요' : '영구 정지했어요'); return r; }), () => loadAccounts()); }
+    else if (t.dataset.adclr) done(ad.clear(t.dataset.adclr).then(r => { if (r && r.ok) toast('신고 확인 끝 · 다시 보여요'); return r; }));
+    else if (t.dataset.addacc) { if (arm(t, 'dacc' + t.dataset.addacc)) done(ad.delAccount(t.dataset.addacc).then(r => { if (r && r.ok) toast('계정을 지웠어요 · 그 사람의 기록도 모두 지웠어요', 2800); return r; })); }
     else if (t.dataset.adlock) done(ad.lock(t.dataset.adlock === '1'));
     else if (t.dataset.adhide) done(ad.hide(+t.dataset.adhide, t.dataset.on === '1'));
     else if (t.dataset.addel) { if (arm(t, 'del' + t.dataset.addel)) done(ad.del(+t.dataset.addel)); }
@@ -583,7 +701,7 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, hooks }){
     else if (t.dataset.adunword) done(ad.removeWord(+t.dataset.adunword));
     return true;
   }
-  async function adBan(){ const h = hNorm($('adBanH').value); if (!HANDLE_RE.test(h)) { toast('아이디를 써 주세요'); return; } const r = await net.admin.ban(h, +$('adBanT').value, '관리자'); toast(r && r.ok ? '@' + h + ' 금지했어요' : '안 됐어요'); await loadAdmin(); }
+  async function adBan(){ const h = hNorm($('adBanH').value); if (!HANDLE_RE.test(h) && !/^#[0-9a-f]{12}$/.test(h)) { toast('아이디를 써 주세요'); return; } const r = await net.admin.ban(h, +$('adBanT').value, '관리자'); toast(r && r.ok ? '@' + h + ' 금지했어요' : '안 됐어요'); await loadAdmin(); }
   async function adWord(){ const w = $('adWord').value.trim(); if (!w) { toast('막을 말을 써 주세요'); return; } const r = await net.admin.addWord(w, $('adKind').value); toast(r && r.ok ? '‘' + r.word + '’ 추가했어요' : '안 됐어요'); await loadAdmin(); }
 
   /* ---------- 누르기 (main.js 의 click 에서 먼저 불러요 · 맡은 버튼이면 true) ---------- */
@@ -609,9 +727,13 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, hooks }){
       case 'cSend': send(); return true;
       case 'cReport': report(); return true;
       case 'cCancel': hideAct(); return true;
-      case 'cVerify': closeSheet(true); hooks.openSearch(); toast('내 방을 찾아 들어가서 ✋ 내 방이에요를 눌러요', 3200); return true;
+      case 'cBlock': { const m = chat.msgs.find(q => q.id === chat.act); hideAct(); if (m && m.pid && hooks.block) { hooks.block({ id: m.pid, n: m.nick || '' }); toast('🙈 ' + (m.nick || '이 사람') + '님 글을 이제 안 봐요 · 👤 내 계정에서 풀 수 있어요', 3000); } return true; }
+      case 'cVerify': closeSheet(true); if (v2() && !me.account) { hooks.openLogin(); return true; } hooks.openSearch(); toast('내 방을 찾아 들어가서 ✋ 내 방이에요를 눌러요', 3200); return true;
+      case 'cLogin': case 'adLogin': closeSheet(true); hooks.openLogin(); return true;
+      case 'acctNew': hooks.openSignup(); return true;
       case 'admin': openAdmin(); return true;
-      case 'adCopy': copyLink('insert into public.owners (uid, role) values (\'' + (me.uid || '') + '\', \'admin\') on conflict (uid) do update set role = \'admin\';'); return true;
+      case 'adCopy': copyLink(adminSQL().replace(/\n/g, ' ')); return true;
+      case 'adQ': { const q = $('adQ'); A.q = q ? q.value.trim() : ''; loadAccounts(); return true; }
       case 'adBan': adBan(); return true;
       case 'adWord': adWord(); return true;
     }
@@ -619,8 +741,12 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, hooks }){
   }
 
   return {
-    init, click, tagInfo, refreshRoom, customFor, decorTap, decorActive, cancelDecor, openChat, openAdmin,
+    init, setStatus, click, tagInfo, refreshRoom, customFor, decorTap, decorActive, cancelDecor, openChat, openAdmin,
     isMine, me: () => me,
+    // 👤 내 계정 → ✋ 내 방 연결하기 (방 밖에서도)
+    startVerify(){ const r = hooks.room(); if (r && !verified.has(r.key)) openVerify(r); else openVerify(null); },
+    // 🙈 안 보기가 바뀌면 수다 목록을 다시
+    blockChanged(){ if (chat.open) renderList(false); },
     // 방에서 나갈 때
     leaveRoom(){ if (D) { D = null; document.body.classList.remove('decor'); } }
   };

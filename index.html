@@ -26,8 +26,10 @@
   · 주소 끝 ?play=recycle&vs=120 → 친구 도전장 (그 게임 시작 카드 + 친구 기록)
   · GitHub Pages 같은 웹 주소로 열어요 (더블클릭으로 열면 3D 파일을 못 읽어서 classic.html 안내가 떠요)
   · 주민 기능 (config.supabase 를 넣었을 때만 보여요 · README 'Supabase 만들기'): ✋ 내 방 인증 · 🎨 내 방 꾸미기 · 💬 동네 수다 · 🛠️ 관리자(?admin)
-    서버 연결 js/game/net.js · 화면 js/game/social.js · 금지어 js/chat-rules.js · 꾸미기 목록 js/room-style.js · 서버 표·규칙 supabase/schema.sql
-    ?mock → 서버 없이 그 화면들 미리 보기 (?mock=me 인증한 주민으로 · ?mock=me&admin 관리자)
+    + 👤 간단 계정(닉네임·비밀번호만 · js/game/account.js) · 🟢 온라인 표시(Realtime Presence · js/game/online.js · 캐릭터 js/game/avatar.js)
+    서버 연결 js/game/net.js · 화면 js/game/social.js · 금지어 js/chat-rules.js · 닉네임 규칙 js/account-rules.js · 꾸미기 목록 js/room-style.js
+    서버 표·규칙 supabase/schema.sql + supabase/002_accounts.sql
+    ?mock → 서버 없이 그 화면들 미리 보기 (?mock=login 로그인한 계정 · ?mock=me ✅ 인증한 주민 · ?mock=me&admin 관리자 · 가짜 접속자 10명)
 -->
 <style>
 @font-face{font-family:Pretendard;font-weight:700;font-display:swap;src:url(vendor/pretendard/Pretendard-Bold.subset.woff2) format('woff2')}
@@ -322,8 +324,8 @@ body.net #menu button span{font-size:11.5px}
 .vchk{margin-left:5px;font-size:.72em;vertical-align:.12em}
 .rown{margin-top:9px}
 .rown .btn{width:100%}
-#adminBtn{position:fixed;right:10px;top:calc(var(--safeT) + 58px);z-index:21}
-body[data-mode=room] #adminBtn,body[data-mode=game] #adminBtn,body.decor #adminBtn{display:none!important}
+#top2{position:fixed;right:10px;top:calc(var(--safeT) + 62px);z-index:21;display:flex;gap:6px;pointer-events:none}
+body[data-mode=room] #top2,body[data-mode=inside] #top2,body[data-mode=game] #top2,body[data-mode=loading] #top2,body.decor #top2{display:none!important}
 .vin{display:flex;align-items:center;gap:6px;height:54px;margin-top:10px;padding:0 14px;border-radius:14px;border:2px solid var(--gold);background:var(--dark)}
 .vin span{font-size:19px;color:var(--gold);font-weight:900}
 .vin input{flex:1;min-width:0;height:100%;border:0;background:none;color:#fff;font:inherit;font-size:18px;outline:none;-webkit-user-select:text;user-select:text}
@@ -439,6 +441,84 @@ body.decor #iTop,body.decor #roomUI,body.decor #menu,body.decor #ihs,body.decor 
 .adform select.linkbox{width:auto;padding:0 8px}
 .adform .btn{margin:0;width:auto;padding:0 12px}
 .sql{margin:8px 0;padding:10px 12px;border-radius:12px;background:var(--dark);border:1.5px solid rgba(255,227,166,.3);font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-all;-webkit-user-select:text;user-select:text}
+/* 👤 간단 계정 · 🟢 온라인 표시 (supabase/002_accounts.sql 이 있을 때만) */
+#acctBtn{pointer-events:auto;position:relative;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:4px;height:48px;min-width:48px;margin-left:8px;padding:0 14px;border-radius:999px;border:2px solid var(--line);background:var(--panel);font-size:14px;font-weight:900;white-space:nowrap;box-shadow:0 6px 18px rgba(20,26,64,.45)}
+#acctBtn.me{width:48px;padding:0;background:var(--indigo);border-color:var(--gold)}
+#acctBtn .ava{display:block}
+#acctBtn .abv{position:absolute;right:-5px;bottom:-5px;font-style:normal;font-size:15px;line-height:1}
+body.acct #top{justify-content:space-between;align-items:center}
+body.acct #top .pill{min-width:0}
+@media (max-width:370px){body.acct #top .pill{font-size:12.5px;padding:7px 12px;gap:4px}#acctBtn{padding:0 11px;font-size:13px}}
+#onChip b{color:var(--gold)}
+body.online #home{padding-top:calc(var(--safeT) + 118px)}
+body.online #toast{top:calc(var(--safeT) + 118px)}
+.fl{display:block;margin:12px 2px 0;font-size:13px;color:var(--pale)}
+.aform .vin{margin-top:6px}
+.vin .eye{flex:none;width:44px;height:44px;margin-right:-8px;border:0;border-radius:12px;background:rgba(255,255,255,.06);font-size:18px}
+.fhint{margin:6px 2px 0!important;font-size:13px!important;color:var(--pale)!important;line-height:1.4}
+.fhint.good{color:var(--gold)!important}
+.fhint.bad{color:var(--orange)!important}
+.verr.okmsg{color:var(--gold)!important}
+.anote{margin:10px 0;padding:10px 12px;border-radius:14px;background:rgba(255,192,97,.12);border:1.5px solid rgba(255,192,97,.5);font-size:14px;line-height:1.5}
+.acard{margin:10px 0 6px;padding:12px 14px;border-radius:18px;background:linear-gradient(160deg,rgba(255,122,69,.2),rgba(224,127,99,.16));border:2px solid var(--orange)}
+.acard p{margin:6px 0!important;font-size:17px!important;line-height:1.45!important}
+.chk{display:flex;align-items:center;gap:10px;min-height:54px;margin-top:10px;padding:0 14px;border-radius:14px;background:rgba(255,255,255,.06);border:2px solid var(--line);font-size:16px;font-weight:900;cursor:pointer}
+.chk input{width:24px;height:24px;margin:0;accent-color:#ff7a45;flex:none}
+.avbig{display:flex;justify-content:center;margin:4px 0 2px}
+.avbig .ava,.pcard .ava{filter:drop-shadow(0 6px 14px rgba(0,0,0,.35))}
+.avgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.avp{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:74px;border-radius:16px;border:2px solid rgba(255,227,166,.2);background:rgba(255,255,255,.05)}
+.avp span{font-size:12px;color:var(--pale)}
+.avp.on{border-color:var(--gold);background:rgba(255,192,97,.18)}
+.pcard{display:flex;flex-direction:column;align-items:center;text-align:center;margin-bottom:6px}
+.pcard h2{margin:6px 0 6px!important}
+.pcard .muted{margin:6px 0 0!important}
+.pvf{display:inline-block;padding:4px 12px;border-radius:999px;background:rgba(255,192,97,.18);border:1.5px solid var(--gold);font-size:14px;font-weight:900;color:var(--gold)}
+.pvf.off{background:rgba(255,255,255,.06);border-color:rgba(255,227,166,.3);color:var(--pale)}
+.abanner{margin:8px 0;padding:10px 12px;border-radius:14px;background:rgba(255,122,69,.16);border:1.5px solid var(--orange);font-size:14px;line-height:1.5}
+.abanner small{color:var(--pale)}
+.plist{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.pitem{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:8px 14px;border-radius:16px;border:1.5px solid rgba(255,227,166,.2);background:rgba(255,255,255,.05);text-align:left}
+.pitem i{flex:none;width:28px;font-style:normal;font-size:22px;text-align:center}
+.pitem span{flex:1;min-width:0;font-size:16px;font-weight:900}
+.pitem small{display:block;margin-top:2px;font-size:12.5px;font-weight:700;color:var(--pale)}
+.pitem.hl{border-color:var(--gold);background:rgba(255,192,97,.14)}
+.pitem.warn span{color:#ffd2c0}
+.pitem.armed{background:var(--orange);border-color:var(--gold)}
+.pitem.armed span,.pitem.armed small{color:#fff}
+.tg{flex:none;position:relative;width:46px;height:28px;border-radius:999px;background:var(--dark);border:2px solid rgba(255,227,166,.35)}
+.tg::after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:var(--pale);transition:transform .2s}
+.tg.on{background:var(--orange);border-color:var(--gold)}
+.tg.on::after{transform:translateX(18px);background:#fff}
+.brow{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:56px;margin-top:6px;padding:4px 6px 4px 14px;border-radius:14px;background:rgba(255,255,255,.05);font-size:16px}
+.orow{display:flex;align-items:center;gap:10px;width:100%;min-height:60px;margin-top:6px;padding:6px 12px;border-radius:16px;border:1.5px solid rgba(255,227,166,.18);background:rgba(255,255,255,.05);text-align:left}
+.orow .ava{flex:none}
+.orow div{flex:1;min-width:0}
+.orow b{display:block;font-size:16px;font-weight:900;white-space:nowrap}
+.orow .ovf{display:block;margin-top:1px;font-size:12.5px;color:var(--gold)}
+.orow .ost{flex:none;font-size:12.5px;color:var(--pale);white-space:nowrap}
+.ome{display:inline-block;margin-left:4px;padding:1px 8px;border-radius:999px;background:var(--orange);font-size:11px;color:#fff;vertical-align:2px}
+.onote{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:8px 0;padding:10px 12px;border-radius:14px;background:rgba(255,255,255,.06);font-size:14px;color:var(--pale);line-height:1.45}
+.onote .btn{width:auto;margin:0;padding:0 14px}
+#olabels{position:fixed;inset:0;z-index:7;pointer-events:none;display:none;overflow:hidden}
+body[data-mode=explore] #olabels{display:block}
+.olabel{position:absolute;left:0;top:0;display:flex;align-items:center;gap:3px;height:28px;padding:0 10px;border-radius:999px;border:1.5px solid rgba(255,227,166,.6);background:rgba(20,26,64,.84);font-size:12.5px;font-weight:900;white-space:nowrap;color:#fff;pointer-events:auto;box-shadow:0 3px 10px rgba(20,26,64,.35)}
+.olabel::before{content:"";position:absolute;inset:-10px -6px}
+.olabel i{font-style:normal;font-size:11px}
+#rmLive{position:fixed;left:50%;top:calc(var(--safeT) + 62px);z-index:19;transform:translateX(-50%);display:none;padding:6px 14px;border-radius:999px;background:var(--panel);border:1.5px solid var(--gold);font-size:13.5px;font-weight:900;white-space:nowrap;pointer-events:none;box-shadow:0 4px 12px rgba(20,26,64,.4)}
+body[data-mode=room] #rmLive{display:block}
+body.decor #rmLive,body.look #rmLive{display:none!important}
+#rmLive b{color:var(--gold)}
+.mvf{font-size:12px;color:var(--gold)!important}
+.adform.two{grid-template-columns:1fr auto}
+.accm{display:flex;align-items:flex-start;gap:10px}
+.accm .ava{flex:none}
+.accm small{display:block;margin-top:2px}
+.abadge{display:inline-block;margin-left:4px;padding:1px 8px;border-radius:999px;background:rgba(255,255,255,.08);font-size:11.5px;color:var(--pale);vertical-align:1px}
+.abadge.ok{background:rgba(255,192,97,.16);color:var(--gold)}
+.aflag{color:#ffd2c0!important}
+.adrow.flag{border-color:var(--orange);background:rgba(255,122,69,.1)}
+.awarn{color:var(--orange)!important}
 @media (prefers-reduced-motion:reduce){.hs.e::after,.tagcard{animation:none!important}.sheet,.topsheet,#toast{transition:none}.gring,.gring i,#gTimeP.low b{animation:none}}
 </style>
 <script src="config.js"></script>
@@ -452,7 +532,8 @@ body.decor #iTop,body.decor #roomUI,body.decor #menu,body.decor #ihs,body.decor 
 <body data-mode="loading">
 <canvas id="gl" aria-label="랜선아파트 3D 단지"></canvas>
 
-<header id="top"><div class="pill"><span class="nm" id="topName">랜선아파트</span> · <b id="topDay">1일차</b> · 입주민 <b id="topPop">0명</b></div></header>
+<header id="top"><div class="pill"><span class="nm" id="topName">랜선아파트</span> · <b id="topDay">1일차</b> · 입주민 <b id="topPop">0명</b></div><button id="acctBtn" data-act="acct" aria-label="로그인" hidden>👤 로그인</button></header>
+<div id="top2"><button id="adminBtn" class="tbtn" data-act="admin" hidden>🛠️ 관리</button><button id="onChip" class="tbtn" aria-label="지금 접속한 사람 보기" hidden><span>🟢 연결 중…</span></button></div>
 
 <section id="home">
   <div class="htitle"><h1 id="homeName">랜선아파트</h1><p>릴스 속 그 단지에 들어왔어요</p></div>
@@ -464,6 +545,7 @@ body.decor #iTop,body.decor #roomUI,body.decor #menu,body.decor #ihs,body.decor 
 </section>
 
 <div id="plabels"></div>
+<div id="olabels"></div>
 <div id="minimap" title="미니맵 — 누르면 그곳으로 가요"><canvas aria-label="미니맵"></canvas></div>
 <button id="wideBtn" data-act="wide">🏙️ 전경</button>
 
@@ -475,6 +557,7 @@ body.decor #iTop,body.decor #roomUI,body.decor #menu,body.decor #ihs,body.decor 
   <button id="lampBtn" class="tbtn ico" data-act="lamp" aria-label="스탠드 켜기·끄기">💡</button>
   <button id="lookBtn" class="tbtn" data-act="look">👀 방 안으로</button>
 </section>
+<div id="rmLive" hidden></div>
 <div id="inHint" class="ihint">물건을 눌러 보세요 · 끌어서 둘러보기 · 두 손가락 확대</div>
 <div id="lookHint" class="ihint">끌어서 고개 돌리기 · 두 손가락으로 확대</div>
 <section id="roomUI">
@@ -514,7 +597,6 @@ body.decor #iTop,body.decor #roomUI,body.decor #menu,body.decor #ihs,body.decor 
   <button id="menuChat" data-act="chat" data-tab="chat" hidden><i>💬</i><span>동네 수다</span></button>
   <button data-act="apply" data-tab="apply"><i>✍️</i><span>입주 신청</span></button>
 </nav>
-<button id="adminBtn" class="tbtn" data-act="admin" hidden>🛠️ 관리</button>
 
 <!-- 🎨 꾸미기 (방 보기 위 · 인증한 주인만) -->
 <section id="decorUI">
