@@ -83,6 +83,9 @@ void main(){
   vec2 un = vec2(hn.x / 5.2 + 0.5 + off * 1.7, (hn.y + 1.75) / 1.55);
   if (un.y > 0.0 && un.y < 1.0) { vec4 t = texture2D(nearT, un); col = mix(col, t.rgb * (1.0 + 0.5 * step(0.8, t.r)), t.a); }
   else if (un.y <= 0.0) col = gnd * 0.5;   // 나무 줄 아래 = 땅 (낮은 창·큰 유리에서 보여요)
+  // 유리에 비친 빛줄 (대각선 두 줄 · 보는 자리와 상관없이 유리에 붙어 있어요)
+  float gl = smoothstep(0.04, 0.0, abs(vP.x * 0.9 + vP.y + 0.06)) * 0.09 + smoothstep(0.014, 0.0, abs(vP.x * 0.9 + vP.y - 0.13)) * 0.07;
+  col += vec3(1.0, 0.96, 0.9) * gl;
   gl_FragColor = vec4(col * bright, 1.0);
 }`;
 

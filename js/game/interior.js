@@ -130,7 +130,7 @@ export function makeDust(points, { color = C.pale, size = .03, alpha = .8 } = {}
 /* ---------- 빛줄기 (창문 → 바닥, 더해지는 빛) ---------- */
 const SHAFT_VS = `attribute vec2 st; varying vec2 vS; void main(){ vS = st; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 const SHAFT_FS = `uniform vec3 color; uniform float alpha; varying vec2 vS;
-void main(){ float a = pow(1.0 - vS.y, 1.7) * smoothstep(0.0, 0.3, vS.x) * smoothstep(1.0, 0.7, vS.x); gl_FragColor = vec4(color * a * alpha, 1.0); }`;
+void main(){ vec2 q = clamp(vS, 0.0, 1.0); float a = pow(max(1.0 - q.y, 0.0), 1.7) * smoothstep(0.0, 0.3, q.x) * smoothstep(1.0, 0.7, q.x); gl_FragColor = vec4(max(color * a * alpha, 0.0), 1.0); }`;
 // near: 창문 네 모서리, far: 바닥 쪽 네 모서리 (같은 순서)
 export function makeShaft(near, far, color = C.peach){
   const pos = [], st = [];

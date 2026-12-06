@@ -15,6 +15,7 @@ import { createMinimap } from './minimap.js';
 import { createStage } from './interior.js';
 import { buildRoomSet, fillTag, fitTag } from './myroom.js';
 import { buildShopSet } from './shop.js';
+import { guardPass, gradePass, makeEnv } from './post.js';
 import { goalKind } from '../world/facility.js';
 import { createRunner } from './minigame.js';
 import { sfx } from './sfx.js';
@@ -85,6 +86,11 @@ async function boot(){
   bloom.enabled = canHalf;   // 창문 빛 번짐 (못 쓰는 기기는 끄고 그려요)
   const rp = composer.passes[0];   // 단지 ↔ 실내 (방·편의점) 장면을 바꿔 그려요
   const stage = createStage({ renderer, canvas, labels: $('ihs') });
+  // 실내 전용 화면 다듬기: 잘못된 픽셀 지우기(번짐 전) → 비네트·색감(번짐 뒤)
+  const guard = guardPass(), grade = gradePass();
+  composer.insertPass(guard, 1); composer.insertPass(grade, 3);
+  guard.enabled = grade.enabled = false;
+  try { stage.scene.environment = makeEnv(renderer); stage.scene.environmentIntensity = .32; } catch (e) { /* 반사광 없이 */ }
   let wideH = 10, skyTex = null, skyAsp = 0, needs = true, mapDirty = true;
   const insets = () => { const t = (mode === 'game' ? $('gBanner') : $('top')).getBoundingClientRect(); return { top: t.height ? t.bottom : 56, bottom: $('menu').getBoundingClientRect().top }; };
 
@@ -603,8 +609,10 @@ async function boot(){
       bloom.strength = b.strength ?? .5; bloom.radius = b.radius ?? .55; bloom.threshold = b.threshold ?? .92;
       renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = stage.set.exposure ?? 1;   // 실내는 밝은 곳이 하얗게 타지 않게 부드럽게
       if (stage.takeShadow()) renderer.shadowMap.needsUpdate = true;
+      guard.enabled = true; grade.enabled = true; grade.uniforms.aspect.value = W / H; grade.uniforms.amount.value = stage.set.grade ?? 1;
     } else {
       rp.scene = scene; rp.camera = rig.cam;
+      guard.enabled = false; grade.enabled = false;
       renderer.toneMapping = THREE.NoToneMapping; renderer.toneMappingExposure = 1;   // 단지는 릴스와 똑같은 색
       bloom.strength = bloomFor(N, complex.winTotal, Math.pow(clamp(rig.H0 / rig.cam.zoom / wideH, .12, 1), .7));
       bloom.radius = .55; bloom.threshold = .95;

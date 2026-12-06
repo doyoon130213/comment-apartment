@@ -9,6 +9,7 @@ import { buildRoom, makeProp, propFor } from '../reel-props.js';
 import { C, kit, mat } from '../world/index.js';
 import { upgrade, smat, canvasTex, textPlate, contactShadow, makeDust, makeShaft, disposeSet, FONT } from './interior.js';
 import { windowView } from './winview.js';
+import { wallpaperTex, floorTex, fairyLights, PAPERS } from './surfaces.js';
 import { $, esc, fitText } from './ui.js';
 import { sfx } from './sfx.js';
 
@@ -153,6 +154,23 @@ export function buildRoomSet(r, opt = {}){
     return !(sz.x > 3 || sz.z > 3 || sz.y < .03);
   }, o => o === floor ? .5 : null);
 
+  // 벽지 · 마루 (아이디마다 무늬가 달라요 · 키치 방은 원래 무늬 그대로)
+  const seedOf = k => core ? core.hash(k + '|' + r.key) : Math.floor(Math.random() * 1e9);
+  const walls = room.children.filter(o => o.isMesh && near(o.scale.y, 2.6) && near(o.position.y, 1.3) && (near(o.scale.z, .16) || near(o.scale.x, .16)));
+  const paperSeed = seedOf('paper'), paper = PAPERS[paperSeed % PAPERS.length];
+  const ownTex = [];
+  const wallMat = hex => {
+    const t = wallpaperTex(hex, paper, paperSeed); ownTex.push(t);
+    return new THREE.MeshStandardMaterial({ map: t, roughness: .92 });
+  };
+  const wallHexes = walls.map(o => '#' + o.material.color.getHexString());
+  const plainWalls = walls.length === 2 && wallHexes[0] === wallHexes[1];
+  if (plainWalls) { const m = wallMat(wallHexes[0]); walls.forEach(o => { o.material = m; o.userData.ownMat = true; }); }
+  if (floor) {
+    const t = floorTex('#' + floor.material.color.getHexString(), seedOf('floor')); ownTex.push(t);
+    floor.material = new THREE.MeshStandardMaterial({ map: t, roughness: .42 }); floor.userData.ownMat = true;
+  }
+
   // 창밖 풍경 (유리 자리에) — 시차가 있는 노을
   let view = null, winPos = V(0, 1.55, -1.95), winN = V(0, 0, 1);
   const curtainK = { v: 0, to: 0 };   // 0 = 열림, 1 = 닫힘
@@ -237,6 +255,12 @@ export function buildRoomSet(r, opt = {}){
   });
   [[1.71, -.9], [1.69, -.55], [1.47, -.78], [1.49, -.38]].forEach(([y, z]) => E.s(C.orange, .015, 1.958, y, z));
   upgrade(encl, () => false);
+  if (plainWalls) { const m = wallMat(wallHex); wallsG.children.forEach(o => { if (o.isMesh && near(o.scale.y, 2.6)) { o.material = m; o.userData.ownMat = true; } }); }
+
+  // 꼬마전구 줄 (뒷벽·왼벽 위쪽에 늘어져서 하나씩 반짝여요)
+  const fy = 2.44, fz = -1.94;
+  const fairy = fairyLights([{ a: V(-1.92, fy, fz), b: V(1.92, fy, fz) }, { a: V(fz, fy, -1.92), b: V(fz, fy, 1.92) }], { swags: 2, sag: .2, per: 7, seed: seedOf('fairy') });
+  root.add(fairy.group);
 
   // 그림자 받기·드리우기 (빛줄기·먼지·창밖은 빼요)
   [shaft, dust].forEach(o => { o.castShadow = false; o.receiveShadow = false; o.userData.noPick = true; });
@@ -324,8 +348,9 @@ export function buildRoomSet(r, opt = {}){
       const open = 1 - ease(curtainK.v);
       sun.intensity = 26 * (.12 + .88 * open);
       shaft.material.uniforms.alpha.value = .2 * open * (.75 + .25 * (1 - lampK));
-      dust.material.uniforms.alpha.value = .25 + .6 * open;
+      dust.material.uniforms.alpha.value = (.25 + .6 * open) * (1 - .5 * enclK);   // 방 안에선 눈앞 먼지를 줄여요
       dust.material.uniforms.time.value = now;
+      fairy.tick(now, 1);
       dust.material.uniforms.scale.value = S.cam.projectionMatrix.elements[5] * S.bufH() * .5;
       if (view) view.material.uniforms.camL.value.copy(view.worldToLocal(cam.position.clone()));
       // 소품 통통
@@ -341,7 +366,7 @@ export function buildRoomSet(r, opt = {}){
     },
     // 불러오기 화면에서 한 번 그려 볼 때: 방 안 벽·꺼진 스탠드까지 그림 준비
     warm(){ encl.visible = true; wallsG.position.y = 0; ceilG.position.y = 0; if (shade) shade.material = shadeOff; },
-    dispose(){ disposeSet(root); }
+    dispose(){ disposeSet(root); fairy.dispose(); }
   };
   return set;
 }
