@@ -8,7 +8,7 @@
 
 ## 규칙
 - 화면 문구는 모두 한국어, 휴대폰 세로(9:16) 기준.
-- 무료로만: 서버·유료 API 없이 정적 파일로 GitHub Pages에서 동작해야 한다. '더블클릭(file://)으로도 열려야 한다'는 classic.html(예전 index.html 앱 화면)에만 적용. reel.html과 index.html(게임)은 GitHub Pages에서 돌면 된다.
+- 무료로만: 유료 API 없이 정적 파일로 GitHub Pages에서 동작해야 한다. 예외는 게임의 주민 기능(동네 수다·내 방 인증·내 방 꾸미기)이 쓰는 Supabase 무료 요금제 하나뿐이고, config.supabase가 비어 있으면 그 기능만 숨고 나머지는 서버 없이 그대로 돈다. '더블클릭(file://)으로도 열려야 한다'는 classic.html(예전 index.html 앱 화면)에만 적용. reel.html과 index.html(게임)은 GitHub Pages에서 돌면 된다.
 - 주민 데이터는 data/residents.js 한 곳에서만 관리. 한 줄 = 인스타아이디 / 직업 / 취미 / 친구태그 수 / 입주일(YYYY-MM-DD).
 - 욕설·비하·광고·전화번호 같은 개인정보가 든 댓글은 넣지 않는다. 빼 달라고 한 사람은 data/excluded.js에 적고 다시 넣지 않는다.
 - 이름·인스타 계정·시작일·마일스톤·발표일 같은 설정은 config 한 곳에서 바꿀 수 있게.
@@ -88,7 +88,8 @@
 ### 목표
 - 인스타 프로필 링크로 들어온 사람이 3D 단지를 손가락으로 돌아다니고, 자기 방을 찾고, 간단한 미니게임을 하는 웹 게임.
 - 릴스(reel.html)와 똑같은 단지·똑같은 방이 나와야 한다. "영상에서 본 아파트에 직접 들어왔다"는 느낌이 핵심.
-- 서버 없이 GitHub Pages에서만 동작. 로그인·채팅·결제 없음. 점수는 그 휴대폰에만 저장(localStorage, try/catch로 감싸기).
+- GitHub Pages 정적 파일로 동작. 결제 없음. 점수는 그 휴대폰에만 저장(localStorage, try/catch로 감싸기).
+- 서버는 주민 기능(아래 '주민 기능')에만 Supabase 무료 요금제를 쓴다. 로그인은 익명 로그인(기기마다 한 사람)뿐, 회원가입·1:1 채팅·친구 추가 없음. config.supabase가 비어 있으면 그 버튼·메뉴는 숨고 게임은 서버 없이 그대로.
 
 ### 공통 코드 먼저 정리 (중요)
 - reel.js 안의 단지 만들기 코드(팔레트, 동 만들기, 주민 수에 따른 층수·동 개수, 창문 InstancedMesh, 땅·나무·가로등, 동 배치)를 js/world/ 아래 모듈로 빼서 reel.html과 game.html이 같이 쓰게 한다. 방은 js/reel-props.js의 buildRoom, 주민은 js/apt-core.js의 loadResidents를 그대로 쓴다.
@@ -98,7 +99,7 @@
 ### 화면 구성 (휴대폰 세로 기준, PC에서도 동작)
 - 시작: "단지 짓는 중…" 로딩 → 단지 전경이 천천히 도는 첫 화면 + 큰 버튼 3개: "🏠 내 집 찾기", "🗺️ 단지 둘러보기", "🎮 미니게임".
 - 위쪽 띠: "랜선아파트 · ○일차 · 입주민 ○명" (config.startDate와 주민 수로 계산).
-- 아래 메뉴(항상 보임): 🏠 내 집 / 🗺️ 둘러보기 / 🎮 게임 / ✍️ 입주 신청.
+- 아래 메뉴(항상 보임): 🏠 내 집 / 🗺️ 둘러보기 / 🎮 게임 / ✍️ 입주 신청. (config.supabase가 있으면 입주 신청 앞에 💬 동네 수다)
 - '입주 신청': "인스타 최신 릴스에 '직업 / 취미' 댓글 → 다음 화에 내 방 공개" 안내 + 인스타 계정 버튼(config.instagram).
 - 글꼴은 Pretendard, 색은 CLAUDE.md 2단계 팔레트 그대로. 버튼은 손가락으로 누르기 쉽게 높이 48px 이상.
 
@@ -156,3 +157,13 @@
 - (1~4단계 모두 완료: 2026-12-06. 게임 코드는 js/game/ — parcel.js · recycle.js · cats.js · stages.js · sfx.js · minigame.js)
 - 실내 업그레이드 (2026-12-06): 방 보기는 원근 카메라 3D 무대(js/game/interior.js · myroom.js). 릴스와 같은 buildRoom 방에 게임에서만 스탠드 불빛·창문 노을빛(창틀 그림자)·빛줄기·먼지·창밖 시차 풍경(winview.js)을 더하고, 💡 스탠드·🪟 커튼·직업/취미 소품을 누를 수 있다. '👀 방 안으로'를 누르면 벽·천장·문(호수 문패)·지금 시각 시계·달력이 생기고 눈높이에서 둘러본다. 편의점(목표 시설 30세대)은 '🚪 들어가 보기'로 안에 들어간다(shop.js: 냉장고·계산대 점원·라면·아이스크림·하루 한 번 간식 뽑기·가게 고양이). 릴스 쪽 코드(js/world, reel-props.js)는 그대로.
 - 실내 다듬기 (2026-12-06): 빛줄기 셰이더의 NaN이 블룸으로 번져 방이 통째로 사라지던 문제 수정 + 실내 전용 guard(잘못된 픽셀 제거)·grade(비네트·색감) 패스, 실내 반사광(env). 방은 아이디마다 벽지(회벽·줄무늬·마름모·판벽)·바닥(마루·타일·카펫)·꼬마전구 줄·유리 반사 (js/game/surfaces.js · post.js). 릴스 쪽은 그대로.
+- 주민 기능 (2026-12-06): ✋ 내 방 인증 · 🎨 내 방 꾸미기 · 💬 동네 수다 · 🛠️ 관리자(?admin). 아래 '주민 기능' 참고.
+
+### 주민 기능 (Supabase · 안전이 제일 먼저 — 주민 중 초·중학생이 많다)
+- 파일: supabase/schema.sql(테이블·RLS·함수 전부, 통째로 SQL 창에 붙여넣기 · 다시 붙여도 데이터 유지), js/chat-rules.js(금지어·채팅 숫자 규칙 한 곳), js/room-style.js(꾸미기 선택지·모양 검사), js/game/net.js(서버 · ?mock 가짜 서버), js/game/social.js(화면). supabase-js는 vendor/supabase/ (외부 CDN 금지 유지, 설정이 있을 때만 불러옴).
+- 키: 브라우저(config.js)에는 anon/publishable 키만. service_role/secret 키는 이 저장소·코드·로그·Issue 어디에도 넣지 않는다(-lanseon-inbox의 GitHub Secrets에만). 비밀 키가 config에 들어오면 게임이 알아채고 기능을 끈다.
+- 쓰기는 전부 RLS나 함수(RPC)로만. 금지어 검사는 브라우저와 서버(chat_check) 둘 다, 서버가 기준. 금지어를 고치면 npm run sql → schema.sql 다시 붙여넣기.
+- 인증: 방 보기 '✋ 내 방이에요' → 4자리 코드 → 최신 릴스에 '인증 1234' 댓글 → -lanseon-inbox의 verify.yml(10분마다)이 확인해 owners에 uid↔아이디. data/residents.js 주민만, 같은 기기 30분에 3번, 코드 30분 만료. 다른 기기는 다시 인증.
+- 꾸미기: 인증한 사람이 자기 방만, 고르기만(글자 입력 없음), 색은 2단계 팔레트 안에서, 소품은 reel-props.js 목록에서 최대 8개(저작권 캐릭터·로고 없음). rooms 테이블 아이디별 JSON 하나. 릴스는 config.reel.useCustomRooms가 true일 때만 꾸민 방(기본 false).
+- 동네 수다: 단지 전체 열린 방 하나. 읽기 누구나, 쓰기 인증 주민만, 80자·10초에 1번·하루 100번·24시간 뒤 삭제·밤 12시~아침 7시(한국) 쉬기. 처음엔 규칙 카드 확인. 길게 눌러 신고 → 서로 다른 3명이면 숨김 + 24시간 금지, 3번이면 영구 금지.
+- 확인: ?mock(=me · code · wait · night · locked · banned, &admin)으로 Supabase 없이 화면 확인. npm test = 금지어(test-chat) + 꾸미기(test-room) + 진짜 PostgreSQL로 RLS·함수(test-db). 주민 기능을 바꾸면 이 셋과 reel.html 그대로인지 매번 확인.

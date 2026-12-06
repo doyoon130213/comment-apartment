@@ -369,7 +369,9 @@ export function createStage({ renderer, canvas, labels }){
       moved = true;
     },
     // 무대 올리기 + 들어가는 연출 (멀리·위에서 → 제자리로 천천히)
-    show(s, a, now, { intro = true } = {}){
+    // keep: 같은 방을 다시 올릴 때 (꾸미는 중) 보던 방향·거리 그대로
+    show(s, a, now, { intro = true, keep = false } = {}){
+      const prev = keep && set && st === 'orbit' ? new THREE.Spherical().setFromVector3(cam.position.clone().sub(set.target)) : null, prevD = fitD;
       if (set) api.hide();
       set = s; on = true;
       scene.add(set.group);
@@ -393,7 +395,8 @@ export function createStage({ renderer, canvas, labels }){
       } else if (intro) {
         anim = { kind: 'intro', t0: now, dur: set.introDur || 1.8, from: { az: set.az + (set.introAz ?? 30 * deg), el: set.el + 13 * deg, d: fitD * 1.85 }, to: { az: set.az, el: set.el, d: fitD } };
         setOrbit(anim.from.az, anim.from.el, anim.from.d); st = 'intro';
-      } else { setOrbit(set.az, set.el, fitD); st = 'orbit'; controls.enabled = true; }
+      } else if (prev) { setOrbit(prev.theta, Math.PI / 2 - prev.phi, prev.radius * fitD / prevD); st = 'orbit'; controls.enabled = true; controls.update(); }
+      else { setOrbit(set.az, set.el, fitD); st = 'orbit'; controls.enabled = true; }
       lastT = now; moved = true;
       if (set.onShow) set.onShow(st);
       if (set.onCam) set.onCam(cam.position);

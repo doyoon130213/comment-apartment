@@ -52,5 +52,13 @@ window.APT_CONFIG = {
 
   // 릴스 장면 단지: 한 동 = 최대 20층 × 한 층 5세대. 처음엔 1동이 주민 수에 맞게 낮게 시작해서
   // 주민이 늘면 층이 올라가고, 꽉 차면 다음 동이 지어져요 (불 켜진 창이 늘 절반 이상)
-  reel: { floors: 20, perFloor: 5 }
+  // useCustomRooms: true 면 릴스에도 주민이 게임에서 꾸민 방이 나와요 (기본 false = 댓글로 지어 준 원래 방)
+  reel: { floors: 20, perFloor: 5, useCustomRooms: false },
+
+  // 동네 수다(채팅) · 내 방 인증 · 내 방 꾸미기 — Supabase 무료 프로젝트 (README의 'Supabase 만들기' 참고)
+  //   url = Project URL (https://○○○.supabase.co), anonKey = anon public 키. 둘 다 비어 있으면 이 기능들은 숨고 게임은 지금처럼 돌아요
+  //   ⚠️ service_role 키는 절대 여기(저장소)에 넣지 않아요. 브라우저에는 anon 키만!
+  supabase: { url: '', anonKey: '' },
+  // 인증 댓글을 다는 곳 안내 (비워두면 instagram 계정)
+  verifyAt: ''
 };

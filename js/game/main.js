@@ -3,7 +3,9 @@
    목표를 넘기면 다음 단계가 열리고, 3단계까지 깨면 "✈️ 친구에게 보내기" (js/game/stages.js)
    단지·방은 릴스(reel.html)와 같은 코드(js/world, js/reel-props.js)로 지어요 → 영상에서 본 그 아파트 그대로.
    게임 땅은 릴스 섬 앞·오른쪽에 띠를 붙여서 관리사무소·경비실·분리수거장·공원·목표 시설을 지어요 (js/game/places.js).
-   서버 없이 GitHub Pages에서만 돌아가요 (로그인·채팅·결제 없음, 기록은 이 휴대폰에만).
+   GitHub Pages 정적 파일로 돌아가요 (결제 없음, 게임 기록은 이 휴대폰에만).
+   config.supabase(무료 Supabase)를 넣으면 ✋ 내 방 인증 · 🎨 내 방 꾸미기 · 💬 동네 수다 · 🛠️ 관리자(?admin)가 켜져요 (js/game/net.js · social.js)
+   비어 있으면 그 버튼들은 숨고 지금 게임 그대로예요. ?mock → 서버 없이 그 화면들 미리 보기
    · ?id=아이디 → 그 사람 방으로 바로 (공유 링크)   · ?demo=150 → 가짜 주민 150명 (실제 명단은 그대로)
    · ?play=recycle&vs=120 → 친구 도전장 (그 게임 시작 카드 + 친구 기록) */
 import * as THREE from 'three';
@@ -24,6 +26,8 @@ import { createRecycle } from './recycle.js';
 import { createCats } from './cats.js';
 import { STAGES, stageOf, stages } from './stages.js';
 import { $, esc, clamp, toast, showSheet, closeSheet, sheetOpen, shareLink, store } from './ui.js';
+import { createNet } from './net.js';
+import { createSocial } from './social.js';
 
 const CFG = Object.assign({ name: '랜선아파트', startDate: '', instagram: '', milestones: [], gamtuDate: '', reel: {} }, window.APT_CONFIG || {});
 const core = window.AptCore;
@@ -166,8 +170,9 @@ async function boot(){
     st.H = Math.max(st.H, 1.6);
     return st;
   }
-  // 방이 들어갈 화면 칸: 위 버튼 줄 아래 ~ 이름표 카드 위 (방 안으로 들어가면 카드가 숨어서 아래 메뉴 위까지)
-  const roomArea = () => ({ top: $('iTop').getBoundingClientRect().bottom + 6, bottom: (document.body.classList.contains('look') ? $('menu') : $('rmHint')).getBoundingClientRect().top - 6 });
+  // 방이 들어갈 화면 칸: 위 버튼 줄 아래 ~ 이름표 카드 위 (방 안으로 들어가면 카드가 숨어서 아래 메뉴 위까지 · 꾸미는 중엔 꾸미기 창 위까지)
+  const roomArea = () => document.body.classList.contains('decor') ? { top: $('dTop').getBoundingClientRect().bottom + 6, bottom: $('decor').getBoundingClientRect().top - 6 }
+    : { top: $('iTop').getBoundingClientRect().bottom + 6, bottom: (document.body.classList.contains('look') ? $('menu') : $('rmHint')).getBoundingClientRect().top - 6 };
   // 장소 앞. sheetH = 아래에서 올라올 창 높이(px) → 그 위쪽 빈자리에 장소가 보이게. 앞면이 안 보이는 방향이면 처음 방향으로
   function placeState(p, sheetH = 0){
     const ins = insets();
@@ -219,7 +224,7 @@ async function boot(){
   }
 
   /* ---------- 모드: home(첫 화면) · explore(둘러보기) · toRoom(창문으로 가는 중) · room(방 보기) · game(미니게임) ---------- */
-  let mode = 'loading', roomPrev = null, roomR = null, hinted = false;
+  let mode = 'loading', roomPrev = null, roomR = null, hinted = false, social = null;
   // 실내 위 줄의 🔈 (게임의 소리 버튼과 같은 소리 설정)
   function sndIcon(){ const b = $('sndBtn'); if (!b) return; b.textContent = sfx.on ? '🔊' : '🔈'; b.setAttribute('aria-label', sfx.on ? '소리 끄기' : '소리 켜기'); }
   function setMode(m){
@@ -248,8 +253,8 @@ async function boot(){
 
   /* ---------- 방 보기 ---------- */
   const neighbor = (i, dir) => { const j = i + dir; return j < 0 || j >= N || G.dongOf(j) !== G.dongOf(i) || G.floorOf(j) !== G.floorOf(i) ? null : residents[j]; };
-  const roomInfo = r => ({ unit: G.unitName(r.i), first: r.i === 0, day: dayIn(r), prev: neighbor(r.i, -1), next: neighbor(r.i, 1) });
-  const roomOpt = r => ({ core, unit: G.unitName(r.i), dayNo, first: r.i === 0 });
+  const roomInfo = r => ({ unit: G.unitName(r.i), first: r.i === 0, day: dayIn(r), prev: neighbor(r.i, -1), next: neighbor(r.i, 1), verified: !!(social && social.tagInfo(r).verified) });
+  const roomOpt = (r, custom = null) => ({ core, unit: G.unitName(r.i), dayNo, first: r.i === 0, custom });
   // 화면 덮개 (창문 속으로 쏙 들어갈 때 따뜻한 빛 · 나올 때 남색 · 가게 문은 밝은 빛)
   const fadeEl = $('fade');
   function fade(to, dur, kind){
@@ -268,30 +273,36 @@ async function boot(){
   }
   // 실내(방·편의점)를 애니메이션 없이 바로 닫아요 (게임·다른 장소로 바로 갈 때)
   function exitInteriorNow(){
+    if (social) social.leaveRoom();
     if (stage.set && stage.set === shopSet) stage.detach(); else stage.hide();
     roomR = null; insidePlace = null; roomPrev = null; setURL(null); setLook(false);
     fadeEl.style.transition = 'none'; fadeEl.style.opacity = '0';
     if (mode !== 'explore') { setMode('explore'); rig.apply(wideState(AZ0)); }
   }
-  // 방 무대 올리기 (fade로 덮인 동안 만들어요 → 끊김이 안 보여요)
-  async function mountRoom(r, intro){
+  // 방 무대 올리기 (fade로 덮인 동안 만들어요 → 끊김이 안 보여요) · custom = 주인이 꾸민 방 (없으면 댓글로 지어 준 원래 방)
+  async function mountRoom(r, intro, custom = null){
+    if (social) social.leaveRoom();
     roomR = r;
     setLook(false);
     setMode('room');
     fillTag(r, roomInfo(r));
+    if (social) social.refreshRoom();
     if (stage.set && stage.set === shopSet) stage.detach();
-    stage.show(buildRoomSet(r, roomOpt(r)), roomArea(), nowS(), { intro });
+    stage.show(buildRoomSet(r, roomOpt(r, custom)), roomArea(), nowS(), { intro });
     setURL(r.id);
     await nextFrame(); await nextFrame();
     stage.kick(nowS());
   }
-  async function openResident(r){
+  // after = 방이 다 올라간 뒤 할 일 (인증 → 🎨 내 방 꾸미러 가기)
+  async function openResident(r, after){
     closeSheet();
+    const customP = social ? social.customFor(r) : Promise.resolve(null);   // 창문으로 날아가는 동안 꾸민 방을 받아 둬요
     if (stage.on && (mode === 'room' || mode === 'inside')) {   // 방(가게) 안에서 옆집·다른 집으로: 살짝 덮었다가 바로
       if (mode === 'inside') roomPrev = insidePlace ? placeState(insidePlace) : wideState(AZ0);
       await fade(1, .2, 'warm');
-      await mountRoom(r, false);
+      await mountRoom(r, false, await customP);
       fade(0, .38);
+      if (after) after();
       return;
     }
     if (mode !== 'toRoom') roomPrev = mode === 'explore' && !rig.flying() ? rig.state() : wideState(AZ0);   // 방을 닫으면 돌아올 시점
@@ -304,12 +315,16 @@ async function boot(){
     const ins = insets();
     ok = await rig.flyTo(rig.focus(G.winWorld(r.i), W / 2, ins.top + (ins.bottom - ins.top) * .38, .3, rig.state().az), .38);
     if (!ok || mode !== 'toRoom') { fade(0, .2); return; }
-    await mountRoom(r, true);
+    const custom = await customP;
+    if (mode !== 'toRoom') { fade(0, .2); return; }
+    await mountRoom(r, true, custom);
     fade(0, .6);
+    if (after) setTimeout(after, 900);
   }
   async function leaveRoom(){
     if (mode === 'toRoom') { setMode('explore'); fade(0, .2); rig.flyTo(roomPrev || wideState(AZ0)); roomPrev = null; return; }
     if (mode !== 'room') return;
+    if (social) social.leaveRoom();
     const r = roomR;
     setMode('move');
     await fade(1, .24, 'navy');
@@ -522,6 +537,7 @@ async function boot(){
 
   /* ---------- 누르기 ---------- */
   document.addEventListener('click', e => {
+    if (social && mode !== 'game' && social.click(e)) return;   // 인증 · 꾸미기 · 동네 수다 · 관리자
     // 게임 중에 아래 메뉴를 누르면: 하는 중이면 일시정지, 아니면 게임을 끝내고 그 메뉴로
     if (mode === 'game' && e.target.closest('#menu')) { if (runner.pause() || runner.state() === 'pause') return; runner.exit(); }
     const en = e.target.closest('[data-enter]');
@@ -538,6 +554,7 @@ async function boot(){
       case 'explore': closeSheet(); goExplore(); break;
       case 'games': showSheet('sheet', gamesHTML()); break;
       case 'apply': showSheet('sheet', applyHTML()); break;
+      case 'chat': if (social) social.openChat(); break;
       case 'wide': rig.flyTo(wideState(AZ0)); break;
       case 'prev': case 'next': { const r = roomR, n = r && neighbor(r.i, b.dataset.act === 'prev' ? -1 : 1); if (n && mode === 'room') openResident(n); break; }
       case 'share': shareRoom(); break;
@@ -573,6 +590,7 @@ async function boot(){
   canvas.addEventListener('click', e => { if (tapAt && performance.now() - tapAt < 700) { tapAt = 0; onTap(e.clientX, e.clientY); } });
   function onTap(x, y){
     if (freeGame()) { runner.tap(x, y); return; }
+    if (mode === 'room' && social && social.decorActive()) { social.decorTap(x, y); return; }   // 꾸미는 중: 소품 고르기·옮기기
     if ((mode === 'room' || mode === 'inside') && stage.on) { stage.tap(x, y); return; }
     if (mode !== 'explore' || rig.flying()) return;
     const ray = rig.ray(x, y), hit = complex.pick(ray), ph = places.pick(ray);
@@ -586,7 +604,7 @@ async function boot(){
   }
   window.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
-    if (sheetOpen()) closeSheet(); else if (mode === 'room') { if (stage.looking()) toggleLook(); else leaveRoom(); } else if (mode === 'inside') leaveInside(); else if (mode === 'game') runner.pause();
+    if (sheetOpen()) closeSheet(); else if (mode === 'room' && social && social.decorActive()) social.cancelDecor(); else if (mode === 'room') { if (stage.looking()) toggleLook(); else leaveRoom(); } else if (mode === 'inside') leaveInside(); else if (mode === 'game') runner.pause();
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'game') runner.pause(); });   // 다른 앱으로 가면 저절로 멈춰요
   document.addEventListener('gesturestart', e => e.preventDefault());   // 아이폰: 화면 전체가 확대되지 않게
@@ -658,6 +676,23 @@ async function boot(){
     shopSet = buildShopSet({ name: shopName(), town: CFG.name });
     warmUp(shopSet, { top: 60, bottom: H - 120 }); stage.detach();
   }
+  /* ---------- 주민 기능 (Supabase · config.supabase 가 있을 때만 · ?mock 은 가짜 서버) ---------- */
+  const net = createNet(CFG, { qs, residents, demoOn });
+  if (net) {
+    social = createSocial({ net, CFG, residents, byKey, G, demoOn, hooks: {
+      room: () => (mode === 'room' ? roomR : null),
+      stage: () => stage,
+      fitTag: () => fitTag(),
+      openSearch: () => openSearch(),
+      openResident: (r, after) => openResident(r, after),
+      relayout: () => requestAnimationFrame(() => { if (mode === 'room' && stage.on) stage.setArea(roomArea(), true); }),
+      // 같은 방을 다시 올려요 (꾸미는 중 · 저장 뒤) — 보던 방향 그대로
+      remount: ({ custom, edit, keep }) => { if (!roomR) return; stage.show(buildRoomSet(roomR, { ...roomOpt(roomR, custom), edit }), roomArea(), nowS(), { intro: false, keep }); needs = true; }
+    } });
+    social.init().catch(e => console.warn(e));
+    $('menuChat').hidden = false;
+    if (qs.has('admin')) { $('adminBtn').hidden = false; setTimeout(() => social.openAdmin(), 600); }
+  }
   await loadStep('다 됐어요!', 1);
   const idQ = qs.get('id'), target = idQ ? byKey.get(idNorm(idQ)) : null;
   const playQ = qs.get('play'), playSt = playQ ? stageOf(playQ) : null;   // 친구 도전장 링크
@@ -703,6 +738,7 @@ async function boot(){
     enter: id => { const p = places.byId(id); if (p && canEnter(p)) { enterPlace(p); return true; } return false; },
     lookIn: () => toggleLook(),
     back: () => (mode === 'inside' ? leaveInside() : leaveRoom()),
+    social: () => social,
     look: (x, y, z, H) => rig.flyTo(rig.focus(new THREE.Vector3(x, y, z), W / 2, (insets().top + insets().bottom) / 2, H || 2.4, rig.state().az), .3)
   });
 }

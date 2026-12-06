@@ -563,7 +563,9 @@ Object.assign(PROPS, {
       [[-.03, .3, .05], [.03, .33, -.04], [0, .27, .06]].forEach(([dx, y, dz]) => K.s(c === C.green ? C.brown : C.green, .012, x + dx, y, .2 + dz));
     });
     return 'floor';
-  }
+  },
+  // 인형 바구니 (게임 '내 방 꾸미기'에서 고르는 소품 · 캐릭터 없이 동그란 인형만)
+  plushpile(K){ plushPile(K, [C.peach, C.pale, C.lilac, C.coral, C.gold, C.cream, C.mold]); return 'floor'; }
 });
 // 공룡 꼬리: 점들을 부드럽게 이은 길을 따라 굵은 데서 가늘게 + 등 가시
 function dinoTail(K, pts, r0){
@@ -705,8 +707,13 @@ function artTexture(rand){
 
 /* 방 만들기
    r: { jobList, hobList, jobL, hobL }  rand: 아이디로 정해지는 주사위
-   반환: { group, lamp: 스탠드 불빛 위치(방 기준) } */
-export function buildRoom(r, rand){
+   custom: 게임 '내 방 꾸미기'로 꾸민 방 (js/room-style.js 모양 · 없으면 댓글로 지어 준 원래 방 — 릴스는 늘 원래 방)
+     → 주사위는 똑같이 굴리고 (같은 가구 배치), 고른 색·러그·창문 장식·소품만 바꿔요
+   반환: { group, lamp: 스탠드 불빛 위치(방 기준), base: 원래 방의 색·소품 (꾸미기 처음 모습), placed: 꾸민 소품들 } */
+const keyOf = hex => Object.keys(C).find(k => C[k] === hex) || null;
+export function buildRoom(r, rand, custom = null){
+  const cu = custom && typeof custom === 'object' ? custom : null;
+  const cc = k => (cu && C[cu[k]]) || null;   // 꾸민 색 (팔레트 이름 → 색)
   const room = new THREE.Group();
   const K = kit(room);
   const layout = Math.floor(rand() * 3), mirror = rand() < .5;
@@ -714,6 +721,10 @@ export function buildRoom(r, rand){
   const rugC = pick(rand, RUGS.filter(c => c !== floorC && c !== wallC)), rugRound = rand() < .45;
   const blanketC = pick(rand, FABRIC.filter(c => c !== wallC)), curtainC = pick(rand, FABRIC.filter(c => c !== wallC && c !== blanketC));
   const woodC = pick(rand, [C.brown, C.mold, C.cream, C.dark]), chairC = pick(rand, [C.orange, C.gold, C.dark, C.green, C.plum]);
+  const base = { wall: keyOf(wallC), floorc: keyOf(floorC), rug: rugRound ? 'round' : 'rect', rugc: keyOf(rugC), bed: keyOf(blanketC), curtain: keyOf(curtainC), props: [] };
+  // 꾸민 방이면 고른 색으로 (주사위는 위에서 똑같이 굴렸어요)
+  const wallK = cc('wall') || wallC, floorK = cc('floorc') || floorC, rugK = cc('rugc') || rugC, rugShape = cu ? cu.rug : (rugRound ? 'round' : 'rect');
+  const bedK = cc('bed') || blanketC, curtK = cc('curtain') || curtainC;
 
   // 배치 도우미: 논리 좌표 (뒷벽 z=-2, 왼벽 x=-2) → 거울 배치면 두 벽을 맞바꿔요
   const place = (obj, x, y, z, rot = 0) => {
@@ -724,7 +735,7 @@ export function buildRoom(r, rand){
   const part = (x, y, z, rot) => { const g = new THREE.Group(); place(g, x, y, z, rot); return kit(g); };
 
   // 바닥 판 + 단면 (아래 두꺼운 층)
-  K.b(floorC, 4, .12, 4, 0, -.06, 0);
+  K.b(floorK, 4, .12, 4, 0, -.06, 0);
   K.b(C.mold, 4.16, .34, 4.16, -.08, -.29, -.08);
   K.b(C.gray, 4.16, .06, 4.16, -.08, -.49, -.08);
   // 벽 두 면 (둘레를 넉넉히) + 걸레받이 + 벽 윗면 단면
@@ -739,17 +750,18 @@ export function buildRoom(r, rand){
   ][layout];
 
   // 댓글로 약속한 꾸미기 (config.decor) — 주사위는 더 굴리지 않아요 (다른 집 방은 그대로)
-  const kitsch = hasDecor(r, 'kitsch'), plushy = hasDecor(r, 'plush'), ribbon = hasDecor(r, 'ribbon'), bagD = hasDecor(r, 'bag');
-  const backC = kitsch ? C.coral : wallC, leftC = kitsch ? C.gold : wallC;
+  //   꾸민 방이면: 벽·러그·이불·창문은 고른 대로 (키치 무늬·리본 대신), 침대 위 인형·창가 가방은 그대로
+  const kitsch = !cu && hasDecor(r, 'kitsch'), plushy = hasDecor(r, 'plush'), ribbon = cu ? cu.win === 'ribbon' : hasDecor(r, 'ribbon'), bagD = hasDecor(r, 'bag');
+  const backC = kitsch ? C.coral : wallK, leftC = kitsch ? C.gold : wallK;
   if (kitsch) { K.b(backC, 4.16, 2.6, .16, -.08, 1.3, -2.08); K.b(leftC, .16, 2.6, 4, -2.08, 1.3, 0); kitschWalls(K); }
-  else { K.b(wallC, 4.16, 2.6, .16, -.08, 1.3, -2.08); K.b(wallC, .16, 2.6, 4, -2.08, 1.3, 0); }
+  else { K.b(wallK, 4.16, 2.6, .16, -.08, 1.3, -2.08); K.b(wallK, .16, 2.6, 4, -2.08, 1.3, 0); }
 
   // 침대
   const bedRot = mirror ? HP - L.bed[2] : L.bed[2], bedSide = Math.cos(bedRot) - Math.sin(bedRot) >= 0 ? 1 : -1;   // 카메라 쪽 옆면
   const bed = part(L.bed[0], 0, L.bed[1], L.bed[2]);
   { const b = bed;
     b.b(woodC, 1.3, .28, 2.0, 0, .14, 0); b.b(C.cream, 1.2, .16, 1.88, 0, .36, .03);
-    b.b(blanketC, 1.26, .08, 1.2, 0, .46, .38); b.b(blanketC, 1.27, .3, .04, 0, .33, .98);
+    b.b(bedK, 1.26, .08, 1.2, 0, .46, .38); b.b(bedK, 1.27, .3, .04, 0, .33, .98);
     if (kitsch) [.02, .26, .5, .74].forEach(z => b.b(C.pale, 1.27, .082, .09, 0, .46, z));   // 줄무늬 이불
     b.b(C.cream, .85, .12, .34, 0, .5, -.7); b.b(woodC, 1.3, .8, .08, 0, .4, -1.0); }
   // 책상 + 의자
@@ -766,15 +778,18 @@ export function buildRoom(r, rand){
     l.ct('*' + C.pale, .14, .22, .26, 0, 1.48, 0, 0, 0, 0, 10); }
   // 러그
   if (kitsch) { const rg = part(L.rug[0], .012, L.rug[1], 0); for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) rg.b((i + j) % 2 ? C.plum : C.pale, .3, .02, .3, -.75 + i * .3, 0, -.45 + j * .3); }
-  else if (rugRound) K.c(rugC, .9, .02, 0, .012, 0, 0, 0, 0, 18).position.set(...(mirror ? [L.rug[1], .012, L.rug[0]] : [L.rug[0], .012, L.rug[1]]));
-  else { const rg = part(L.rug[0], .012, L.rug[1], 0); rg.b(rugC, 1.9, .02, 1.35); rg.b(pick(rand, [C.cream, C.pale, C.mold]), 1.6, .022, .08, 0, 0, .45); rg.b(pick(rand, [C.cream, C.pale, C.mold]), 1.6, .022, .08, 0, 0, -.45); }
+  else if (rugShape === 'none') { /* 러그 없음 (꾸민 방) */ }
+  else if (rugShape === 'round') K.c(rugK, .9, .02, 0, .012, 0, 0, 0, 0, 18).position.set(...(mirror ? [L.rug[1], .012, L.rug[0]] : [L.rug[0], .012, L.rug[1]]));
+  else { const rg = part(L.rug[0], .012, L.rug[1], 0); rg.b(rugK, 1.9, .02, 1.35); rg.b(pick(rand, [C.cream, C.pale, C.mold]), 1.6, .022, .08, 0, 0, .45); rg.b(pick(rand, [C.cream, C.pale, C.mold]), 1.6, .022, .08, 0, 0, -.45); }
   // 창문 (뒷벽) — 밖은 해 질 녘 하늘
   { const w = part(L.win, 1.55, -1.99, 0);
     w.b(C.mold, 1.15, .95, .06); w.b('*' + C.peach, 1.0, .8, .02, 0, 0, .025);
     w.b('*' + C.coral, 1.0, .3, .021, 0, .25, .026); w.b(C.mold, .05, .82, .07, 0, 0, .03); w.b(C.mold, 1.0, .05, .07, 0, 0, .03);
     w.b(C.mold, 1.25, .06, .16, 0, -.5, .06);
-    w.b(curtainC, .28, 1.15, .05, -.66, -.02, .07); w.b(curtainC, .28, 1.15, .05, .66, -.02, .07); w.b(C.gray, 1.6, .03, .03, 0, .58, .08);
-    if (ribbon) { bow(w.sub(0, .6, .12), 1.6, C.coral); bow(w.sub(-.66, .3, .11), .8, C.coral); bow(w.sub(.66, .3, .11), .8, C.coral); }
+    w.b(curtK, .28, 1.15, .05, -.66, -.02, .07); w.b(curtK, .28, 1.15, .05, .66, -.02, .07); w.b(C.gray, 1.6, .03, .03, 0, .58, .08);
+    const winC = cc('winc') || C.coral;
+    if (ribbon) { bow(w.sub(0, .6, .12), 1.6, winC); bow(w.sub(-.66, .3, .11), .8, winC); bow(w.sub(.66, .3, .11), .8, winC); }
+    else if (cu && cu.win !== 'none') winDeco(w, cu.win, winC);
     if (bagD) { handbag(w.sub(-.3, -.47, .1), C.coral, 'tote', 1.3); handbag(w.sub(.05, -.47, .1), C.gold, 'mini', 1.3); handbag(w.sub(.36, -.47, .1), C.plum, 'clutch', 1.2); }   // 창턱 위 손가방
     if (kitsch) { w.b(C.dark, 1.5, .012, .012, 0, .82, .1); for (let i = 0; i < 6; i++) w.k([C.orange, C.blue, C.gold, C.plum, C.lg, C.pale][i], .09, .17, -.65 + i * .26, .73, .1, PI, 0, 0, 3); } }
   // 벽 선반 + 작은 책
@@ -795,8 +810,15 @@ export function buildRoom(r, rand){
   else if (!hp && r.hobList && r.hobList[0]) frames.push(r.hobList[0]);
   let deskSlot = 0;
   const deskSpots = [[-.3, .06], [.35, .02]];
+  const room0 = new THREE.Vector3(), rq = new THREE.Quaternion(), re = new THREE.Euler();
+  const note = (obj, k) => {   // 원래 방 소품 자리 (꾸미기 처음 모습) — 방 기준 좌표 · 45도 단위
+    room.updateMatrixWorld(true); obj.getWorldPosition(room0); obj.getWorldQuaternion(rq); re.setFromQuaternion(rq, 'YXZ');
+    const c = v => Math.max(-1.8, Math.min(1.8, Math.round(v * 100) / 100));
+    base.props.push({ k, x: c(room0.x), z: c(room0.z), r: ((Math.round(re.y / (PI / 4)) % 8) + 8) % 8 });
+  };
   want.forEach(w => {
-    if (w.p[0] === 'dino') { dinoInBed(bed, bedSide, blanketC, /마라탕|마라/.test(r.jobL + ' ' + r.hobL) ? 'mala' : 'tangerine'); return; }
+    if (w.p[0] === 'dino') { dinoInBed(bed, bedSide, bedK, /마라탕|마라/.test(r.jobL + ' ' + r.hobL) ? 'mala' : 'tangerine'); return; }
+    if (cu) { base.props.push(null); return; }   // 꾸민 방은 아래에서 고른 소품만 놓아요 (원래 소품 자리는 꾸미기 처음 모습에만)
     const obj = makeProp(w.p[0], w.p[1]);
     if (obj.userData.place === 'desk' && deskSlot < 2) {
       const [dx, dz] = deskSpots[deskSlot++];
@@ -807,7 +829,29 @@ export function buildRoom(r, rand){
       obj.rotation.y = Math.PI / 4 + (w.p[0] === 'dog' || w.p[0] === 'bicycle' ? .3 : 0);
       if (w.who === 'both') obj.scale.multiplyScalar(1.2);
     }
+    note(obj, w.p[0] + (w.p[1] ? ':' + w.p[1] : ''));
   });
+  base.props = base.props.filter(Boolean);
+  // 꾸민 방 소품: 고른 자리(방 기준 x·z)에. 책상·침대 위에 놓인 작은 소품은 그 위로, 바닥에 놓인 작은 소품은 작은 받침대 위에
+  const placed = [];
+  if (cu) {
+    const footprint = (x0, z0, rot, hw, hd) => { const [x, z] = mirror ? [z0, x0] : [x0, z0], ry = mirror ? HP - rot : rot, sw = Math.abs(Math.sin(ry)) > .5; return { x, z, hw: sw ? hd : hw, hd: sw ? hw : hd }; };
+    const deskF = footprint(L.desk[0], L.desk[1], L.desk[2], .66, .3), bedF = footprint(L.bed[0], L.bed[1], L.bed[2], .6, .95);
+    const inF = (f, x, z) => Math.abs(x - f.x) < f.hw && Math.abs(z - f.z) < f.hd;
+    (cu.props || []).slice(0, 8).forEach((p, i) => {
+      const [n, v] = String(p.k).split(':');
+      if (!PROPS[n] || n === 'dino') return;
+      const obj = makeProp(n, v), x = +p.x || 0, z = +p.z || 0;
+      let y = 0;
+      if (obj.userData.place === 'desk') {
+        if (inF(deskF, x, z)) { y = .79; deskSlot++; }
+        else if (inF(bedF, x, z)) y = .52;
+        else { stool(K, x, z); y = .46; }
+      }
+      obj.position.set(x, y, z); obj.rotation.y = ((+p.r || 0) % 8) * PI / 4;
+      obj.userData.custom = i; obj.userData.pid = n; room.add(obj); placed.push(obj);
+    });
+  }
   if (deskSlot === 0) { const bk = makeProp('books'); bk.scale.setScalar(.45); bk.position.set(.35, .79, 0); desk.g.add(bk); }
   // 액자: 맞는 소품이 없으면 그 이모지를, 아니면 추상화
   const fw = L.frame[0], fp = L.frame[1];
@@ -824,15 +868,45 @@ export function buildRoom(r, rand){
     const cols = [C.peach, C.pale, C.lilac, C.coral, C.gold, C.cream, C.mold];
     [[-.38, .44, -.42, .9, 'round'], [0, .44, -.45, 1.05, 'long'], [.38, .44, -.42, .9, 'round'], [-.22, .5, .15, .75, 'long'], [.24, .5, .3, .8, 'round']]
       .forEach(([x, y, z, sc, ears], i) => plush(bed, cols[i], x, y, z, sc, ears));   // 침대 위 인형들
-    if (!jp || jp.p[0] === 'dino') { const pile = new THREE.Group(); plushPile(kit(pile), cols); place(pile, L.jobFloor[0], 0, L.jobFloor[1], PI / 4); }
+    if (!jp || jp.p[0] === 'dino') {
+      if (cu) { /* 꾸민 방: 바닥 인형 바구니는 소품으로 직접 골라요 */ }
+      else { const pile = new THREE.Group(); plushPile(kit(pile), cols); place(pile, L.jobFloor[0], 0, L.jobFloor[1], PI / 4); note(pile, 'plushpile'); }
+    }
   }
   if (bagD) {   // 침대 위·바닥에도 가방 (로고 없이)
     handbag(bed.sub(-.3, .52, .3, 0, .3), C.gold, 'tote', 1.4); handbag(bed.sub(.25, .52, .45, 0, -.4), C.coral, 'mini', 1.4);
-    if (!jp) { const pile = new THREE.Group(), P = kit(pile); [[C.plum, 'tote', -.2, 0, .1], [C.orange, 'mini', .2, .1, -.3], [C.cream, 'clutch', 0, .3, .5], [C.dark, 'tote', .3, -.25, .9]].forEach(([c, k, x, z, ry]) => handbag(P.sub(x, 0, z, 0, ry), c, k, 1.4)); place(pile, L.jobFloor[0], 0, L.jobFloor[1], PI / 4); }
+    if (!jp && !cu) { const pile = new THREE.Group(), P = kit(pile); [[C.plum, 'tote', -.2, 0, .1], [C.orange, 'mini', .2, .1, -.3], [C.cream, 'clutch', 0, .3, .5], [C.dark, 'tote', .3, -.25, .9]].forEach(([c, k, x, z, ry]) => handbag(P.sub(x, 0, z, 0, ry), c, k, 1.4)); place(pile, L.jobFloor[0], 0, L.jobFloor[1], PI / 4); note(pile, 'bags'); }
   }
-  // 빈 구석엔 작은 화분 (소품이 화분이 아닐 때)
-  if (!want.some(w => w.p[0] === 'plant') && rand() < .6) { const p = makeProp('plant'); p.scale.setScalar(.7); place(p, 1.6, 0, -1.6); }
+  // 빈 구석엔 작은 화분 (소품이 화분이 아닐 때 · 꾸민 방은 고른 소품만)
+  if (!want.some(w => w.p[0] === 'plant') && rand() < .6 && !cu) { const p = makeProp('plant'); p.scale.setScalar(.7); place(p, 1.6, 0, -1.6); note(p, 'plant'); }
 
   const lampPos = mirror ? new THREE.Vector3(L.lamp[1], 1.45, L.lamp[0]) : new THREE.Vector3(L.lamp[0], 1.45, L.lamp[1]);
-  return { group: room, lamp: lampPos, props: want.map(w => w.p[0]), frames };
+  base.win = ribbon && !cu ? 'ribbon' : 'none';
+  return { group: room, lamp: lampPos, props: cu ? placed.map(o => o.userData.pid) : want.map(w => w.p[0]), frames, base, placed };
+}
+// 바닥에 놓은 작은 소품(노트북·커피 같은)의 받침대
+function stool(K, x, z){
+  K.c(C.mold, .22, .04, x, .44, z, 0, 0, 0, 14); K.c(C.brown, .05, .42, x, .21, z, 0, 0, 0, 8); K.c(C.brown, .16, .02, x, .01, z, 0, 0, 0, 12);
+}
+// 창문 장식 (꾸민 방): 별 · 하트 · 리스 — 기본 도형으로만
+function winDeco(w, kind, col){
+  if (kind === 'star') {   // 커튼봉에 매단 별 다섯 개
+    [[-.42, .3], [-.2, .16], [0, .26], [.2, .12], [.42, .28]].forEach(([x, y]) => {
+      w.b(C.gray, .006, .58 - y, .006, x, (.58 + y) / 2 + .02, .11);
+      const S = w.sub(x, y, .11);
+      for (let i = 0; i < 5; i++) { const a = i * 2 * PI / 5; S.k(col, .028, .075, Math.sin(a) * .045, Math.cos(a) * .045, 0, 0, 0, -a, 4); }
+      S.s(col, .036, 0, 0, 0, 1, 1, .55);
+    });
+  } else if (kind === 'heart') {   // 하트 세 개
+    [[-.34, .24, .9], [0, .1, 1.15], [.34, .22, .9]].forEach(([x, y, s]) => {
+      w.b(C.gray, .006, .58 - y, .006, x, (.58 + y) / 2 + .05, .11);
+      const S = w.sub(x, y, .11, 0, 0, 0, s);
+      S.s(col, .055, -.04, .02, 0, 1, 1, .6); S.s(col, .055, .04, .02, 0, 1, 1, .6); S.b(col, .078, .078, .04, 0, -.025, 0, 0, 0, PI / 4);
+    });
+  } else if (kind === 'wreath') {   // 초록 리스 + 리본 + 열매
+    w.t(C.dg, .22, .05, 0, .08, .12, 0, 0, 0);
+    for (let i = 0; i < 10; i++) { const a = i / 10 * 2 * PI; w.s(i % 2 ? C.lg : C.dg, .05, Math.sin(a) * .22, .08 + Math.cos(a) * .22, .14, 1, 1, .7); }
+    [1, 3.4, 5.2].forEach(a => w.s(col, .028, Math.sin(a) * .23, .08 + Math.cos(a) * .23, .17));
+    bow(w.sub(0, -.15, .16), .75, col);
+  }
 }

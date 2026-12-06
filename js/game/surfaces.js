@@ -82,9 +82,10 @@ export function wallpaperTex(hex, kind, seed){
 }
 
 /* ---------- 바닥 ---------- */
-export function floorTex(hex, seed){
+// kind: 'wood'·'tile'·'carpet' (꾸민 방) · 비우면 색에 따라 (회색·코랄 = 타일, 라일락 = 카펫, 나머지 = 마루)
+export function floorTex(hex, seed, kind = null){
   const W = 1024, H = 1024, rnd = rngOf(seed);
-  const kind = hex === C.gray || hex === C.coral ? 'tile' : hex === C.lilac ? 'carpet' : 'wood';
+  kind = kind || (hex === C.gray || hex === C.coral ? 'tile' : hex === C.lilac ? 'carpet' : 'wood');
   const t = canvasTex(W, H, (x) => {
     x.fillStyle = hex; x.fillRect(0, 0, W, H);
     if (kind === 'wood') {
@@ -135,7 +136,8 @@ export function floorTex(hex, seed){
 
 /* ---------- 꼬마전구 줄 ---------- */
 // lines: [{ a: Vector3, b: Vector3 }] 벽 위쪽 두 끝 · 끝에서 끝까지 늘어진 줄을 swags개로
-export function fairyLights(lines, { swags = 2, sag = .2, per = 7, seed = 1 } = {}){
+// colors: 전구 색 (꾸민 방 · 비우면 따뜻한 여러 색)
+export function fairyLights(lines, { swags = 2, sag = .2, per = 7, seed = 1, colors = null } = {}){
   const g = new THREE.Group(), rnd = rngOf(seed), pts = [], curves = [];
   lines.forEach(({ a, b }) => {
     for (let s = 0; s < swags; s++) {
@@ -151,7 +153,7 @@ export function fairyLights(lines, { swags = 2, sag = .2, per = 7, seed = 1 } = 
   const bulbG = new THREE.SphereGeometry(.026, 10, 8);
   const bulbM = new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false });
   const bulbs = new THREE.InstancedMesh(bulbG, bulbM, pts.length);
-  const pal = [C.gold, C.peach, '#ffe3a6', C.pale, C.gold, '#ffd98f'].map(h => new THREE.Color(h));
+  const pal = (colors && colors.length ? colors : [C.gold, C.peach, '#ffe3a6', C.pale, C.gold, '#ffd98f']).map(h => new THREE.Color(h));
   const base = [], ph = [], sp = [], mtx = new THREE.Matrix4(), col = new THREE.Color();
   pts.forEach((p, i) => {
     mtx.makeTranslation(p.x, p.y - .03, p.z); bulbs.setMatrixAt(i, mtx);

@@ -294,8 +294,27 @@ const clouds = makeClouds(scene, core);
 const cloudT = t => OPEN ? t : t - DUR * smr(seg(t, ROLL0 + .3, ROLL_END - .2));
 
 /* ================= 방 (하이라이트 주민) ================= */
+// 게임에서 주민이 꾸민 방은 config.reel.useCustomRooms 가 true 일 때만 써요 (기본 false = 댓글로 지어 준 원래 방)
+async function customRooms(keys){
+  const sb = CFG.supabase || {}, url = String(sb.url || '').replace(/\/+$/, ''), key = String(sb.anonKey || '');
+  if (!url || !key || !keys.length) return null;
+  try {
+    const { checkRoom } = await import('./room-style.js');
+    const ac = new AbortController(), to = setTimeout(() => ac.abort(), 4000);
+    const q = 'select=handle,data&handle=in.(' + keys.map(k => '"' + k + '"').join(',') + ')';
+    const headers = { apikey: key };
+    if (/^eyJ/.test(key)) headers.Authorization = 'Bearer ' + key;   // 예전 anon 키(JWT)만 · 새 publishable 키는 apikey 로 충분
+    const res = await fetch(url + '/rest/v1/rooms?' + encodeURI(q), { headers, signal: ac.signal });
+    clearTimeout(to);
+    if (!res.ok) return null;
+    const m = new Map();
+    (await res.json()).forEach(row => { const d = checkRoom(row && row.data); if (d) m.set(row.handle, d); });
+    return m;
+  } catch (e) { console.warn('꾸민 방을 못 불러서 원래 방으로 그려요', e); return null; }
+}
+const CUSTOM = CFG.reel && CFG.reel.useCustomRooms === true && !DEMO_ON ? await customRooms(slots.map(s => s.r.key)) : null;
 const rooms = slots.map(s => {
-  const rr = buildRoom(s.r, core ? core.rng(core.hash('reel-room|' + s.r.key)) : Math.random);
+  const rr = buildRoom(s.r, core ? core.rng(core.hash('reel-room|' + s.r.key)) : Math.random, CUSTOM ? CUSTOM.get(s.r.key) || null : null);
   rr.group.updateMatrixWorld(true);
   const bx = new THREE.Box3().setFromObject(rr.group);
   rr.corners = [];

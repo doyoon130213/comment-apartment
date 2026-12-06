@@ -1,4 +1,4 @@
-// npm으로 받은 three.js·Pretendard 중 reel.html·game.html에 필요한 파일만 vendor/로 복사해요.
+// npm으로 받은 three.js·Pretendard·supabase-js 중 reel.html·game.html에 필요한 파일만 vendor/로 복사해요.
 // 사용법: npm install → npm run vendor  (외부 CDN 없이 GitHub Pages에서 바로 돌아가게)
 import { cpSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -24,4 +24,7 @@ for (const f of ['CopyShader', 'LuminosityHighPassShader', 'OutputShader'])
 copy('pretendard/dist/LICENSE.txt', 'pretendard/LICENSE.txt');
 for (const w of ['Medium', 'Bold', 'ExtraBold', 'Black'])
   copy(`pretendard/dist/web/static/woff2-subset/Pretendard-${w}.subset.woff2`, `pretendard/Pretendard-${w}.subset.woff2`);
+// 동네 수다·내 방 꾸미기 (Supabase): 브라우저용 한 파일짜리 supabase-js. 설정(config.supabase)이 있을 때만 게임이 불러요
+copy('@supabase/supabase-js/LICENSE', 'supabase/LICENSE');
+copy('@supabase/supabase-js/dist/umd/supabase.js', 'supabase/supabase.js');
 console.log('vendor/ 준비 끝');

@@ -6,6 +6,7 @@
    · 👀 방 안으로: 나머지 벽 두 면 + 천장 + 문(호수 문패) + 시계(지금 시각) + 달력이 생기고, 방 한가운데서 둘러봐요 */
 import * as THREE from 'three';
 import { buildRoom, makeProp, propFor } from '../reel-props.js';
+import { propInfo } from '../room-style.js';
 import { C, kit, mat } from '../world/index.js';
 import { upgrade, smat, canvasTex, textPlate, contactShadow, makeDust, makeShaft, disposeSet, FONT } from './interior.js';
 import { windowView } from './winview.js';
@@ -23,11 +24,12 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
 /* ---------- 이름표 카드 (화면 아래) ---------- */
 // "1동 302호" + "@아이디 님의 방" + 직업·취미 칩 + "○일차 입주" (+ 1호 배지). 아이디는 자르지 않고 글자를 줄여요
+// info.verified = 인스타 아이디를 인증한 주인 → 아이디 옆 ✅
 export function fillTag(r, info){
   $('rmUnit').textContent = info.unit;
   $('rmBadge').hidden = !info.first;
   $('rmDay').textContent = info.day ? info.day + '일차 입주' : '';
-  $('rmName').innerHTML = '<span class="id">@' + esc(r.id) + '</span><span class="nim"> 님의 방</span>';
+  $('rmName').innerHTML = '<span class="id">@' + esc(r.id) + '</span>' + (info.verified ? '<span class="vchk" title="인증한 주인">✅</span>' : '') + '<span class="nim"> 님의 방</span>';
   const jobE = (r.jobList && r.jobList[0]) || '', hobE = (r.hobList && r.hobList[0]) || '';
   $('rmChips').innerHTML = [[jobE, r.jobL], [hobE, r.hobL]].filter(c => c[1]).map(c => '<span class="chip">' + esc((c[0] ? c[0] + ' ' : '') + c[1]) + '</span>').join('');
   $('rmPrev').disabled = !info.prev; $('rmNext').disabled = !info.next;
@@ -119,11 +121,13 @@ function fitFont2(x, text, weight, size, maxW){ x.font = weight + ' ' + size + '
 
 /* =====================================================================
    방 무대 만들기
-   r: 주민 · opt: { core, unit: "1동 302호", dayNo, first }
+   r: 주민 · opt: { core, unit: "1동 302호", dayNo, first, custom, edit }
+     custom: 꾸민 방 (js/room-style.js 모양) — 벽지·바닥·스탠드 빛·꼬마전구까지 고른 대로
+     edit: 꾸미는 중 (누를 수 있는 물건 없이 · 고른 소품에 금테 동그라미 · 방 안 시점 계산은 건너뛰어요)
    ===================================================================== */
 export function buildRoomSet(r, opt = {}){
-  const core = opt.core;
-  const rm = buildRoom(r, core ? core.rng(core.hash('reel-room|' + r.key)) : Math.random);   // 릴스와 같은 주사위
+  const core = opt.core, cu = opt.custom || null;
+  const rm = buildRoom(r, core ? core.rng(core.hash('reel-room|' + r.key)) : Math.random, cu);   // 릴스와 같은 주사위
   const room = rm.group, root = new THREE.Group();
   root.add(room);
   room.updateMatrixWorld(true);
@@ -157,7 +161,7 @@ export function buildRoomSet(r, opt = {}){
   // 벽지 · 마루 (아이디마다 무늬가 달라요 · 키치 방은 원래 무늬 그대로)
   const seedOf = k => core ? core.hash(k + '|' + r.key) : Math.floor(Math.random() * 1e9);
   const walls = room.children.filter(o => o.isMesh && near(o.scale.y, 2.6) && near(o.position.y, 1.3) && (near(o.scale.z, .16) || near(o.scale.x, .16)));
-  const paperSeed = seedOf('paper'), paper = PAPERS[paperSeed % PAPERS.length];
+  const paperSeed = seedOf('paper'), paper = cu ? cu.paper : PAPERS[paperSeed % PAPERS.length];
   const ownTex = [];
   const wallMat = hex => {
     const t = wallpaperTex(hex, paper, paperSeed); ownTex.push(t);
@@ -166,8 +170,10 @@ export function buildRoomSet(r, opt = {}){
   const wallHexes = walls.map(o => '#' + o.material.color.getHexString());
   const plainWalls = walls.length === 2 && wallHexes[0] === wallHexes[1];
   if (plainWalls) { const m = wallMat(wallHexes[0]); walls.forEach(o => { o.material = m; o.userData.ownMat = true; }); }
+  const fhex = floor ? '#' + floor.material.color.getHexString() : C.brown;
+  const orig = { paper, floor: fhex === C.gray || fhex === C.coral ? 'tile' : fhex === C.lilac ? 'carpet' : 'wood' };   // 꾸미기 처음 모습 (원래 방)
   if (floor) {
-    const t = floorTex('#' + floor.material.color.getHexString(), seedOf('floor')); ownTex.push(t);
+    const t = floorTex('#' + floor.material.color.getHexString(), seedOf('floor'), cu ? cu.floor : null); ownTex.push(t);
     floor.material = new THREE.MeshStandardMaterial({ map: t, roughness: .42 }); floor.userData.ownMat = true;
   }
 
@@ -187,7 +193,7 @@ export function buildRoomSet(r, opt = {}){
 
   // 빛: 스탠드(그림자) · 천장(방 안으로 들어갔을 때) · 창문 노을빛(창틀 무늬 그림자) · 하늘빛
   const lights = new THREE.Group(); root.add(lights);
-  const lamp = new THREE.PointLight('#ffcf7a', 0, 9, 2);
+  const lamp = new THREE.PointLight((cu && C[cu.lamp]) || '#ffcf7a', 0, 9, 2);
   lamp.position.set(rm.lamp.x * .82, 1.34, rm.lamp.z * .82);   // 벽에서 살짝 떨어뜨려 벽이 하얗게 타지 않게
   lamp.castShadow = true; lamp.shadow.mapSize.set(512, 512); lamp.shadow.radius = 4; lamp.shadow.bias = -.004; lamp.shadow.normalBias = .03;
   lamp.shadow.camera.near = .08; lamp.shadow.camera.far = 9;
@@ -259,7 +265,9 @@ export function buildRoomSet(r, opt = {}){
 
   // 꼬마전구 줄 (뒷벽·왼벽 위쪽에 늘어져서 하나씩 반짝여요)
   const fy = 2.44, fz = -1.94;
-  const fairy = fairyLights([{ a: V(-1.92, fy, fz), b: V(1.92, fy, fz) }, { a: V(fz, fy, -1.92), b: V(fz, fy, 1.92) }], { swags: 2, sag: .2, per: 7, seed: seedOf('fairy') });
+  const fairyCols = cu && cu.fairyc !== 'mix' && C[cu.fairyc] ? [C[cu.fairyc], C[cu.fairyc], C.pale] : null;
+  const fairy = cu && !cu.fairy ? { group: new THREE.Group(), tick(){}, dispose(){} }
+    : fairyLights([{ a: V(-1.92, fy, fz), b: V(1.92, fy, fz) }, { a: V(fz, fy, -1.92), b: V(fz, fy, 1.92) }], { swags: 2, sag: .2, per: 7, seed: seedOf('fairy'), colors: fairyCols });
   root.add(fairy.group);
 
   // 그림자 받기·드리우기 (빛줄기·먼지·창밖은 빼요)
@@ -284,7 +292,14 @@ export function buildRoomSet(r, opt = {}){
   let di = 0, fi = 0;
   const lab = who => who === 'hob' ? '취미' : who === 'both' ? '직업·취미' : '직업';
   const txt = who => who === 'hob' ? r.hobL : r.jobL;
-  want.forEach(w => {
+  // 꾸민 방: 주인이 고른 소품마다
+  if (cu) rm.placed.forEach((g, i) => {
+    const p = cu.props[g.userData.custom], info = p && propInfo(p.k);
+    if (!info) return;
+    hotspots.push({ id: 'my-' + i, emoji: info.emoji, name: info.name, obj: g, at: anchorOf(g, .1), pad: .1,
+      tap(S, now){ bounce.set(g, now); sfx.play('pop'); S.say(this.at, '<b>' + esc(info.emoji + ' ' + info.name) + '</b>'); } });
+  });
+  if (!cu) want.forEach(w => {
     if (w.p[0] === 'dino') return;
     const onDesk = makeProp(w.p[0], w.p[1]).userData.place === 'desk' && di < 2;
     const g = onDesk ? deskP[di++] : floorP[fi++];
@@ -307,17 +322,33 @@ export function buildRoomSet(r, opt = {}){
 
   const target = box.getCenter(new THREE.Vector3()); target.y -= .15;
   room.updateMatrixWorld(true);
-  const lk = pickLook(room, o => (view && o === view) || (win && inside(o, win)) || (lampG && inside(o, lampG)), [{ p: winPos, w: 1.6 }, { p: lampTop, w: .4 }]);
+  const lk = opt.edit ? { pos: V(1.1, 1.58, 1.1), yaw: -3 * Math.PI / 4, pitch: -15 * deg }
+    : pickLook(room, o => (view && o === view) || (win && inside(o, win)) || (lampG && inside(o, lampG)), [{ p: winPos, w: 1.6 }, { p: lampTop, w: .4 }]);
+  // 꾸미는 중: 고른 소품 아래 금테 동그라미
+  const ring = new THREE.Mesh(new THREE.RingGeometry(.3, .36, 40), new THREE.MeshBasicMaterial({ color: C.gold, toneMapped: false, transparent: true, opacity: .95, depthWrite: false }));
+  ring.rotation.x = -HP; ring.position.y = .02; ring.visible = false; ring.renderOrder = 3;
+  ring.userData.noPick = true; ring.userData.ownMat = true; ring.userData.ownGeo = true; ring.castShadow = false; ring.receiveShadow = false;
+  root.add(ring);
+  let ringOn = -1;
   const bloomCfg = { strength: .5, radius: .6, threshold: .92 };
   const shadeLit = mat('*' + C.pale), shadeOff = smat(C.pale);
   let lastShadowAt = 0, enclK = 0;
 
   const set = {
     id: 'room:' + r.key, group: root, box, target, names: false,
+    base: rm.base, orig, placed: rm.placed, edit: !!opt.edit, autoRotate: !opt.edit,
+    // 꾸미는 중: i번째 소품에 금테 (-1 = 없음)
+    select(i){
+      ringOn = i;
+      const g = rm.placed.find(o => o.userData.custom === i);
+      ring.visible = !!g;
+      if (g) { const b = new THREE.Box3().setFromObject(g), c = b.getCenter(new THREE.Vector3()), sz = b.getSize(new THREE.Vector3()); ring.position.set(c.x, b.min.y + .02, c.z); ring.scale.setScalar(clamp(Math.max(sz.x, sz.z) / .6 + .25, .7, 2.6)); }
+    },
     az: Math.PI / 4, el: 31 * deg, fov: 30, azRange: 40 * deg, elMin: 10 * deg, elMax: 58 * deg, zoomIn: .5, zoomOut: 1.3, zoom: 1,
     look: { pos: lk.pos, yaw: lk.yaw, pitch: lk.pitch, fov: 72 },
     bloom: bloomCfg, exposure: 1,
-    hotspots,
+    hotspots: opt.edit ? [] : hotspots,
+    selected: () => ringOn,
     tick(now, dt, cam, S){
       // 방 안으로 들어오면 벽이 바닥에서 올라오고 천장이 내려와요 (나가면 반대로)
       const p = cam.position, inRoom = p.x < 1.96 && p.z < 1.96 && p.x > -1.96 && p.z > -1.96 && p.y < 2.56 && p.y > 0;
@@ -360,6 +391,7 @@ export function buildRoomSet(r, opt = {}){
         if (g.userData.s0 == null) g.userData.s0 = g.scale.x;
         g.scale.setScalar(g.userData.s0 * (1 + .22 * Math.sin(Math.PI * k) * (1 - k)));
       });
+      if (ring.visible) ring.material.opacity = .65 + .3 * Math.sin(now * 5);
       // 시계 (분이 바뀌면 다시 그려요)
       if (encl.visible) { const d = new Date(); if (d.getMinutes() !== clockMin) { clockMin = d.getMinutes(); drawClock(clockTex.userData.cv.getContext('2d'), cS, d); clockTex.needsUpdate = true; } }
       return true;
