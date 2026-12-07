@@ -1,0 +1,103 @@
+# 🔁 인수인계: 랜선아파트 게임·서버 (2026-12-07 기준)
+
+다른 Claude 계정에서 이어 할 때 이 파일부터 읽어요. 이 파일에는 키나 토큰을 적지 않아요.
+릴스(4일차 편) 쪽 정리는 다른 작업에서 따로 해요. 매 편 만드는 법은 `.claude/skills/reel-episode/SKILL.md`에 있어요.
+
+## 0. 새 계정에서 시작하기
+- **저장소는 그대로 있어요.** 저장소는 GitHub 계정(doyoon130213)에 있어서 Claude 계정을 바꿔도 코드·커밋·GitHub Secrets는 사라지지 않아요.
+- 새 Claude 계정에서 할 일은 두 가지예요.
+  1. GitHub를 연결해요 (claude.ai → 설정 → 연결 → GitHub, 또는 https://claude.ai/connect-github).
+  2. Claude GitHub App이 아래 두 저장소에 접근할 수 있게 해요.
+     - `doyoon130213/comment-apartment` : 게임(index.html) · 릴스(reel.html) · Supabase SQL
+     - `doyoon130213/-lanseon-inbox` : GitHub Actions로 인스타 댓글 모으기 · Claude 답글 · 내 방 인증 확인
+- 예전 Claude 대화 기록과 프로젝트 메모는 넘어가지 않아요. 그래서 필요한 내용은 모두 저장소(이 파일, `CLAUDE.md`, 두 저장소의 `README.md`)에 적어 뒀어요.
+
+## 1. 지켜야 할 규칙 (사용자가 정한 것)
+- 대답은 **반말**로 해요.
+- **키·토큰은 절대 출력하지 않아요.** 로그, 파일, 커밋, 채팅, 에러 메시지 어디에도 찍히면 안 돼요.
+  - `IG_TOKEN`, `SUPABASE_SERVICE_KEY`는 -lanseon-inbox의 GitHub Secrets에만 있어요. Claude는 그 값을 보지 않아요.
+  - 브라우저(config.js)에는 Supabase **공개(publishable/anon) 키**만 둬요. service_role(secret) 키는 이 저장소에 절대 넣지 않아요.
+- -lanseon-inbox는 외부 패키지 없이 Node 20 기본 `fetch`만 써요.
+- 워크플로 파일은 Claude가 직접 푸시할 수 없어요. 그래서 `setup/*.yml`에 넣어 두면 사용자가 `.github/workflows/`로 옮겨요.
+- 게임 작업에서는 `data/residents.js`를 건드리지 않아요. 푸시하기 전에 `git pull --rebase`를 해요 (다른 작업이 '이번 편'을 올렸을 수 있어요).
+- 그 밖의 게임·릴스 규칙은 `CLAUDE.md`를 따라요. reel.html 결과가 그대로인지 매번 확인하고, 콘솔 에러는 0개여야 해요.
+
+## 2. 지금까지 끝난 것
+
+### 릴스
+- 3일차 편(12월 6일)까지 올렸어요. 새 주민 429명이 들어와 총 508세대예요.
+- 4일차 편은 다른 작업에서 진행 중이에요. 첫 3초를 새로 바꾸는 작업이에요.
+
+### 게임 (main)
+- 1~4단계를 끝냈어요: 둘러보기, 내 집 찾기, 방 보기·공유, 미니게임 3개(택배·분리수거·길고양이), 단지 미션.
+- 실내를 업그레이드했어요: 방 안 3D, 편의점 안에 들어가기, 관리사무소장실(`?id=lanseon.apt`).
+- 게임 주소는 **https://lanseon.vercel.app/** 이에요. main에 푸시하면 Vercel이 다시 배포해요. GitHub Pages 주소도 남아 있어요.
+
+### Supabase 주민 기능 (main, 커밋 dba7f40 ~ 67e0430)
+- 넣은 기능
+  - ✋ 내 방 인증: 인스타 댓글로 `인증 1234`를 달면 확인돼요.
+  - 🎨 내 방 꾸미기: 인증한 계정만, 자기 방만 꾸밀 수 있어요.
+  - 💬 동네 수다: 금지어 검사, 신고, 밤 12시~아침 7시에는 쓰기 쉬기.
+  - 🛠️ 관리자 화면 (`?admin`).
+  - 👤 간단 계정(닉네임 + 비밀번호), 🟢 온라인 표시, ☁️ 게임 기록 서버 저장.
+- `?mock`, `?mock=me`, `?mock=me&admin`으로 붙이면 Supabase 없이 화면을 볼 수 있어요.
+- SQL 파일
+  - `supabase/schema.sql`과 `supabase/002_accounts.sql`, 두 개를 이 순서로 붙여넣어요.
+  - 금지어는 `js/chat-rules.js`, 꾸미기 목록은 `js/room-style.js`, 닉네임 규칙은 `js/account-rules.js`에 있어요.
+  - 셋 중 하나를 고치면 `npm run sql`로 SQL을 다시 만든 다음, SQL을 통째로 다시 붙여넣어요.
+- 테스트는 `npm test`로 돌려요 (금지어 · 꾸미기 · 계정 · 기록 저장 · 로컬 PostgreSQL RLS).
+- `config.js`에 Supabase 주소와 공개 키를 넣었어요 (커밋 a53bf9d).
+- 2026-12-07 오전 확인 결과
+  - 서버가 v2 · presence:true로 답해요. 두 SQL이 잘 들어갔고, 온라인 표시도 켜져 있어요.
+  - 🛠️ 관리와 🟢 지금 ○명이 보여요.
+
+### -lanseon-inbox (main)
+- 인스타 토큰을 연결했어요. Claude 답글 모드(`REPLY_MODE=claude`)가 켜져 있어요.
+- 답글은 자동으로 나가요. 한 번에 25개까지, 1시간에 40개까지예요.
+- 이상한 답글은 지우고 다시 쓰는 `redo` 기능이 있어요.
+- `scripts/verify.mjs`
+  - 내 방 인증 댓글을 확인해요. 확인이 끝난 인증 댓글은 숨겨요.
+  - 새 채팅 신고는 하루 한 번 Issue로 묶어서 알려요.
+  - 오래된 채팅을 지워요.
+  - 가짜 서버로 하는 테스트도 있어요: `scripts/test-verify.mjs`.
+
+## 3. 사용자가 직접 해야 할 일 (아직 확인 안 된 것)
+1. **`setup/verify.yml`을 `.github/workflows/verify.yml`로 옮기기** (-lanseon-inbox)
+   - 2026-12-07 기준으로 `.github/workflows/`에는 `collect.yml`만 있어요.
+   - 이걸 옮기기 전까지 내 방 인증 확인이 돌지 않아요.
+   - 방법은 -lanseon-inbox README의 '자동 실행 파일 넣기'에 있어요.
+2. **-lanseon-inbox GitHub Secrets 넣기**
+   - `SUPABASE_URL`: Supabase Project URL
+   - `SUPABASE_SERVICE_KEY`: Supabase service_role 또는 secret 키. 여기에만 넣어요.
+   - 넣었는지는 아직 확인 안 했어요. 없으면 인증 확인만 건너뛰어요.
+3. **-lanseon-inbox Actions Variables 넣기**: `GAME_URL = https://lanseon.vercel.app/`
+   - 안 넣으면 신고 Issue에 들어가는 관리자 링크가 예전 GitHub Pages 주소로 나가요.
+4. **관리사무소장 계정(lanseon) 로그인 확인**
+   - 12-07 오전에 가입 한도(같은 기기 하루 3개) 때문에 막혔어요.
+   - `delete from public.signup_log;`로 가입 기록을 비우고, 새로 가입한 닉네임을 SQL로 `lanseon`으로 바꾸는 중이었어요.
+   - 로그인되면 프로필에 ✅ 관리사무소장실이 보여요. 안 되면 README '5. 관리자 정하기'를 다시 봐요.
+5. (선택) 꾸민 방을 릴스에도 쓰려면 `config.js`의 `reel.useCustomRooms`를 `true`로 바꿔요. 기본값은 `false`(댓글로 지어 준 원래 방)예요.
+
+## 4. 다음에 할 것
+- **매 편 릴스**: "이번 편 만들어줘"라고 하면 reel-episode 스킬대로 만들어요 (댓글 정리 → 주민 추가 → 하이라이트 → 대본·캡션 → mp4 → 커밋).
+  - mp4는 `out/`에 만들어지고 커밋하지 않아요.
+  - 댓글 원본과 캡처도 저장소에 넣지 않아요.
+- **건너뛰기 비율 낮추기**: 첫 3초를 바꾸는 작업이 4일차 편에서 진행 중이에요.
+  - 결과를 보고 한 번에 하나만 바꿔서 비교해요.
+  - 비교는 매번 같은 시점(예: 올리고 24시간 뒤)의 건너뛰기 비율로 해요.
+- **주민 기능 실제 운영 점검**: 위 3번을 끝낸 다음 아래를 확인해요.
+  1. 휴대폰에서 ✋ 인증 → 인스타 댓글 → 10분 안에 ✅가 뜨는지
+  2. 🎨 꾸미기를 저장하면 다른 기기에서도 보이는지
+  3. 💬 신고 3명이면 숨김이 되는지
+  4. 신고 Issue가 오는지
+- **답글 대기열**: -lanseon-inbox의 `inbox/todo.json`, `inbox/replies.json`을 Actions가 계속 처리해요. 막힌 게 있으면 그 저장소의 Issue를 봐요.
+
+## 5. 어디를 보면 되나
+| 알고 싶은 것 | 파일 |
+|---|---|
+| 게임·릴스 전체 규칙과 단계 | `CLAUDE.md` |
+| Supabase 만들기·관리자 정하기·mock 미리보기·안전장치 | `README.md` |
+| 매 편 만드는 순서 | `.claude/skills/reel-episode/SKILL.md` |
+| 설정 (계정·시작일·하이라이트·훅·채팅·온라인) | `config.js` |
+| 주민 명단 / 제외 명단 | `data/residents.js` / `data/excluded.js` |
+| 인스타 수집·답글·인증 확인, Secrets 넣는 법 | -lanseon-inbox `README.md` |
