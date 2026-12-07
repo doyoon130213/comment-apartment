@@ -79,6 +79,26 @@ em{font-style:normal;color:#ffc061}
 #cmt .who{font-size:38px;font-weight:800;color:#ffe3a6;line-height:1.15}
 #cmt .txt{font-size:72px;font-weight:900;letter-spacing:-.02em;line-height:1.15}
 #no1{background:#ff7a45;border-color:#ffe3a6;font-weight:900}
+/* 첫 4초 (config.reel.opener = 'comment'): 댓글 카드 → 방 위 이름표 · 방 안 자막 + 프로필 링크 칩 · 창문 통과 빛 · 작은 자막 */
+#ocard{position:absolute;left:0;top:0;display:flex;align-items:center;gap:30px;max-width:830px;box-sizing:border-box;padding:34px 44px 36px 34px;border-radius:46px;background:rgba(20,26,64,.92);border:5px solid #ffc061;box-shadow:0 18px 44px rgba(20,26,64,.55);color:#fff;visibility:hidden;opacity:0;transform-origin:50% 50%;will-change:transform,opacity}
+#ocard .av{width:124px;height:124px;flex:none;border-radius:50%;box-shadow:inset 0 0 0 10px rgba(20,26,64,.92)}   /* 프로필 자리: 팔레트 동그라미 (사진·로고 없음) */
+#ocard .ob{min-width:0}
+#ocard .oid{font-size:44px;font-weight:800;color:#ffe3a6;line-height:1.2;white-space:nowrap}
+#ocard .otx{font-size:68px;font-weight:900;letter-spacing:-.02em;line-height:1.18}
+#ocard .otx div{white-space:nowrap}
+#otag{position:absolute;left:0;top:0;visibility:hidden;opacity:0;padding:12px 30px;border-radius:999px;background:rgba(20,26,64,.86);border:4px solid #ffc061;color:#fff;font-size:50px;font-weight:800;white-space:nowrap;box-shadow:0 8px 22px rgba(20,26,64,.5);will-change:transform,opacity}
+#otag b{color:#ffc061;font-weight:900;margin-right:14px}
+#otag .nim{color:#ffe3a6;font-weight:700}
+#linkChip .pill,#pPill .pill{font-size:52px}
+#flash{position:absolute;left:0;top:0;width:1080px;height:1920px;background:radial-gradient(circle at 50% 50%,#ffe3a6 0%,#ffd98f 45%,#ffc061 100%);opacity:0;pointer-events:none}
+#fade{position:absolute;left:0;top:0;width:1080px;height:1920px;background:#141a40;opacity:0;pointer-events:none}
+.small{font-weight:800}
+/* 게임 맛보기 */
+#pStamp{position:absolute;left:0;top:0;font-size:260px;line-height:1;visibility:hidden;opacity:0;filter:drop-shadow(0 12px 30px rgba(20,26,64,.6));will-change:transform,opacity}
+#pChat{position:absolute;left:64px;top:0;width:830px;visibility:hidden}
+.bub{display:flex;align-items:center;gap:20px;margin-top:18px;opacity:0;will-change:transform,opacity}
+.bub i{width:76px;height:76px;flex:none;border-radius:50%}
+.bub span{display:inline-block;padding:16px 32px;border-radius:36px 36px 36px 10px;background:#f1e7d8;color:#141a40;font-size:50px;font-weight:800;white-space:nowrap;box-shadow:0 10px 26px rgba(20,26,64,.45)}
 #hint{position:absolute;left:0;right:0;bottom:120px;text-align:center;color:#ffe3a6;font-size:42px;font-weight:800;opacity:0;transition:opacity .4s}
 .ready #hint{opacity:.95}
 </style>
@@ -95,6 +115,20 @@ em{font-style:normal;color:#ffc061}
   <canvas id="gl" width="1080" height="1920"></canvas>
   <div id="scrim"></div>
   <div id="veil"></div>
+  <div id="flash"></div>
+  <!-- 첫 4초 (opener 'comment') -->
+  <div id="ocard"><i class="av" id="ocAv"></i><div class="ob"><div class="oid" id="ocId"></div><div class="otx" id="ocTx"></div></div></div>
+  <div id="otag"></div>
+  <div class="ov cap" id="inCap"></div>
+  <div class="ov" id="linkChip"><span class="pill">🔗 프로필 링크</span></div>
+  <div class="ov cap small" id="ctaS"></div>
+  <!-- 게임 맛보기 -->
+  <div class="ov cap" id="pCap"></div>
+  <div id="pStamp">✅</div>
+  <div id="pChat"><div class="bub" id="bub1"><i style="background:linear-gradient(135deg,#ff7a45,#ffc061)"></i><span>방 예쁘다 ✨</span></div><div class="bub" id="bub2"><i style="background:linear-gradient(135deg,#6b4580,#a9c4ff)"></i><span>이웃 반가워요 👋</span></div></div>
+  <div class="ov" id="pPill"><span class="pill" id="pPillTxt"></span></div>
+  <div class="ov cap small" id="note3b"></div>
+  <div id="fade"></div>
   <div class="ov cap big" id="cap1"></div>
   <div class="ov cap big" id="cap2"></div>
   <div class="ov" id="stat"></div>

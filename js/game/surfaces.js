@@ -172,7 +172,7 @@ export function fairyLights(lines, { swags = 2, sag = .2, per = 7, seed = 1, col
     group: g,
     // k: 밝기 (0~1) · 15번에 한 번쯤만 색을 바꿔요
     tick(now, k = 1){
-      if (now - last < 1 / 20) return;
+      if (now - last < 1 / 20 && now >= last) return;   // 시간이 되감기면(릴스 ?t=) 바로 다시 그려요
       last = now;
       for (let i = 0; i < base.length; i++) {
         const tw = .55 + .45 * (.5 + .5 * Math.sin(now * sp[i] + ph[i])) * (.8 + .2 * Math.sin(now * 3.1 * sp[i] + ph[i] * 3));

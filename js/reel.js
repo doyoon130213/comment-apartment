@@ -10,6 +10,7 @@ import { C, kit, boost, litColorOf, litValue, DARK, makeGrid, FH, PL, BD, UW, EM
   createRenderer, createComposer, bloomFor, pickResidents, dayMs, addRibbons } from './world/index.js';
 import { buildFacility, goalKind } from './world/facility.js';
 import { buildRoom } from './reel-props.js';
+import { createRoomStage } from './reel-room.js';
 
 /* ================= 작은 도구 ================= */
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
@@ -32,7 +33,13 @@ const qs = new URLSearchParams(location.search);
 // ?demo=150 → 가짜 주민 150명, ?demo=0 → 주민 0명(오픈 편). 실제 명단(data/residents.js)은 그대로 둬요
 const { residents, demoOn: DEMO_ON, demo: DEMO } = pickResidents(qs, core, CFG);
 const N = residents.length;
-const OPEN = N === 0;   // 주민 0명 → '오픈 편'(28초). 1명 이상이면 이번 편 (약 23초)
+const OPEN = N === 0;   // 주민 0명 → '오픈 편'(28초). 1명 이상이면 이번 편 (약 22초)
+// 첫 4초 모양 (config.reel.opener): 'comment'(기본) 댓글 카드 → 방이 뽁 → 방 안으로 → 창문 밖 단지 전경
+//   'room' 예전처럼 마지막 주인공 방부터 (자막 hook2) · 'numbers' 예전처럼 방부터 + 숫자 자막(config.hook)
+const RC = CFG.reel || {};
+const OPENER = OPEN ? '' : ['comment', 'room', 'numbers'].includes(RC.opener) ? RC.opener : 'comment';
+const OPC = OPENER === 'comment';
+const PROMO = !OPEN && RC.gamePromo !== false;   // 2/3과 3/3 사이 '게임 맛보기' (1.6초)
 
 // 호수·층수·동 자리 규칙 (게임과 같아요): 한 동 = 최대 FMAX층 × 한 층 PER세대
 const G = makeGrid(CFG);
@@ -76,13 +83,14 @@ const Nprev = N - newOnes.length;   // 이번 편 새 주민이 오기 전 세�
 const facGoals = OPEN ? [] : goals.filter(g => g.at <= N).slice(-(G.PLOTS || 1)).reverse();
 const miles = facGoals.filter(g => g.at > Nprev).sort((a, b) => a.at - b.at);
 // 재미 포인트 (config.fun): "이 아파트엔 / [대통령]이 {n}명 살아요" → 직업·취미에 who가 든 주민 창문이 금테로 반짝
-const FUNC = !OPEN && !DEMO_ON && CFG.fun && String(CFG.fun.text || '').trim() ? CFG.fun : null;
+const FUNC = !OPEN && !OPC && !DEMO_ON && CFG.fun && String(CFG.fun.text || '').trim() ? CFG.fun : null;
 const funWho = FUNC ? String(FUNC.who || '').trim() : '';
 const funList = funWho ? residents.filter(r => ((r.job || '') + ' ' + (r.hobby || '')).includes(funWho)).slice(0, 8) : [];
 const FUN_ON = !!FUNC && (!funWho || funList.length > 0);
 // 첫 자막 (config.hook): {day} = ○일차, {n} = 총 입주민 수
 const fillHook = s => String(s).replace(/\{day\}/g, String(dayNo)).replace(/\{n\}/g, N.toLocaleString('ko-KR'));
-const HOOK_TXT = fillHook(String(CFG.hook || '').trim() || '[댓글 한 줄]이면 / [내 방]이 생겨요');
+const HOOK2 = String(RC.hook2 || '').trim() || '댓글 한 줄 썼더니 / [이런 방]이 생겼어요';
+const HOOK_TXT = OPENER === 'numbers' ? fillHook(String(CFG.hook || '').trim() || '[댓글 한 줄]이면 / [내 방]이 생겨요') : fillHook(HOOK2);
 
 /* ================= 동·층: 주민 수에 맞춰요 =================
    한 동 = 최대 FMAX층 × 한 층 PER세대. 처음엔 1동 하나, 주민이 늘면 층이 올라가고 꽉 차면 다음 동 (편마다 커져요).
@@ -120,13 +128,16 @@ const EX = OPEN ? Object.assign({ id: '예시', key: '예시', i: 2 * PER + Math
 
 // 이번 편 구간 (초)
 const HOOK_OUT = 1.45, WIDE_AT = 2.6, FUN0 = 2.55;
-const T_CTA = FUN_ON ? 3.8 : 3.0, T3 = T_CTA + 2.0;   // 3~5초 "댓글에 직업 / 취미 → 다음 편에 내 방"
-const SLOT = 3.3, SLOT_LAST = 3.6, ROLL = 3.1, OUTRO = 1.2, RISE = .6;
+// 첫 4초 'comment': 0 댓글 카드 → pop 방이 뽁 → dive 방 안으로 → lamp 스탠드 딱 → out 창문으로 → cut 창문을 지나 단지 → wide 전경 → end 1/3 시작
+const OC = { pop: .45, dive: 1.0, diveEnd: 1.9, lamp: 1.7, out: 2.4, cut: 2.75, wide: 3.45, stat: 2.85, end: 4.0 };
+const T_CTA = FUN_ON ? 3.8 : 3.0, T3 = OPC ? OC.end : T_CTA + 2.0;   // (예전 첫 장면) 3~5초 "댓글에 직업 / 취미 → 다음 편에 내 방"
+const SLOT = 3.3, SLOT_LAST = 3.6, ROLL = 3.1, OUTRO = 1.2, RISE = .6, PROMO_LEN = 1.6;
 const GROW_LEN = GROW ? 1.8 : 0, OPEN_LEN = miles.length ? 1.9 : 0, PANO_LEN = GROW_LEN + OPEN_LEN;   // 단지 장면 = 쑥쑥 + 시설 오픈
-let tc = T3, PANO0 = -1;
+let tc = T3, PANO0 = -1, PROMO0 = -1;
 const epSlots = OPEN ? [] : highlights.map((r, k) => {
   const last = k === nH - 1, first = k === 0;
   if (last && PANO_LEN) { PANO0 = tc; tc += PANO_LEN; }   // 단지 장면은 마지막 방 바로 앞
+  if (last && PROMO) { PROMO0 = tc; tc += PROMO_LEN + .25; }   // 게임 맛보기 → 끝나는 순간 단지로 돌아와 마지막 방 창문으로 (0.25초 먼저 움직여요)
   const s0 = tc, dur = last ? SLOT_LAST : SLOT; tc += dur;
   const mv0 = s0 - (first || last ? .25 : .3), arrive = s0 + (first ? .7 : last ? .55 : .45);
   const p0 = arrive + (first ? .05 : .02), p1 = p0 + .5, q0 = s0 + dur - .4;
@@ -134,14 +145,15 @@ const epSlots = OPEN ? [] : highlights.map((r, k) => {
 });
 const ROLL0 = tc, ROLL_END = ROLL0 + ROLL;
 const DUR = OPEN ? 28 : ROLL_END + OUTRO;
-const GROW0 = PANO0, GROW1 = PANO0 + GROW_LEN, OPEN0 = GROW1, PANO1 = PANO0 + PANO_LEN;
+const GROW0 = PANO0, GROW1 = PANO0 + GROW_LEN, OPEN0 = GROW1, PANO1 = PANO0 + PANO_LEN, PROMO1 = PROMO0 + PROMO_LEN;
+const OUT_ROOM = DUR - .45;   // 'comment' 끝: 명단 막 아래에서 실내 무대로 바꾸고 → 마지막 프레임 = 첫 프레임 (댓글 카드)
 const slots = OPEN ? [{ r: EX, k: 0, s0: 6, mv0: 6, arrive: 7.5, won: O.cmtFly + .7, p0: 11, p1: 11.5, tagIn: 11.2, q0: 15.2, q1: 15.55 }] : epSlots;
 const exSlot = OPEN ? slots[0] : null;   // 오픈 편 예시 방 (댓글이 붙는 순간 = won)
 const Ls = OPEN ? null : slots[nH - 1];  // 마지막 방 = 0초 첫 장면의 방
 const prevSlot = !OPEN && nH > 1 ? slots[nH - 2] : null;
 // 첫 장면: 이미 다 나온 방 → 1.45초부터 창문으로 들어가요. 끝(HKo): 같은 방이 다시 나와서 마지막 프레임 = 첫 프레임
-const HK = OPEN ? null : { r: Ls.r, k: nH - 1, p0: -1, p1: -.6, q0: HOOK_OUT, q1: HOOK_OUT + .45 };
-const HKo = OPEN ? null : { r: Ls.r, k: nH - 1, p0: DUR - 1.0, p1: DUR - .6, q0: DUR + HOOK_OUT, q1: DUR + HOOK_OUT + .45 };
+const HK = OPEN || OPC ? null : { r: Ls.r, k: nH - 1, p0: -1, p1: -.6, q0: HOOK_OUT, q1: HOOK_OUT + .45 };
+const HKo = OPEN || OPC ? null : { r: Ls.r, k: nH - 1, p0: DUR - 1.0, p1: DUR - .6, q0: DUR + HOOK_OUT, q1: DUR + HOOK_OUT + .45 };
 // 단지 장면: 바로 앞 방이 화면을 가리고 있을 때 동을 지난 편 모습으로 돌려놓고, 차례로 올라가요
 const P_START = PANO_LEN ? (prevSlot ? prevSlot.q0 : PANO0 - .1) : -1;
 const RESET_T = PANO_LEN ? (prevSlot ? prevSlot.q0 - .15 : PANO0 - .1) : Infinity;
@@ -156,7 +168,7 @@ const POP_AT = miles.map((g, k) => OPEN0 + .35 + k * .25);   // 시설이 뿅 �
 const flashT = new Float32Array(N).fill(-1), flashH = new Float32Array(N).fill(-1), flashF = new Float32Array(N).fill(-1);
 const FUN_POP = funList.map((r, j) => 2.75 + j * (funList.length <= 3 ? .2 : .12));   // 재미 포인트 창문이 하나씩 탁, 탁
 const flashAmp = new Float32Array(N).fill(1.6);   // 반짝일 때 얼마나 더 밝게
-const SPK0 = 1.6, SPK1 = 2.4, spark = [];
+const SPK0 = OPC ? 2.95 : 1.6, SPK1 = OPC ? 3.7 : 2.4, spark = [];
 const riseDone = RISE_AT.map(a => a >= 0 ? a + RISE : -1);
 if (!OPEN) {
   const order = today.slice().sort((a, b) => (core ? core.hash('on|' + a.key) - core.hash('on|' + b.key) : a.i - b.i));
@@ -439,8 +451,12 @@ function funSt(t, wide){
 // 빈 창문 장면 전 시점: 재미 포인트가 있으면 그 창문들 쪽, 없으면 전경
 const preSt = (t, wide) => FUN_ON ? zoomSt(wide, funSt(t, wide), smr(seg(t, WIDE_AT, WIDE_AT + .7))) : wide;
 // 마지막 방으로 가기 전 시점: 단지 장면(시설 → 없으면 전경) → 없으면 바로 앞 방 → 없으면 빈 창문
-const preLast = t => PANO_LEN ? (miles.length ? facSt(t) : panoSt(t)) : prevSlot ? Rst(prevSlot, t) : ctaSt(t);
+//   게임 맛보기가 있으면: 맛보기가 끝나는 순간 단지 장면(없으면 전경)으로 돌아와요
+const preLast = t => PANO_LEN ? (miles.length ? facSt(t) : panoSt(t)) : PROMO ? wideState(t) : prevSlot ? Rst(prevSlot, t) : OPC ? wideState(t) : ctaSt(t);
+// 'comment': 창문을 지나 나온 순간 = 그 집 창문이 화면에 가득 → 뒤로 빠지며 단지 전경
+const winClose = t => focusState(winWorld(Ls.r.i), W / 2, 960, .85, azAt(t));
 function camEp(t, wide){
+  if (OPC && t >= ROLL_END - .3) return wide;   // 끝: 명단 막 아래에서 실내 무대(첫 프레임)로 넘어가요
   if (t >= ROLL_END - .3) return zoomSt(wide, hookSt(t - DUR), smr(seg(t, ROLL_END - .3, DUR - .3)));   // 끝 → 첫 장면 방으로 (루프)
   if (t >= Ls.q0) return zoomSt(Rst(Ls, t), wide, smr(seg(t, Ls.q0, ROLL0 + .8)));   // 명단: 뒤로 물러나 전경
   if (t >= Ls.mv0) return t < Ls.arrive ? zoomSt(preLast(t), Fst(Ls, t), smr(seg(t, Ls.mv0, Ls.arrive)))
@@ -454,9 +470,10 @@ function camEp(t, wide){
   for (let k = nH - 2; k >= 0; k--) {
     const s = slots[k];
     if (t < s.mv0) continue;
-    if (t < s.arrive) return zoomSt(k ? Rst(slots[k - 1], t) : ctaSt(t), Fst(s, t), smr(seg(t, s.mv0, s.arrive)));
+    if (t < s.arrive) return zoomSt(k ? Rst(slots[k - 1], t) : OPC ? wide : ctaSt(t), Fst(s, t), smr(seg(t, s.mv0, s.arrive)));
     return lerpSt(Fst(s, t), Rst(s, t), smr(seg(t, s.p0, s.p1 + .3)));
   }
+  if (OPC) return t < OC.cut ? winClose(t) : zoomSt(winClose(t), wide, smr(seg(t, OC.cut, OC.wide)));   // 창문 밖으로 빠지며 전경
   if (t >= T_CTA - .1) return zoomSt(preSt(t, wide), ctaSt(t), smr(seg(t, T_CTA - .1, T_CTA + .7)));   // 다음 입주 자리 빈 창문
   if (t < HOOK_OUT) return hookSt(t);
   if (t >= WIDE_AT) return preSt(t, wide);   // 전경 (재미 포인트가 있으면 그 창문들 쪽으로)
@@ -479,11 +496,12 @@ function camOpen(t, wide){
 // 지금 카메라가 보고 있는 창문 (가까이 볼 때만, 이번 편) → 그 앞을 가리는 동은 잠깐 숨겨요
 function focusAt(t){
   const win = i => ({ P: winWorld(i), d: dongOf(i) });
-  if (t >= ROLL_END - .3) return t >= DUR - .7 ? win(HK.r.i) : null;
+  if (t >= ROLL_END - .3) return !OPC && t >= DUR - .7 ? win(HK.r.i) : null;
   if (t >= Ls.q0) return null;
   if (t >= Ls.mv0) return win(Ls.r.i);
   if (PANO_LEN && t >= P_START + .3) return null;   // 단지 장면 (물러나 있어요)
   for (let k = nH - 2; k >= 0; k--) if (t >= slots[k].mv0) return win(slots[k].r.i);
+  if (OPC) return win(Ls.r.i);
   if (t >= T_CTA) return win(emptyIdx);
   if (funC && t >= WIDE_AT) return { P: funC, d: dongOf(funList[0].i) };
   return win(HK.r.i);
@@ -538,6 +556,8 @@ const el = { cap1: $('cap1'), cap2: $('cap2'), stat: $('stat'), tag: $('tag'), t
   end: $('end'), hint: $('hint'), scrim: $('scrim'), veil: $('veil'), rollHead: $('rollHead'), roll: $('roll'), rollIn: $('rollIn'),
   fun: $('fun'), grow: $('grow'), opened: $('opened'), note1: $('note1'), note2: $('note2'), note3: $('note3'),
   next: $('next'), nextGoal: $('nextGoal'), nextFill: $('nextFill'), nextNum: $('nextNum'),
+  ocard: $('ocard'), ocAv: $('ocAv'), ocId: $('ocId'), ocTx: $('ocTx'), otag: $('otag'), inCap: $('inCap'), linkChip: $('linkChip'), ctaS: $('ctaS'), flash: $('flash'), fade: $('fade'),
+  pCap: $('pCap'), pStamp: $('pStamp'), pChat: $('pChat'), bub1: $('bub1'), bub2: $('bub2'), pPill: $('pPill'), pPillTxt: $('pPillTxt'), note3b: $('note3b'),
   rule1: $('rule1'), rule2: $('rule2'), first: $('first'), cmt: $('cmt'), cmtTxt: $('cmtTxt'), no1: $('no1') };   // 아랫줄은 오픈 편
 const stage = $('stage');
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -566,6 +586,29 @@ let lastTop = 300;   // 마지막 방이 들어갈 칸 위쪽 ("이 방 마음�
 const HOOK_BOT = 1410;
 const growLine = ND > NDprev ? '[' + NDprev + '동 → ' + ND + '동] 🏗️' : '[' + Math.max(...F0) + '층 → ' + Math.max(...FLOORS) + '층] 🏗️';
 const openLine = miles.length ? '[' + miles.map(g => g.name).join('·') + '] 오픈 ' + miles.map(g => goalKind(g.name).emoji).join('') : '';
+// 첫 장면 댓글 카드: 동그란 프로필(팔레트 색) + @아이디 + 댓글 내용 (직업·취미 칸으로 다시 써요 · 원문은 저장소에 없어요)
+const OC_R = !OPEN ? Ls.r : null;
+const OC_LINES = OC_R ? [OC_R.jobL ? '직업: ' + OC_R.jobL + ((OC_R.jobList || [])[0] ? ' ' + OC_R.jobList[0] : '') : '',
+  OC_R.hobL ? OC_R.hobL + ((OC_R.hobList || [])[0] ? ' ' + OC_R.hobList[0] : '') : ''].filter(Boolean) : [];
+const OC_AVS = [['#ff7a45', '#ffc061'], ['#6b4580', '#e07f63'], ['#3f8f63', '#ffd98f'], ['#2c2b66', '#a9c4ff'], ['#e07f63', '#f4ae6e']];
+let ocW = 0, ocH = 0;
+function setOcard(){
+  if (!OC_R) return;
+  const av = OC_AVS[(core ? core.hash('av|' + OC_R.key) : 0) % OC_AVS.length];
+  el.ocAv.style.background = 'linear-gradient(135deg,' + av[0] + ',' + av[1] + ')';
+  el.ocId.textContent = '@' + OC_R.id;
+  el.ocTx.innerHTML = OC_LINES.map(l => '<div>' + esc(l) + '</div>').join('');
+  el.ocard.style.visibility = 'hidden'; el.ocard.style.transform = 'none';
+  const inner = 830 - 78 - 124 - 30 - 8;   // 카드 안 글자 폭
+  fitLine(el.ocId, inner, 44, 24);
+  [...el.ocTx.children].forEach(n => fitLine(n, inner, 68, 34));
+  const fs = Math.min(...[...el.ocTx.children].map(n => parseFloat(n.style.fontSize) || 68));
+  [...el.ocTx.children].forEach(n => { n.style.fontSize = fs + 'px'; });
+  ocW = el.ocard.offsetWidth; ocH = el.ocard.offsetHeight;
+  el.otag.innerHTML = '<b>' + esc(ND > 1 ? unitName(OC_R.i) : unitName(OC_R.i).replace(/^\d+동 /, '')) + '</b>@' + esc(OC_R.id) + '<span class="nim"> 님의 방</span>';
+  el.otag.style.fontSize = '50px';
+  if (el.otag.offsetWidth > 830) el.otag.style.fontSize = Math.max(26, Math.floor(50 * 830 / el.otag.offsetWidth)) + 'px';
+}
 function setCaptions(){
   if (OPEN) {   // 오픈 편 자막
     setCaption(el.cap1, '이 아파트,', '', BIG);
@@ -578,8 +621,19 @@ function setCaptions(){
   }
   const [h1, h2 = ''] = HOOK_TXT.split(/\s*\/\s*/);
   setCaption(el.cap1, h1, h2, BIG, true);                                   // 0초부터 (끝에서 다시)
-  setCaption(el.note1, '마지막에 [내 이름] 나와요 👀', '', SMALL);            // 1.5~3초
-  setCaption(el.end, '댓글에 [직업 / 취미]', '→ 다음 편에 [내 방]', 104, true);   // 3~5초
+  if (OPC) {   // 첫 4초 'comment'
+    setCaption(el.inCap, '내 방에 직접', '[들어갈] 수도 있어요 👀', 104, true);   // 1~2.4초 (방 안)
+    setCaption(el.ctaS, '댓글에 [직업 / 취미] → 다음 편에 [내 방]', '', 54);      // 2.8~4초 (전경, 작게)
+    setOcard();
+  } else {
+    setCaption(el.note1, '마지막에 [내 이름] 나와요 👀', '', SMALL);            // 1.5~3초
+    setCaption(el.end, '댓글에 [직업 / 취미]', '→ 다음 편에 [내 방]', 104, true);   // 3~5초
+  }
+  if (PROMO) {   // 게임 맛보기
+    setCaption(el.pCap, '내 방 직접 꾸미고', '이웃이랑 [수다] 🎨', 104, true);
+    el.pChat.style.top = '1010px';
+  }
+  setCaption(el.note3b, '내 방은 [프로필 링크]에서 🔗', '', 54);
   if (GROW) setCaption(el.grow, '하루 만에', growLine, 112, true);
   if (miles.length) setCaption(el.opened, '하루 만에', openLine, 112, true);
   setCaption(el.note2, '이 방 마음에 들면 ❤️', '', SMALL);
@@ -593,8 +647,14 @@ function setCaptions(){
     el.nextGoal.innerHTML = '🎯 다음 목표: ' + em('[' + nextGoal.at.toLocaleString('ko-KR') + '세대] ' + nextGoal.name);
     fitLine(el.nextGoal, TEXT_W - 70, 48, 28);
   }
-  el.stat.style.top = (300 + el.note1.offsetHeight + 18) + 'px';   // 칩은 작은 자막 바로 아래
+  el.stat.style.top = OPC ? '300px' : (300 + el.note1.offsetHeight + 18) + 'px';   // 칩은 작은 자막 바로 아래 ('comment'는 맨 위)
   setStat(today.length, true);   // 칩 글자 크기는 마지막 숫자로 맞춰요
+  if (OPC) {
+    el.ctaS.style.top = (300 + el.stat.offsetHeight + 22) + 'px';
+    el.linkChip.style.top = (300 + el.inCap.offsetHeight + 24) + 'px';
+  }
+  el.note3b.style.top = (300 + el.note3.offsetHeight + 14) + 'px';
+  if (PROMO) el.pPill.style.top = '1250px';
   hookTop = 300 + el.cap1.offsetHeight + 34;
   lastTop = 300 + el.note2.offsetHeight + 26;
 }

@@ -21,14 +21,14 @@ window.APT_CONFIG = {
 
   // 릴스에서 방을 공개할 주민 인스타 아이디 (최대 3명, 순서대로). 비워두면 이번 편 새 주민 중 친구태그 많은 순
   // 선착순 1호(명단 첫 줄)가 이번 편 새 주민이면 어디에 적어도 마지막(3/3)에 🥇로 나와요. 마지막(3/3) 방이 0초 첫 장면이에요
-  highlight: ['ekqkd_15', 'wereisceieiivv', 'niiqxxl'],
+  highlight: ['iui._.14', 'opp1010p', 'jjimyuhu'],
 
   // 이번 편 새 주민 → "오늘 입주 ○명" 칩 · 반짝이는 창문 · 마지막 명단 · 🥇 1호 · 단지가 쑥쑥 올라가는 장면. 편마다 새로 적어요
   //   날짜(YYYY-MM-DD) = 그 날짜부터 입주한 주민 (비워두면 가장 최근 입주일 하루만)
   //   아이디 = 명단에서 그 주민부터 아래 전부 (지난 편 주민과 입주일이 겹칠 때: 이번 편 첫 주민 아이디를 적어요)
-  newFrom: 'chocobi.love_9',
+  newFrom: '2026-12-07',
 
-  // 릴스 첫 자막 (0초부터 보여요): / 는 줄 바꿈, [ ]는 노란 글씨, {day} = ○일차, {n} = 총 입주민 수. 비워두면 "댓글 한 줄이면 / 내 방이 생겨요"
+  // 릴스 첫 자막 — reel.opener 가 'numbers' 일 때만 써요: / 는 줄 바꿈, [ ]는 노란 글씨, {day} = ○일차, {n} = 총 입주민 수. 비워두면 "댓글 한 줄이면 / 내 방이 생겨요"
   hook: '{day}일 만에 [{n}명] 입주 🏢 / 고삐 풀린 [망아지]까지 🐴',
 
   // 재미 포인트 (비워두면 없음): 직업·취미에 who 가 든 주민 수가 {n} 에 들어가고, 그 집 창문이 금테로 반짝여요. [ ]는 노란 글씨, / 는 줄 바꿈
@@ -47,13 +47,20 @@ window.APT_CONFIG = {
     '9i.yen1': ['kitsch'],
     cxan_6in: ['plush'], hxr1n15: ['plush'], so_yuj: ['plush'], juah_0904: ['plush'], '_s1y.xxn': ['plush'], cnar1m: ['plush'],
     'y.2uxnn': ['plush'], 'sjdj.f2': ['plush'], 'a.9so1_': ['plush'], 'lee.soyul0819': ['plush'], s0y1_33: ['plush'], k_yej1: ['plush'],
-    jsusu84740197: ['plush'], axuzrm: ['plush'], sings_ongi: ['plush'], jis09_13: ['plush'], bxhkuo: ['plush']
+    jsusu84740197: ['plush'], axuzrm: ['plush'], sings_ongi: ['plush'], jis09_13: ['plush'], bxhkuo: ['plush'],
+    // 4일차 편
+    'uu.jxu': ['ribbon'], dontlet_world_change_yoursmile: ['plush'], shu031236: ['plush'], iiyui566: ['plush'], '_r.ur1x': ['plush'], only_your42: ['kitsch']
   },
 
   // 릴스 장면 단지: 한 동 = 최대 20층 × 한 층 5세대. 처음엔 1동이 주민 수에 맞게 낮게 시작해서
   // 주민이 늘면 층이 올라가고, 꽉 차면 다음 동이 지어져요 (불 켜진 창이 늘 절반 이상)
   // useCustomRooms: true 면 릴스에도 주민이 게임에서 꾸민 방이 나와요 (기본 false = 댓글로 지어 준 원래 방)
-  reel: { floors: 20, perFloor: 5, useCustomRooms: false },
+  //   opener = 첫 4초 모양 (한 편에 하나만 바꿔서 비교해요)
+  //     'comment' (기본) = 댓글 카드 → 그 사람 방이 뽁 → 방 안으로 쑥 → 창문 밖으로 단지 전경
+  //     'room' = 예전처럼 마지막 주인공 방부터 (자막은 hook2) · 'numbers' = 예전처럼 방부터 + 숫자 자막(hook)
+  //   hook2 = 'comment'·'room' 첫 자막 (/ 는 줄 바꿈, [ ]는 노란 글씨)
+  //   gamePromo = 2/3과 3/3 사이 1.6초 '게임 맛보기' (✅ 인증 → 🎨 꾸미기 → 💬 수다) · promoOnline = 맛보기 '🟢 지금 ○명' 숫자 (비우면 '🟢 지금 접속 중')
+  reel: { floors: 20, perFloor: 5, useCustomRooms: false, opener: 'comment', hook2: '댓글 한 줄 썼더니 / [이런 방]이 생겼어요', gamePromo: true, promoOnline: '' },
 
   // 동네 수다(채팅) · 내 방 인증 · 내 방 꾸미기 · 👤 간단 계정 · 🟢 온라인 표시 — Supabase 무료 프로젝트 (README의 'Supabase 만들기' 참고)
   //   url = Project URL (https://○○○.supabase.co), anonKey = anon public 키. 둘 다 비어 있으면 이 기능들은 숨고 게임은 지금처럼 돌아요
