@@ -54,7 +54,7 @@ export function createAccount({ net, byKey, G, hooks }){
   }
   async function refresh(){ const s = await net.status(); if (s && !s.offline) hooks.status(s); return s; }
   const v2 = () => !!(st && st.v === 2);
-  const unitOf = h => { const r = h && byKey.get(h); return r ? G.unitName(r.i) : ''; };
+  const unitOf = h => { if (h === 'lanseon.apt') return '관리사무소장실'; const r = h && byKey.get(h); return r ? G.unitName(r.i) : ''; };
   function renderBtn(){
     const b = $('acctBtn'); if (!b) return;
     b.hidden = !v2();
@@ -362,7 +362,7 @@ export function createAccount({ net, byKey, G, hooks }){
       case 'aLogout': logout(); return true;
       case 'aDelete': remove(b); return true;
       case 'aLink': closeSheet(true); hooks.verify(); return true;
-      case 'aMyRoom': { const r = st && st.handle && byKey.get(st.handle); closeSheet(true); if (r) hooks.openResident(r); return true; }
+      case 'aMyRoom': { const h = st && st.handle, r = h && byKey.get(h); closeSheet(true); if (r) hooks.openResident(r); else if (h === 'lanseon.apt' && hooks.openOffice) hooks.openOffice(); return true; }
     }
     return false;
   }

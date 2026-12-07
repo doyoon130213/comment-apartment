@@ -721,6 +721,7 @@ async function boot(){
       status: st => statusAll(st),
       verify: () => social.startVerify(),
       openResident: r => openResident(r),
+      openOffice: () => { const o = places.list.find(q => q.kind === 'office'); if (o) { if (mode !== 'explore') setMode('explore'); enterPlace(o); } },
       blocked: () => online.blocked()
     } });
     online = createOnline({ net, CFG, scene, rig, complex, G, residents, byKey, places, hooks: {
