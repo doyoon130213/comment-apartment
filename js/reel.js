@@ -937,7 +937,7 @@ function epText(t){
   el.veil.style.opacity = (smr(seg(t, ROLL0 - .2, ROLL0 + .25)) * (1 - smr(seg(t, ROLL_END - .1, ROLL_END + .45)))).toFixed(3);
   const rhA = fadeWin(t, ROLL0 + .04, ROLL_END - .5, .25, .2);
   show(el.rollHead, rhA, 24);
-  const rA = fadeWin(t, ROLL0 + .04, ROLL_END + .1, .25, .3);
+  const rA = fadeWin(t, ROLL0 + .04, ROLL_END - .12, .25, .3);   // 명단은 마지막 자막(프로필 링크)이 나오기 전에 다 걷혀요 (겹치지 않게)
   if (rA <= .001) hideEl(el.roll);
   else { el.roll.style.visibility = 'visible'; el.roll.style.opacity = rA.toFixed(3); el.rollIn.style.transform = 'translateY(' + rollY(t).toFixed(1) + 'px)'; }
   const s3 = fadeWin(t, ROLL_END - .48, DUR - .32, .2, .15);

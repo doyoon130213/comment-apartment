@@ -187,15 +187,17 @@ const PROPS = {
     K.b(C.pale, .015, .015, .38, .25, .63, .45, 0, .5, .3); K.b(C.pale, .015, .015, .38, .35, .63, .4, 0, .2, .2);
     return 'floor';
   },
-  dog(K){
+  dog(K, v){   // v = 털 색 (강아지 가득한 방의 다른 강아지들 · 밥그릇은 첫 강아지만)
+    const fur = { cream: C.cream, brown: C.brown, gray: C.gray, pale: C.pale, peach: C.peach }[v] || C.mold;
+    const ear = fur === C.brown ? C.dark : C.brown, col = { cream: C.blue, brown: C.gold, gray: C.coral, pale: C.lg, peach: C.plum }[v] || C.orange;
     const s = K.sub(0, 0, 0, 0, -.3);
-    s.s(C.mold, .22, 0, .32, 0, 1.4, .9, .85);
-    [[-.18, -.09], [-.18, .09], [.17, -.09], [.17, .09]].forEach(([x, z]) => s.b(C.mold, .075, .22, .075, x, .11, z));
-    s.s(C.mold, .15, .32, .5, 0); s.b(C.mold, .14, .09, .12, .45, .46, 0); s.s(C.dark, .028, .52, .48, 0);
-    s.b(C.brown, .05, .15, .09, .28, .52, -.13, .3); s.b(C.brown, .05, .15, .09, .28, .52, .13, -.3);
+    s.s(fur, .22, 0, .32, 0, 1.4, .9, .85);
+    [[-.18, -.09], [-.18, .09], [.17, -.09], [.17, .09]].forEach(([x, z]) => s.b(fur, .075, .22, .075, x, .11, z));
+    s.s(fur, .15, .32, .5, 0); s.b(fur, .14, .09, .12, .45, .46, 0); s.s(C.dark, .028, .52, .48, 0);
+    s.b(ear, .05, .15, .09, .28, .52, -.13, .3); s.b(ear, .05, .15, .09, .28, .52, .13, -.3);
     s.s(C.dark, .02, .4, .54, -.07); s.s(C.dark, .02, .4, .54, .07);
-    s.k(C.mold, .035, .18, -.33, .44, 0, 0, 0, .9); s.t(C.orange, .085, .02, .26, .4, 0, 0, HP, 0);
-    K.ct(C.orange, .11, .09, .07, .1, .035, .42, 0, 0, 0, 12); K.c(C.brown, .09, .01, .1, .072, .42);
+    s.k(fur, .035, .18, -.33, .44, 0, 0, 0, .9); s.t(col, .085, .02, .26, .4, 0, 0, HP, 0);
+    if (!v) { K.ct(C.orange, .11, .09, .07, .1, .035, .42, 0, 0, 0, 12); K.c(C.brown, .09, .01, .1, .072, .42); }
     return 'floor';
   },
   telescope(K){
@@ -215,13 +217,24 @@ const PROPS = {
     K.ct(C.coral, .05, .04, .06, .3, .03, .05); K.s(C.cream, .05, .3, .08, .05, 1, .8, 1); K.s(C.orange, .015, .3, .12, .05);
     return 'desk';
   },
-  cooking(K){
+  cooking(K, v){
     K.b(C.mold, .9, .84, .5, 0, .42, 0); K.b(C.gray, .94, .04, .54, 0, .86, 0);
     K.b(C.dark, .5, .02, .38, -.1, .89, 0); K.b(C.dark, .2, .03, .01, -.25, .6, .256); K.b(C.dark, .2, .03, .01, .2, .6, .256);
     K.c(C.lilac, .13, .17, -.2, .98, 0, 0, 0, 0, 12); K.c(C.gray, .135, .02, -.2, 1.07, 0, 0, 0, 0, 12); K.s(C.dark, .02, -.2, 1.09, 0);
     K.c(C.dark, .12, .03, .13, .91, .04, 0, 0, 0, 12); K.b(C.dark, .2, .02, .03, .33, .915, .04);
-    K.c(C.cream, .06, .012, .13, .93, .04); K.s(C.gold, .025, .13, .94, .04, 1, .6, 1);
-    K.s(C.cream, .045, -.2, 1.18, 0); K.s(C.cream, .035, -.16, 1.27, .03); K.s(C.cream, .025, -.22, 1.34, .01);
+    if (v === 'burnt') {   // 맨날 망하는 요리: 까맣게 탄 프라이팬 + 불꽃 + 시커먼 연기 뭉게뭉게
+      K.c(C.dark, .075, .02, .13, .935, .04); K.s(C.dark, .03, .1, .95, .02); K.s(C.dark, .025, .16, .95, .07);
+      [[-.02, .1], [.27, .1], [.13, .19], [.13, -.1]].forEach(([x, z], i) => { K.k(C.orange, .045, .13, x, .96, z, 0, 0, 0, 6); if (i % 2) K.k('*' + C.gold, .025, .08, x, .95, z, 0, 0, 0, 6); });
+      // 연기: 위로 갈수록 크고 옅게 퍼지는 뭉게구름 (구 3개씩)
+      [[.13, 1.1, .04, .08, C.dark], [.1, 1.32, .06, .12, C.dark], [.18, 1.6, .1, .16, C.gray], [.08, 1.92, .14, .2, C.gray], [.22, 2.22, .2, .22, C.mold]]
+        .forEach(([x, y, z, r, c], i) => { const a = i * 1.3; K.s(c, r, x, y, z, 1.2, .8, 1.1, 0, 0, 0, 1);
+          K.s(c, r * .75, x + Math.cos(a) * r, y + r * .2, z + Math.sin(a) * r * .8, 1, .85, 1, 0, 0, 0, 1);
+          K.s(c, r * .7, x - Math.cos(a) * r * .9, y + r * .35, z - Math.sin(a) * r * .7, 1, .85, 1, 0, 0, 0, 1); });
+      K.s(C.cream, .035, -.2, 1.18, 0);
+    } else {
+      K.c(C.cream, .06, .012, .13, .93, .04); K.s(C.gold, .025, .13, .94, .04, 1, .6, 1);
+      K.s(C.cream, .045, -.2, 1.18, 0); K.s(C.cream, .035, -.16, 1.27, .03); K.s(C.cream, .025, -.22, 1.34, .01);
+    }
     return 'floor';
   },
   tv(K){
@@ -662,7 +675,10 @@ export function propFor(emoji, isJob){
   if (isJob) { const j = Object.entries(JOB_ONLY).find(([k]) => clean(k) === e); if (j) return j[1]; }
   return MAPC[e] || null;
 }
-const PROP_SCALE = { pony: 1.35, mintchoco: 1.6 };   // 방 안에서 주인공처럼 보이게 조금 크게
+const PROP_SCALE = { pony: 1.35, mintchoco: 1.6 };
+// '가득'이면 여러 개 놓는 소품 → 더 놓을 때 쓸 변형 (털 색 · 화분 종류)
+const MANY = { dog: ['cream', 'brown', 'gray', 'pale', 'peach'], cat: [undefined], plant: [undefined, 'wheat'], flowers: [undefined] };
+const BURNT = /망하|망한|망친|망함|태우|태운|태워|탄다|탔|불\s?내/;   // 요리가 맨날 망하면 → 탄 프라이팬 + 연기   // 방 안에서 주인공처럼 보이게 조금 크게
 export function makeProp(name, variant){
   const g = new THREE.Group();
   const place = PROPS[name](kit(g), variant);
@@ -800,7 +816,7 @@ export function buildRoom(r, rand, custom = null){
     sh.s(C.lg, .08, .25, .1, .1); sh.c(C.coral, .06, .1, .25, .07, .1); }
 
   // 직업·취미 소품
-  const want = [];
+  const want = [], many = [];
   const findProp = (list, isJob) => { for (const e of list || []) { const p = propFor(e, isJob); if (p) return { p, e }; } return null; };
   const jp = findProp(r.jobList, true), hp = findProp(r.hobList, false);
   const frames = [];
@@ -819,7 +835,10 @@ export function buildRoom(r, rand, custom = null){
   want.forEach(w => {
     if (w.p[0] === 'dino') { dinoInBed(bed, bedSide, bedK, /마라탕|마라/.test(r.jobL + ' ' + r.hobL) ? 'mala' : 'tangerine'); return; }
     if (cu) { base.props.push(null); return; }   // 꾸민 방은 아래에서 고른 소품만 놓아요 (원래 소품 자리는 꾸미기 처음 모습에만)
-    const obj = makeProp(w.p[0], w.p[1]);
+    const txt = w.who === 'job' ? r.jobL : w.who === 'hob' ? r.hobL : r.jobL + ' ' + r.hobL;
+    const burnt = w.p[0] === 'cooking' && BURNT.test(txt);
+    const obj = makeProp(w.p[0], burnt ? 'burnt' : w.p[1]);
+    if (MANY[w.p[0]] && /가득|천국|부자|많은/.test(txt)) many.push(w);
     if (obj.userData.place === 'desk' && deskSlot < 2) {
       const [dx, dz] = deskSpots[deskSlot++];
       obj.position.set(dx, .79, dz); desk.g.add(obj);
@@ -831,6 +850,28 @@ export function buildRoom(r, rand, custom = null){
     }
     note(obj, w.p[0] + (w.p[1] ? ':' + w.p[1] : ''));
   });
+  // '강아지 가득한 방' 처럼 '가득'이면 같은 소품을 여러 개 (빈 바닥 자리에 · 주사위는 안 굴려요 → 다른 집 방은 그대로)
+  if (many.length && !cu) {
+    const near = (a, b, d) => Math.hypot(a[0] - b[0], a[1] - b[1]) < d;
+    const bedW = Math.abs(Math.sin(L.bed[2])) > .5 ? [1.05, .7] : [.7, 1.05];
+    const busy = ([x, z]) => (Math.abs(x - L.bed[0]) < bedW[0] && Math.abs(z - L.bed[1]) < bedW[1]) || near([x, z], L.desk, 1.05) || near([x, z], L.lamp, .4)
+      || near([x, z], L.hob, .6) || near([x, z], L.jobFloor, .6);
+    const free = [];
+    for (let x = -1.55; x <= 1.56; x += .45) for (let z = -1.55; z <= 1.56; z += .45) if (!busy([x, z])) free.push([+x.toFixed(2), +z.toFixed(2)]);
+    const got = [];   // 서로 멀리 떨어진 자리부터 (방 가운데 쪽 먼저)
+    while (got.length < 5 && free.length) {
+      let bi = 0, bs = -1;
+      free.forEach((f, i) => { const d = got.length ? Math.min(...got.map(g => Math.hypot(f[0] - g[0], f[1] - g[1]))) : 3 - Math.hypot(f[0] - .2, f[1] - .2); if (d > bs) { bs = d; bi = i; } });
+      if (got.length && bs < .55) break;
+      got.push(free.splice(bi, 1)[0]);
+    }
+    const w = many[0], vars = MANY[w.p[0]];
+    got.forEach(([x, z], i) => {
+      const obj = makeProp(w.p[0], vars[i % vars.length]);
+      place(obj, x, 0, z, 0); obj.rotation.y = 1.1 + i * 1.7; obj.scale.multiplyScalar(.78 + (i % 3) * .07);
+      if (base.props.filter(Boolean).length < 8) note(obj, w.p[0]);
+    });
+  }
   base.props = base.props.filter(Boolean);
   // 꾸민 방 소품: 고른 자리(방 기준 x·z)에. 책상·침대 위에 놓인 작은 소품은 그 위로, 바닥에 놓인 작은 소품은 작은 받침대 위에
   const placed = [];
