@@ -110,6 +110,8 @@ export function createOnline({ net, CFG, scene, rig, complex, G, residents, byKe
       if (e && [e.x, e.y, e.z, e.yaw].every(num)) Object.assign(o, { rx: r1(clamp(e.x, -3, 7)), ry: r1(clamp(e.y, 0, 5)), rz: r1(clamp(e.z, -3, 7)), ra: r1(Math.atan2(Math.sin(e.yaw), Math.cos(e.yaw))) });
       return o;
     }
+    const sw = m === 'street' && hooks.street ? hooks.street() : null;   // 🚶 단지 걷는 중 → 내 발 자리
+    if (sw && num(sw.x) && num(sw.z)) return { v: 1, n: a.nick, p: pass.pass, m: 'look', x: r1(sw.x), z: r1(sw.z) };
     const d = m === 'inside' && hooks.shop ? hooks.shop() : null;   // 편의점 안 → 편의점 문 앞
     const g = d && num(d.x) && num(d.z) ? d : ground();
     return { v: 1, n: a.nick, p: pass.pass, m: m === 'game' ? 'game' : m === 'inside' ? 'shop' : m === 'home' ? 'home' : 'look', x: r1(g.x), z: r1(g.z) };
@@ -327,14 +329,15 @@ export function createOnline({ net, CFG, scene, rig, complex, G, residents, byKe
   }
   const M = new THREE.Matrix4(), B = new THREE.Matrix4(), Q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), S = new THREE.Vector3(), V = new THREE.Vector3();
   let shown = [];   // 이번에 그린 사람 [{ P, s, top(화면 위치) }]
-  const visibleMode = m => m === 'explore' || m === 'home' || m === 'toRoom' || m === 'move';
+  const visibleMode = m => m === 'explore' || m === 'home' || m === 'toRoom' || m === 'move' || m === 'street';
   function draw(nowS, dt){
     const mode = hooks.mode();
     const on = enabled && visibleMode(mode) && people.size > 0;
     let moving = false;
     if (!on) { if (SPH.count || CONE.count || SHADOW.count) { SPH.count = CONE.count = SHADOW.count = 0; moving = true; } shown = []; return moving; }
-    const T = rig.controls.target, ppm = rig.pxPerM(), az = rig.state().az;
-    const list = [...people.values()].sort((a, b) => Math.hypot(a.to.x - T.x, a.to.z - T.z) - Math.hypot(b.to.x - T.x, b.to.z - T.z)).slice(0, MAX);
+    const sw = mode === 'street' && hooks.street ? hooks.street() : null;   // 🚶 걷는 중: 사람 크기 그대로 · 나를 봐요
+    const T = sw ? { x: sw.x, z: sw.z } : rig.controls.target, ppm = rig.pxPerM(), az = sw ? sw.az : rig.state().az;
+    const list = [...people.values()].filter(P => !(sw && P.room)).sort((a, b) => Math.hypot(a.to.x - T.x, a.to.z - T.z) - Math.hypot(b.to.x - T.x, b.to.z - T.z)).slice(0, MAX);
     let ns = 0, nc = 0, nd = 0;
     Q.setFromAxisAngle(Y, az);
     shown = [];
@@ -346,7 +349,7 @@ export function createOnline({ net, CFG, scene, rig, complex, G, residents, byKe
       if (grow < 1) moving = true;
       const pop = grow < 1 ? 1 + Math.sin(grow * Math.PI) * .25 : 1;
       // 화면에서 손가락 하나만큼 (땅 위 캐릭터) · 창문 앞 캐릭터는 층 높이를 크게 넘지 않게
-      const s = (P.room ? clamp(22 / ppm, .5, 1.3) : clamp(38 / ppm, .45, 2.8)) * pop * grow;
+      const s = (sw ? (P.room ? .3 : .34) : P.room ? clamp(22 / ppm, .5, 1.3) : clamp(38 / ppm, .45, 2.8)) * pop * grow;
       const hopY = d > .02 ? Math.abs(Math.sin(P.hop)) * .14 * s : 0;
       V.set(P.pos.x, P.pos.y + hopY, P.pos.z);
       B.compose(V, Q, S.set(s, s, s));
@@ -354,7 +357,7 @@ export function createOnline({ net, CFG, scene, rig, complex, G, residents, byKe
       parts.sph.forEach(p => { if (ns >= SPH.instanceMatrix.count) return; M.multiplyMatrices(B, p.m); SPH.setMatrixAt(ns, M); SPH.setColorAt(ns, p.col); ns++; });
       parts.cone.forEach(p => { if (nc >= CONE.instanceMatrix.count) return; M.multiplyMatrices(B, p.m); CONE.setMatrixAt(nc, M); CONE.setColorAt(nc, p.col); nc++; });
       if (!P.room) { M.compose(V.set(P.pos.x, .025, P.pos.z), Q.identity(), S.set(s * .36, 1, s * .3)); SHADOW.setMatrixAt(nd++, M); Q.setFromAxisAngle(Y, az); }
-      shown.push({ P, s, top: rig.toScreen(V.set(P.pos.x, P.pos.y + 1.22 * s, P.pos.z)), mid: rig.toScreen(V.set(P.pos.x, P.pos.y + .55 * s, P.pos.z)), at: new THREE.Vector3(P.pos.x, P.pos.y + 1.0 * s, P.pos.z) });
+      if (!sw) shown.push({ P, s, top: rig.toScreen(V.set(P.pos.x, P.pos.y + 1.22 * s, P.pos.z)), mid: rig.toScreen(V.set(P.pos.x, P.pos.y + .55 * s, P.pos.z)), at: new THREE.Vector3(P.pos.x, P.pos.y + 1.0 * s, P.pos.z) });
     });
     SPH.count = ns; CONE.count = nc; SHADOW.count = nd;
     SPH.instanceMatrix.needsUpdate = CONE.instanceMatrix.needsUpdate = SHADOW.instanceMatrix.needsUpdate = true;

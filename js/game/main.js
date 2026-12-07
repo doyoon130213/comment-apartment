@@ -19,6 +19,7 @@ import { buildRoomSet, fillTag, fitTag } from './myroom.js';
 import { buildHouseSet, toHouse } from './house.js';
 import { createCoins } from './coins.js';
 import { createWalk } from './walk.js';
+import { createStreet } from './street.js';
 import { buildShopSet } from './shop.js';
 import { guardPass, gradePass, makeEnv } from './post.js';
 import { goalKind } from '../world/facility.js';
@@ -98,6 +99,7 @@ async function boot(){
   const rp = composer.passes[0];   // 단지 ↔ 실내 (방·편의점) 장면을 바꿔 그려요
   const stage = createStage({ renderer, canvas, labels: $('ihs') });
   const walk = createWalk({ stage, el: $('joy') });   // 🕹️ 집 안 걷기 (집 무대에서 👀 방 안으로)
+  const street = createStreet({ canvas, complex, places, G, L });   // 🚶 단지 걷기 (땅 위 내 눈높이)
   // 실내 전용 화면 다듬기: 잘못된 픽셀 지우기(번짐 전) → 비네트·색감(번짐 뒤)
   const guard = guardPass(), grade = gradePass();
   composer.insertPass(guard, 1); composer.insertPass(grade, 3);
@@ -123,7 +125,7 @@ async function boot(){
     const ws = wideState(AZ0);
     wideH = ws.H; rig.setScale(ws.H, ws.H * 1.7);   // 전경보다 1.7배까지 멀리, 창문이 손가락보다 클 때까지 가까이
     minimap.resize(); mapDirty = true;
-    stage.resize(W, H);
+    stage.resize(W, H); street.resize(W, H);
     if (mode === 'room') stage.setArea(roomArea(), true); else if (mode === 'inside') stage.setArea(insideArea(), true);
     if (mode === 'home') startPano(rig.state().az);   // 돌던 방향 그대로 이어서
     if (mode === 'game') runner.layout();
@@ -246,11 +248,12 @@ async function boot(){
     document.body.dataset.mode = m;
     if (m === 'room' || m === 'inside') sndIcon();
     rig.setMode(m === 'explore' ? 'free' : m === 'home' ? 'pano' : 'locked');
-    document.querySelectorAll('#menu button').forEach(b => b.classList.toggle('on', ((m === 'explore' || m === 'inside') && b.dataset.tab === 'explore') || ((m === 'room' || m === 'toRoom') && b.dataset.tab === 'find') || (m === 'game' && b.dataset.tab === 'games')));
+    document.querySelectorAll('#menu button').forEach(b => b.classList.toggle('on', ((m === 'explore' || m === 'inside' || m === 'street') && b.dataset.tab === 'explore') || ((m === 'room' || m === 'toRoom') && b.dataset.tab === 'find') || (m === 'game' && b.dataset.tab === 'games')));
     mapDirty = true; needs = true;
   }
   function goHome(){ setMode('home'); startPano(); }
   function goExplore(){
+    if (mode === 'street') { leaveStreet(); return; }
     if (mode === 'room' || mode === 'toRoom') { leaveRoom(); return; }
     if (mode === 'inside') { leaveInside(); return; }
     if (mode === 'explore' || mode === 'move') return;
@@ -300,7 +303,7 @@ async function boot(){
   function exitInteriorNow(){
     if (social) social.leaveRoom();
     if (stage.set && (stage.set === shopSet || stage.set === officeSet)) stage.detach(); else stage.hide();
-    roomR = null; insidePlace = null; roomPrev = null; setURL(null); setLook(false);
+    roomR = null; insidePlace = null; roomPrev = null; streetBack = null; setURL(null); setLook(false);
     fadeEl.style.transition = 'none'; fadeEl.style.opacity = '0';
     if (mode !== 'explore') { setMode('explore'); rig.apply(wideState(AZ0)); }
   }
@@ -330,6 +333,17 @@ async function boot(){
       if (after) after();
       return;
     }
+    if (mode === 'street') {   // 걷다가 창문으로: 창문 빛으로 덮었다가 바로 방
+      await fade(1, .32, 'warm');
+      street.exit(); walk.setTarget(stage); document.body.classList.remove('walk');
+      roomPrev = wideState(AZ0);
+      const c = await customP;
+      await mountRoom(r, true, c);
+      fade(0, .55);
+      if (after) setTimeout(after, 900);
+      return;
+    }
+    streetBack = null;
     if (mode !== 'toRoom') roomPrev = mode === 'explore' && !rig.flying() ? rig.state() : wideState(AZ0);   // 방을 닫으면 돌아올 시점
     setMode('toRoom');
     complex.flash(r.i);
@@ -354,6 +368,11 @@ async function boot(){
     setMode('move');
     await fade(1, .24, 'navy');
     stage.hide(); roomR = null; setLook(false);
+    if (streetBack) {   // 걷다가 들어온 방 → 그 길로 돌아가요
+      const ps = streetBack; streetBack = null;
+      street.enter(ps, nowS()); setMode('street'); document.body.classList.add('walk'); walk.setTarget(street); nearPlace = undefined;
+      setURL(null); await nextFrame(); fade(0, .45); return;
+    }
     setMode('explore');
     const ins = insets(), back = roomPrev || wideState(AZ0);
     if (r && !r.model) rig.apply(rig.focus(G.winWorld(r.i), W / 2, ins.top + (ins.bottom - ins.top) * .38, .3, back.az));
@@ -363,6 +382,67 @@ async function boot(){
     await nextFrame();
     fade(0, .5);
   }
+  /* ---------- 🚶 단지 걷기 (1인칭) ---------- */
+  let streetBack = null;   // 걷다가 창문으로 들어간 방에서 나오면 그 자리로
+  function myDong(){ const h = social && social.me && social.me().handle, r = h ? byKey.get(h) : null; return r ? { d: G.dongOf(r.i), i: r.i } : null; }
+  async function enterStreet(pose){
+    if (mode === 'game' || mode === 'street') return;
+    closeSheet(true);
+    if (stage.on || mode === 'toRoom' || mode === 'inside') exitInteriorNow();
+    await fade(1, .3, 'pale');
+    if (!pose) {   // 지금 보던 곳에서 가까운 동 앞 (내 집이 있으면 우리 동 앞)
+      const me = myDong(), T = rig.controls.target;
+      if (me) pose = street.frontOf(me.d, me.i);
+      else { let best = 0, bd = 1e9; for (let d = 0; d < complex.ND; d++) { const p = G.dongPos(d), dd = Math.hypot(p.x - T.x, p.z - T.z); if (dd < bd) { bd = dd; best = d; } } pose = street.frontOf(best); }
+    }
+    street.enter(pose, nowS());
+    setMode('street');
+    document.body.classList.add('walk');
+    walk.setTarget(street);
+    $('stHint').textContent = touchUI ? '🕹️ 동그라미로 걷기 · 끌어서 둘러보기 · 창문을 눌러 보세요' : '🕹️ W A S D 로 걷기 · 끌어서 둘러보기 · 창문을 눌러 보세요';
+    nearPlace = undefined;
+    await nextFrame();
+    fade(0, .5);
+  }
+  async function leaveStreet(toWide = false){
+    if (mode !== 'street') return;
+    const ps = street.pose();
+    setMode('move');
+    await fade(1, .26, 'navy');
+    street.exit(); walk.setTarget(stage); document.body.classList.remove('walk'); streetBack = null;
+    setMode('explore');
+    const ins = insets(), az = rig.state().az;
+    rig.apply(toWide ? wideState(AZ0) : rig.focus(new THREE.Vector3(ps.x, 0, ps.z), W / 2, (ins.top + ins.bottom) / 2, 2.2, Math.abs(wrapPi(az)) > 80 * deg ? AZ0 : az));
+    if (!toWide) rig.flyTo(rig.focus(new THREE.Vector3(ps.x, 0, ps.z), W / 2, (ins.top + ins.bottom) / 2, Math.min(wideH, 6), rig.state().az), .9);
+    await nextFrame();
+    fade(0, .45);
+  }
+  // 걷다가 가까워진 장소 → 아래 버튼
+  let nearPlace;
+  function streetNear(){
+    const p = street.near();
+    if (p === nearPlace) return;
+    nearPlace = p;
+    const b = $('stNear');
+    b.hidden = !p;
+    if (p) { b.dataset.place = p.id; b.innerHTML = (canEnter(p) ? '🚪 ' : '📍 ') + esc(p.name) + ' <b>' + (canEnter(p) ? '들어가기' : gameAt(p.kind) ? '게임 하기' : '보기') + '</b>'; }
+  }
+  function streetTap(x, y){
+    if (!street.tapped()) return;
+    if (online) { /* 걷는 중엔 캐릭터 이름표가 없어요 */ }
+    const ray = street.ray(x, y), hit = complex.pick(ray), ph = places.pick(ray);
+    if (ph && ph.dist < 6 && (!hit || ph.dist < hit.dist)) { openNearPlace(ph.place); return; }
+    if (!hit || hit.dist > 9 || hit.i < 0) { if (hit && hit.dist <= 9) toast('창문을 눌러 보세요 · 불 켜진 집은 들어가 볼 수 있어요', 1800); return; }
+    if (hit.i < N) { streetBack = street.pose(); openResident(residents[hit.i]); }
+    else showVacancy(hit.i);
+  }
+  async function openNearPlace(p){
+    if (!p) return;
+    if (canEnter(p)) { streetBack = null; await leaveStreetNow(); enterPlace(p); return; }
+    await leaveStreetNow();
+    openPlace(p);
+  }
+  async function leaveStreetNow(){ if (mode !== 'street') return; street.exit(); walk.setTarget(stage); document.body.classList.remove('walk'); setMode('explore'); rig.apply(wideState(AZ0)); }
   async function openModelHouse(){
     if (!social || mode === 'game') return;
     closeSheet(true);
@@ -610,6 +690,9 @@ async function boot(){
       case 'apply': showSheet('sheet', applyHTML()); break;
       case 'chat': if (social) social.openChat(); break;
       case 'wide': rig.flyTo(wideState(AZ0)); break;
+      case 'street': enterStreet(); break;
+      case 'stOut': leaveStreet(); break;
+      case 'stNear': if (nearPlace) openNearPlace(nearPlace); break;
       case 'prev': case 'next': { const r = roomR, n = r && neighbor(r.i, b.dataset.act === 'prev' ? -1 : 1); if (n && mode === 'room') openResident(n); break; }
       case 'share': shareRoom(); break;
       case 'back': if (mode === 'inside') leaveInside(); else leaveRoom(); break;
@@ -644,6 +727,7 @@ async function boot(){
   canvas.addEventListener('click', e => { if (tapAt && performance.now() - tapAt < 700) { tapAt = 0; onTap(e.clientX, e.clientY); } });
   function onTap(x, y){
     if (freeGame()) { runner.tap(x, y); return; }
+    if (mode === 'street') { streetTap(x, y); return; }
     if (mode === 'room' && social && social.decorActive()) { social.decorTap(x, y); return; }   // 꾸미는 중: 소품 고르기·옮기기
     if ((mode === 'room' || mode === 'inside') && stage.on) { stage.tap(x, y); return; }
     if (mode !== 'explore' || rig.flying()) return;
@@ -659,7 +743,7 @@ async function boot(){
   }
   window.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
-    if (sheetOpen()) closeSheet(); else if (mode === 'room' && social && social.decorActive()) social.cancelDecor(); else if (mode === 'room') { if (stage.looking()) toggleLook(); else leaveRoom(); } else if (mode === 'inside') leaveInside(); else if (mode === 'game') runner.pause();
+    if (sheetOpen()) closeSheet(); else if (mode === 'street') leaveStreet(); else if (mode === 'room' && social && social.decorActive()) social.cancelDecor(); else if (mode === 'room') { if (stage.looking()) toggleLook(); else leaveRoom(); } else if (mode === 'inside') leaveInside(); else if (mode === 'game') runner.pause();
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'game') runner.pause(); });   // 다른 앱으로 가면 저절로 멈춰요
   document.addEventListener('gesturestart', e => e.preventDefault());   // 아이폰: 화면 전체가 확대되지 않게
@@ -684,10 +768,10 @@ async function boot(){
       if (stage.takeShadow()) renderer.shadowMap.needsUpdate = true;
       guard.enabled = true; grade.enabled = true; grade.uniforms.aspect.value = W / H; grade.uniforms.amount.value = stage.set.grade ?? 1;
     } else {
-      rp.scene = scene; rp.camera = rig.cam;
+      rp.scene = scene; rp.camera = mode === 'street' ? street.cam : rig.cam;
       guard.enabled = false; grade.enabled = false;
       renderer.toneMapping = THREE.NoToneMapping; renderer.toneMappingExposure = 1;   // 단지는 릴스와 똑같은 색
-      bloom.strength = bloomFor(N, complex.winTotal, Math.pow(clamp(rig.H0 / rig.cam.zoom / wideH, .12, 1), .7));
+      bloom.strength = bloomFor(N, complex.winTotal, mode === 'street' ? .35 : Math.pow(clamp(rig.H0 / rig.cam.zoom / wideH, .12, 1), .7));
       bloom.radius = .55; bloom.threshold = .95;
     }
     renderer.info.reset();
@@ -700,6 +784,7 @@ async function boot(){
     let active = rig.tick(t);
     if (stage.on && mode === 'room' && stage.set !== peopleSet) { peopleSet = stage.set; if (stage.set.setPeople) stage.set.setPeople(roomR && !roomR.model ? roomList : []); active = true; }
     if (stage.on) { if (stage.tick(t)) active = true; }   // 실내에 있는 동안엔 단지는 쉬어요
+    else if (mode === 'street') { if (street.tick(t)) active = true; if (complex.update(t, street.az())) active = true; streetNear(); }
     else { const c = rig.cam.position, T = rig.controls.target; if (complex.update(t, Math.atan2(c.x - T.x, c.z - T.z))) active = true; }
     if (online && online.tick(t, active)) active = true;    // 다른 사람 캐릭터가 움직이는 동안
     if (mode === 'game' && runner.tick(t)) active = true;   // 게임 중엔 매 장면 그려요
@@ -787,7 +872,8 @@ async function boot(){
       needs: () => { needs = true; },
       layout: () => requestAnimationFrame(() => { if (mode === 'home') startPano(rig.state().az); needs = true; }),
       blockChanged: () => social.blockChanged(),
-      eye: () => (stage.on && stage.set && stage.set.walk ? stage.lookAt() : null),   // 집 안을 걷는 중이면 그 자리를 보내요
+      eye: () => (stage.on && stage.set && stage.set.walk ? stage.lookAt() : null),
+      street: () => (mode === 'street' ? { ...street.pose(), az: street.az() } : null),   // 단지 걷는 중 → 내 발 자리   // 집 안을 걷는 중이면 그 자리를 보내요
       roomPeople: list => { roomList = list; peopleSet = null; },
       blockedRefresh: () => account.refreshBlocked(),
       shop: () => (shopPlace ? doorOf(shopPlace) : null),
@@ -855,6 +941,9 @@ async function boot(){
     fire: id => stage.fire(id),
     enter: id => { const p = places.byId(id); if (p && canEnter(p)) { enterPlace(p); return true; } return false; },
     lookIn: () => toggleLook(),
+    street: pose => enterStreet(pose),
+    streetOut: () => leaveStreet(),
+    streetIn: () => street,
     back: () => (mode === 'inside' ? leaveInside() : leaveRoom()),
     social: () => social,
     coins: () => coins && coins.state(),

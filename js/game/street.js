@@ -1,0 +1,147 @@
+/* 🚶 단지 걷기 — 땅 위 내 눈높이 (1인칭 · 원근 카메라)
+   · 둘러보기에서 '🚶 걸어 보기' → 동 앞 길에 내려서 걸어요 (조이스틱·W A S D · 끌어서 고개 돌리기 · 두 손가락 확대)
+   · 동·시설 몸통엔 부딪혀요 (공원 광장은 들어가요) · 땅 끝 밖으로는 못 나가요
+   · 불 켜진 창문을 누르면 그 집 방 · 장소 가까이 가면 아래에 '들어가기' 버튼 (main.js)
+   · 단지는 릴스와 같은 그 장면을 그대로 써요 (카메라만 바꿔요) */
+import * as THREE from 'three';
+
+const deg = Math.PI / 180;
+const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+const wrapPi = a => Math.atan2(Math.sin(a), Math.cos(a));
+export const EYE = .34;          // 한 층(0.6) 기준 사람 눈높이
+const RAD = .13, SPEED = 1.45, RUN = 2.4;
+
+export function createStreet({ canvas, complex, places, G, L }){
+  const cam = new THREE.PerspectiveCamera(80, 1, .03, 300);
+  const S = { on: false, x: L.x, z: L.z, yaw: Math.PI, pitch: 8 * deg, fov: 80, f: 0, s: 0, bob: 0, t0: 0, last: 0, moved: true, turn: null };
+  const num = v => typeof v === 'number' && Number.isFinite(v);
+  let asp = .46;
+  const baseFov = () => (asp < .8 ? 82 : 62);   // 세로 화면은 넓게 (양옆이 좁아 보이지 않게)
+
+  /* ---------- 부딪히는 곳 (동 상자 · 시설 몸통 · 돌아간 방향 그대로) ---------- */
+  let obst = null;
+  const obstacles = () => obst || (obst = [
+    ...Array.from({ length: complex.ND }, (_, d) => { const b = complex.dongBox(d); return { x: (b.min.x + b.max.x) / 2, z: (b.min.z + b.max.z) / 2, ry: 0, hw: (b.max.x - b.min.x) / 2, hd: (b.max.z - b.min.z) / 2 }; }),
+    ...places.list.filter(p => p.kind !== 'park' && num(p.x) && num(p.z) && num(p.fw) && num(p.fd)).map(p => ({ x: p.x, z: p.z, ry: p.ry || 0, hw: p.fw / 2, hd: p.fd / 2 }))
+  ]);
+  const inBox = (o, x, z, m) => { const c = Math.cos(o.ry), s = Math.sin(o.ry), dx = x - o.x, dz = z - o.z; return Math.abs(dx * c - dz * s) < o.hw + m && Math.abs(dx * s + dz * c) < o.hd + m; };
+  const H = L.S / 2 - .25;
+  const free = (x, z) => Math.abs(x - L.x) <= H && Math.abs(z - L.z) <= H && !obstacles().some(o => inBox(o, x, z, RAD));
+  // 막힌 자리면 가장 가까운 빈자리 (둥글게 넓혀 가며)
+  function nearestFree(x, z){
+    if (free(x, z)) return [x, z];
+    for (let r = .2; r < 8; r += .2) for (let a = 0; a < 24; a++) { const t = a / 24 * Math.PI * 2, px = x + Math.cos(t) * r, pz = z + Math.sin(t) * r; if (free(px, pz)) return [px, pz]; }
+    return [L.x, L.z + H - .3];
+  }
+
+  /* ---------- 카메라 ---------- */
+  const dir = new THREE.Vector3();
+  function place(now){
+    const bob = Math.sin(S.bob) * .006;
+    cam.position.set(S.x, EYE + bob, S.z);
+    const cp = Math.cos(S.pitch);
+    dir.set(Math.sin(S.yaw) * cp, Math.sin(S.pitch), Math.cos(S.yaw) * cp);
+    cam.lookAt(cam.position.x + dir.x, cam.position.y + dir.y, cam.position.z + dir.z);
+    if (cam.fov !== S.fov) { cam.fov = S.fov; cam.updateProjectionMatrix(); }
+  }
+  // 동 d 앞 길 (그 동을 올려다봐요) · 집 번호 i 가 있으면 그 집 창문 아래
+  function frontOf(d, i){
+    const p = G.dongPos(d), front = p.z + 1.08;
+    let x = p.x, y = EYE + 1.2;
+    if (Number.isInteger(i) && i >= 0) { const w = G.winWorld(i); x = w.x; y = w.y; }
+    // 동 앞 길에서 그 창문이 잘 보이는 빈자리 (너무 붙지 않게 · 비스듬히라도)
+    for (const dz of [3.2, 2.7, 2.2, 3.6, 1.8, 1.4, 1.1]) for (const dx of [0, -.6, .6, -1.2, 1.2, -1.9, 1.9, -2.6, 2.6]) {
+      const fx = x + dx, fz = front + dz;
+      if (!free(fx, fz)) continue;
+      const dist = Math.hypot(x - fx, p.z + 1 - fz);
+      return { x: fx, z: fz, yaw: Math.atan2(x - fx, p.z - fz), pitch: clamp(Math.atan2(y - EYE, dist) * .8 + 14 * deg, 18 * deg, 55 * deg) };
+    }
+    const [fx, fz] = nearestFree(x, front + 2.2);
+    return { x: fx, z: fz, yaw: Math.atan2(x - fx, p.z - fz), pitch: 20 * deg };
+  }
+
+  /* ---------- 고개 돌리기 (캔버스 끌기 · 두 손가락 확대) ---------- */
+  const ptrs = new Map(); let pinch = null, dragged = 0;
+  canvas.addEventListener('pointerdown', e => {
+    if (!S.on) return;
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    dragged = 0;
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* */ }
+    if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), fov: S.fov }; }
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (!S.on || !ptrs.has(e.pointerId)) return;
+    const p = ptrs.get(e.pointerId), dx = e.clientX - p.x, dy = e.clientY - p.y;
+    p.x = e.clientX; p.y = e.clientY; dragged += Math.abs(dx) + Math.abs(dy);
+    if (ptrs.size === 1) {
+      const k = .0042 * S.fov / 80;
+      S.yaw = wrapPi(S.yaw + dx * k); S.pitch = clamp(S.pitch + dy * k, -40 * deg, 70 * deg);   // 위로 70°까지 (높은 동 꼭대기)
+      S.turn = null; S.moved = true;
+    } else if (ptrs.size === 2 && pinch) {
+      const [a, b] = [...ptrs.values()];
+      S.fov = clamp(pinch.fov * pinch.d / Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)), 34, 96); S.moved = true;
+    }
+  });
+  const up = e => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = null; };
+  canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+  canvas.addEventListener('wheel', e => { if (!S.on) return; S.fov = clamp(S.fov * (1 + Math.sign(e.deltaY) * .08), 34, 96); S.moved = true; e.preventDefault(); }, { passive: false });
+
+  const api = {
+    cam,
+    get on(){ return S.on; },
+    enter(pose, now){
+      S.on = true; S.f = S.s = 0; S.fov = baseFov(); S.turn = null;
+      const q = pose || frontOf(0);
+      [S.x, S.z] = nearestFree(q.x, q.z); S.yaw = q.yaw ?? Math.PI; S.pitch = q.pitch ?? 10 * deg;
+      S.last = 0; S.moved = true; place(now);
+    },
+    exit(){ S.on = false; S.f = S.s = 0; ptrs.clear(); pinch = null; },
+    frontOf,
+    pose: () => ({ x: S.x, z: S.z, yaw: S.yaw, pitch: S.pitch }),
+    az: () => wrapPi(S.yaw + Math.PI),   // 카메라 쪽 방향 (구름·캐릭터가 이쪽을 봐요)
+    resize(W, Hh){ asp = W / Math.max(1, Hh); cam.aspect = asp; cam.updateProjectionMatrix(); S.moved = true; },
+    walkInput(f, s){ S.f = f; S.s = s; },
+    // 그쪽을 천천히 돌아봐요 (장소 이름표를 눌렀을 때 등)
+    face(x, z){ S.turn = { yaw: Math.atan2(x - S.x, z - S.z) }; },
+    tapped: () => dragged < 10,
+    ray(x, y){ const r = new THREE.Raycaster(); r.setFromCamera(new THREE.Vector2(x / window.innerWidth * 2 - 1, -(y / window.innerHeight) * 2 + 1), cam); return r.ray; },
+    // 가까운 장소 (발밑 1.1m 안 · 앞을 보고 있으면 더 멀리서도)
+    near(){
+      let best = null;
+      places.list.forEach(p => {
+        if (!num(p.x) || !num(p.z)) return;
+        const fw = (p.fw || 1) / 2, fd = (p.fd || 1) / 2, c = Math.cos(p.ry || 0), s = Math.sin(p.ry || 0), dx = S.x - p.x, dz = S.z - p.z;
+        const lx = Math.max(0, Math.abs(dx * c - dz * s) - fw), lz = Math.max(0, Math.abs(dx * s + dz * c) - fd), d = Math.hypot(lx, lz);
+        if (d < 1.1 && (!best || d < best.d)) best = { p, d };
+      });
+      return best ? best.p : null;
+    },
+    tick(now){
+      if (!S.on) return false;
+      const dt = S.last ? Math.min(.1, now - S.last) : 0; S.last = now;
+      let act = S.moved; S.moved = false;
+      if (S.turn) {
+        const dy = wrapPi(S.turn.yaw - S.yaw), k = 1 - Math.exp(-dt * 6);
+        S.yaw = wrapPi(S.yaw + dy * k); act = true;
+        if (Math.abs(dy) < .01) S.turn = null;
+      }
+      let f = S.f, s = S.s;
+      const m = Math.hypot(f, s);
+      if (m > 1) { f /= m; s /= m; }
+      if (m > .01 && dt > 0) {
+        const sp = (m > .95 ? RUN : SPEED) * Math.min(1, m), fx = Math.sin(S.yaw), fz = Math.cos(S.yaw), rx = -Math.cos(S.yaw), rz = Math.sin(S.yaw);
+        const mx = (fx * f + rx * s) * sp * dt, mz = (fz * f + rz * s) * sp * dt;
+        const n = Math.max(1, Math.ceil(Math.hypot(mx, mz) / .04));
+        for (let i = 0; i < n; i++) {   // 조금씩 나눠 가며 벽을 따라 미끄러져요
+          if (free(S.x + mx / n, S.z + mz / n)) { S.x += mx / n; S.z += mz / n; }
+          else if (free(S.x + mx / n, S.z)) S.x += mx / n;
+          else if (free(S.x, S.z + mz / n)) S.z += mz / n;
+        }
+        S.bob += dt * 11 * Math.min(1, m); act = true;
+      }
+      if (act) place(now);
+      return act;
+    }
+  };
+  return api;
+}

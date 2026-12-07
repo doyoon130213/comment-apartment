@@ -1,13 +1,14 @@
 /* 🕹️ 집 안 걷기 (내 눈높이 · js/game/house.js 집 무대에서만)
    · 왼쪽 아래 조이스틱 (엄지로 밀면 그쪽으로 · 손을 떼면 멈춰요) — 다른 손가락으로 화면을 끌면 고개 돌리기는 그대로
    · PC: W A S D · 화살표 (마우스로 끌어서 고개 돌리기)
-   · body.walk 일 때만 보여요 (main.js setLook) · 입력은 stage.walkInput(앞, 오른쪽) (js/game/interior.js) */
+   · body.walk 일 때만 보여요 (main.js setLook) · 입력은 stage.walkInput(앞, 오른쪽) (js/game/interior.js)
+   · 단지 걷기(js/game/street.js)도 같은 조이스틱 → setTarget(street) */
 const KEYS = { w: [1, 0], arrowup: [1, 0], s: [-1, 0], arrowdown: [-1, 0], a: [0, -1], arrowleft: [0, -1], d: [0, 1], arrowright: [0, 1] };
 
 export function createWalk({ stage, el }){
   const knob = el.querySelector('.jknob');
   const keys = new Set();
-  let pid = null, cx = 0, cy = 0, R = 46, jf = 0, js = 0;
+  let pid = null, cx = 0, cy = 0, R = 46, jf = 0, js = 0, tgt = stage;
   const on = () => document.body.classList.contains('walk');
   function send(){
     let f = jf, s = js;
@@ -16,7 +17,7 @@ export function createWalk({ stage, el }){
       keys.forEach(k => { f += KEYS[k][0]; s += KEYS[k][1]; });
       f = Math.max(-1, Math.min(1, f)); s = Math.max(-1, Math.min(1, s));
     }
-    stage.walkInput(f, s);
+    tgt.walkInput(f, s);
   }
   const setKnob = (dx, dy) => { knob.style.transform = 'translate(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px)'; };
   function move(e){
@@ -53,8 +54,8 @@ export function createWalk({ stage, el }){
     keys.add(k); send(); e.preventDefault();
   });
   window.addEventListener('keyup', e => { if (keys.delete(String(e.key || '').toLowerCase())) send(); });
-  const stop = () => { keys.clear(); pid = null; jf = 0; js = 0; setKnob(0, 0); el.classList.remove('on'); stage.walkInput(0, 0); };
+  const stop = () => { keys.clear(); pid = null; jf = 0; js = 0; setKnob(0, 0); el.classList.remove('on'); tgt.walkInput(0, 0); };
   window.addEventListener('blur', stop);
   document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
-  return { reset: stop };
+  return { reset: stop, setTarget(t){ stop(); tgt = t || stage; } };
 }
