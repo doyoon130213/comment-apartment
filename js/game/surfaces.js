@@ -37,10 +37,153 @@ function grain(x, w, h, rnd, n, a){
   }
 }
 
+/* ---------- 새 벽지·바닥 (집 꾸미기 v2 · 코인으로 사요) — 예전 무늬는 아래 그대로 ---------- */
+function heartPath(x, cx, cy, s){
+  x.beginPath(); x.moveTo(cx, cy + s * .9);
+  x.bezierCurveTo(cx - s * 1.25, cy + s * .1, cx - s * .75, cy - s * .95, cx, cy - s * .35);
+  x.bezierCurveTo(cx + s * .75, cy - s * .95, cx + s * 1.25, cy + s * .1, cx, cy + s * .9);
+  x.closePath();
+}
+function starPath(x, cx, cy, r, rot = -Math.PI / 2){
+  x.beginPath();
+  for (let i = 0; i < 10; i++) { const a = rot + i * Math.PI / 5, rr = i % 2 ? r * .45 : r; i ? x.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr) : x.moveTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); }
+  x.closePath();
+}
+function cloudPath(x, cx, cy, s){
+  x.beginPath();
+  [[-.55, .1, .42], [-.15, -.18, .55], [.35, -.05, .45], [.68, .15, .32], [.1, .2, .4]].forEach(([dx, dy, r]) => { x.moveTo(cx + dx * s + r * s, cy + dy * s); x.arc(cx + dx * s, cy + dy * s, r * s, 0, Math.PI * 2); });
+}
+function leafPath(x, cx, cy, s, a){
+  x.save(); x.translate(cx, cy); x.rotate(a);
+  x.beginPath(); x.moveTo(0, -s); x.quadraticCurveTo(s * .7, 0, 0, s); x.quadraticCurveTo(-s * .7, 0, 0, -s); x.closePath();
+  x.restore();
+}
+// 엇갈린 격자 자리 (무늬가 한 줄씩 반 칸 밀려요)
+function lattice(W, H, sx, sy, f){ for (let j = 0, py = sy / 2; py < H + sy; py += sy, j++) for (let px = (j % 2) * sx / 2; px < W + sx; px += sx) f(px, py, j); }
+const NEW_PAPERS = {
+  dot(x, W, H, hex, rnd){
+    const a = tone(hex, .2), b = tone(hex, -.1);
+    lattice(W, H, 64, 56, (px, py) => { x.fillStyle = b; x.beginPath(); x.arc(px + 1.5, py + 2, 10, 0, Math.PI * 2); x.fill(); x.fillStyle = a; x.beginPath(); x.arc(px, py, 10, 0, Math.PI * 2); x.fill(); });
+  },
+  heart(x, W, H, hex, rnd){
+    lattice(W, H, 84, 70, (px, py, j) => {
+      x.fillStyle = (j + Math.round(px / 84)) % 3 ? rgba(tone(hex, -.12), .9) : rgba(C.coral, .55);
+      heartPath(x, px, py, 13); x.fill();
+    });
+  },
+  star(x, W, H, hex, rnd){
+    lattice(W, H, 90, 76, (px, py, j) => {
+      x.fillStyle = (j + Math.round(px / 90)) % 4 ? tone(hex, .22) : rgba(C.gold, .8);
+      starPath(x, px + (rnd() - .5) * 10, py + (rnd() - .5) * 8, 12 + rnd() * 4, -Math.PI / 2 + (rnd() - .5) * .4); x.fill();
+      x.fillStyle = tone(hex, .14); x.beginPath(); x.arc(px + 45, py + 20, 2.4, 0, Math.PI * 2); x.fill();
+    });
+  },
+  check(x, W, H, hex, rnd){
+    const s = 64, c = rgba(tone(hex, -.16), .35), l = rgba(tone(hex, .25), .35);
+    for (let px = 0; px < W; px += s * 2) { x.fillStyle = c; x.fillRect(px, 0, s, H); }
+    for (let py = 0; py < H; py += s * 2) { x.fillStyle = c; x.fillRect(0, py, W, s); }
+    for (let px = s; px < W; px += s * 2) { x.fillStyle = l; x.fillRect(px + s * .45, 0, 3, H); }
+  },
+  cloud(x, W, H, hex, rnd){
+    x.fillStyle = rgba(tone(hex, -.08), .5);
+    lattice(W, H, 200, 150, (px, py) => { cloudPath(x, px + 4, py + 6, 34 + rnd() * 10); x.fill(); });
+    x.fillStyle = tone(hex, .35);
+    lattice(W, H, 200, 150, (px, py) => { cloudPath(x, px, py, 34); x.fill(); });
+  },
+  leaf(x, W, H, hex, rnd){
+    lattice(W, H, 70, 64, (px, py) => {
+      const a = (rnd() - .5) * 1.6, c = rnd() < .5 ? C.lg : C.dg;
+      x.fillStyle = rgba(c, .55); leafPath(x, px, py, 15 + rnd() * 5, a); x.fill();
+      x.strokeStyle = rgba(tone(hex, .2), .6); x.lineWidth = 1.2;
+      x.beginPath(); x.moveTo(px - Math.sin(a) * 12, py + Math.cos(a) * 12); x.lineTo(px + Math.sin(a) * 12, py - Math.cos(a) * 12); x.stroke();
+    });
+  },
+  snow(x, W, H, hex, rnd){
+    const c = tone(hex, .32);
+    x.strokeStyle = c; x.lineCap = 'round';
+    lattice(W, H, 96, 84, (px, py) => {
+      const r = 11 + rnd() * 5, a0 = rnd();
+      x.lineWidth = 2.4;
+      for (let i = 0; i < 6; i++) {
+        const a = a0 + i * Math.PI / 3, ex = px + Math.cos(a) * r, ey = py + Math.sin(a) * r;
+        x.beginPath(); x.moveTo(px, py); x.lineTo(ex, ey); x.stroke();
+        const mx = px + Math.cos(a) * r * .6, my = py + Math.sin(a) * r * .6;
+        x.lineWidth = 1.6;
+        x.beginPath(); x.moveTo(mx, my); x.lineTo(mx + Math.cos(a + .7) * r * .3, my + Math.sin(a + .7) * r * .3); x.moveTo(mx, my); x.lineTo(mx + Math.cos(a - .7) * r * .3, my + Math.sin(a - .7) * r * .3); x.stroke();
+        x.lineWidth = 2.4;
+      }
+      x.fillStyle = c; x.beginPath(); x.arc(px + 48, py + 30, 2.6, 0, Math.PI * 2); x.fill();
+    });
+  },
+  brick(x, W, H, hex, rnd){
+    const bw = 96, bh = 40, mort = tone(hex, .3);
+    x.fillStyle = mort; x.fillRect(0, 0, W, H);
+    for (let j = 0, py = 0; py < H; py += bh, j++) for (let px = (j % 2) * -bw / 2; px < W; px += bw) {
+      x.fillStyle = tone(hex, (rnd() - .5) * .2); x.fillRect(px + 3, py + 3, bw - 6, bh - 6);
+      x.fillStyle = 'rgba(26,24,48,.12)'; x.fillRect(px + 3, py + bh - 7, bw - 6, 4);
+      x.fillStyle = 'rgba(255,248,236,.1)'; x.fillRect(px + 3, py + 3, bw - 6, 3);
+    }
+  }
+};
+const NEW_FLOORS = {
+  checker(x, W, H, hex, rnd){
+    const n = 8, s = W / n, b = tone(hex, .5);
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { x.fillStyle = (i + j) % 2 ? tone(hex, (rnd() - .5) * .05) : tone(b, (rnd() - .5) * .04); x.fillRect(i * s, j * s, s, s); }
+    x.fillStyle = 'rgba(26,24,48,.18)';
+    for (let i = 0; i <= n; i++) { x.fillRect(i * s - 1, 0, 2, H); x.fillRect(0, i * s - 1, W, 2); }
+  },
+  pastel(x, W, H, hex, rnd){
+    const n = 7, s = W / n, pal = [C.peach, C.blue, C.lilac, C.pale, C.cream, C.gold];
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      const c = new THREE.Color(hex).lerp(new THREE.Color(pal[(i * 3 + j * 5 + (rnd() * 2 | 0)) % pal.length]), .55);
+      x.fillStyle = '#' + c.getHexString(); x.fillRect(i * s, j * s, s, s);
+    }
+    x.fillStyle = tone(hex, .55);
+    for (let i = 0; i <= n; i++) { x.fillRect(i * s - 3, 0, 6, H); x.fillRect(0, i * s - 3, W, 6); }
+  },
+  herring(x, W, H, hex, rnd){
+    const cw = 128, ph = 46;
+    for (let c = 0; c * cw < W; c++) {
+      const dir = c % 2 ? 1 : -1, x0 = c * cw;
+      for (let py = -cw - ph; py < H + cw; py += ph) {
+        x.fillStyle = tone(hex, (rnd() - .5) * .2);
+        x.beginPath(); x.moveTo(x0, py); x.lineTo(x0 + cw, py + dir * cw * .5); x.lineTo(x0 + cw, py + dir * cw * .5 + ph); x.lineTo(x0, py + ph); x.closePath(); x.fill();
+        x.strokeStyle = 'rgba(26,24,48,.35)'; x.lineWidth = 2; x.stroke();
+      }
+    }
+  },
+  grass(x, W, H, hex, rnd){
+    const base = '#' + new THREE.Color(C.green).lerp(new THREE.Color(hex), .2).getHexString();
+    x.fillStyle = base; x.fillRect(0, 0, W, H);
+    for (let i = 0; i < 9000; i++) {
+      const px = rnd() * W, py = rnd() * H, l = 6 + rnd() * 10;
+      x.strokeStyle = rnd() < .5 ? rgba(C.lg, .7) : rnd() < .5 ? rgba(C.dg, .7) : rgba(tone(C.green, .3), .6);
+      x.lineWidth = 1.4; x.beginPath(); x.moveTo(px, py); x.lineTo(px + (rnd() - .5) * 4, py - l); x.stroke();
+    }
+    for (let i = 0; i < 40; i++) { x.fillStyle = rnd() < .5 ? rgba(C.pale, .8) : rgba(C.peach, .8); x.beginPath(); x.arc(rnd() * W, rnd() * H, 3, 0, Math.PI * 2); x.fill(); }
+  },
+  marble(x, W, H, hex, rnd){
+    const b = tone(hex, .45);
+    x.fillStyle = b; x.fillRect(0, 0, W, H);
+    for (let i = 0; i < 26; i++) {
+      x.strokeStyle = rgba(tone(hex, -.15), .12 + rnd() * .18); x.lineWidth = .8 + rnd() * 2.4;
+      let px = rnd() * W, py = rnd() * H, a = rnd() * Math.PI * 2;
+      x.beginPath(); x.moveTo(px, py);
+      for (let k = 0; k < 14; k++) { a += (rnd() - .5) * .9; px += Math.cos(a) * 30; py += Math.sin(a) * 30; x.lineTo(px, py); }
+      x.stroke();
+    }
+    x.fillStyle = 'rgba(255,248,236,.5)';
+    for (let i = 0; i <= 2; i++) { x.fillRect(i * W / 2 - 1, 0, 2, H); x.fillRect(0, i * H / 2 - 1, W, 2); }
+  }
+};
+export const PAPERS2_KINDS = Object.keys(NEW_PAPERS);
+export const FLOORS2_KINDS = Object.keys(NEW_FLOORS);
+
 /* ---------- 벽지 ---------- */
 export const PAPERS = ['plaster', 'stripe', 'diamond', 'wainscot'];
-export function wallpaperTex(hex, kind, seed){
-  const W = 1024, H = 640, rnd = rngOf(seed);
+// w·h: 그림 크기 (기본 1024×640 = 4m 벽 · 넓은 집 벽은 길이만큼 넓게 → 무늬가 늘어나지 않아요)
+export function wallpaperTex(hex, kind, seed, w = 1024, h = 640){
+  const W = w, H = h, rnd = rngOf(seed);
   return canvasTex(W, H, (x) => {
     x.fillStyle = hex; x.fillRect(0, 0, W, H);
     if (kind === 'stripe') {
@@ -67,6 +210,8 @@ export function wallpaperTex(hex, kind, seed){
       }
       x.fillStyle = tone(hex, .14); x.fillRect(0, y0 - 6, W, 12);
       x.fillStyle = 'rgba(26,24,48,.22)'; x.fillRect(0, y0 + 6, W, 4);
+    } else if (NEW_PAPERS[kind]) {
+      NEW_PAPERS[kind](x, W, H, hex, rnd);
     } else {
       // 회벽: 부드러운 얼룩
       for (let i = 0; i < 40; i++) {
@@ -83,8 +228,8 @@ export function wallpaperTex(hex, kind, seed){
 
 /* ---------- 바닥 ---------- */
 // kind: 'wood'·'tile'·'carpet' (꾸민 방) · 비우면 색에 따라 (회색·코랄 = 타일, 라일락 = 카펫, 나머지 = 마루)
-export function floorTex(hex, seed, kind = null){
-  const W = 1024, H = 1024, rnd = rngOf(seed);
+export function floorTex(hex, seed, kind = null, w = 1024, h = 1024){
+  const W = w, H = h, rnd = rngOf(seed);
   kind = kind || (hex === C.gray || hex === C.coral ? 'tile' : hex === C.lilac ? 'carpet' : 'wood');
   const t = canvasTex(W, H, (x) => {
     x.fillStyle = hex; x.fillRect(0, 0, W, H);
@@ -120,6 +265,8 @@ export function floorTex(hex, seed, kind = null){
       }
       x.fillStyle = tone(hex, -.25);
       for (let i = 0; i <= n; i++) { x.fillRect(i * s - 2, 0, 4, H); x.fillRect(0, i * s - 2, W, 4); }
+    } else if (NEW_FLOORS[kind]) {
+      NEW_FLOORS[kind](x, W, H, hex, rnd);
     } else {
       grain(x, W, H, rnd, 16000, .13);
     }

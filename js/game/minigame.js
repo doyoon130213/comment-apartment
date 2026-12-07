@@ -101,7 +101,7 @@ export function createRunner(host){
     rest += '<button class="btn" data-act="gChallenge">⚔️ 친구한테 도전장 보내기</button>';
     return '<div class="gcard">' + (S ? '<div class="unitchip">' + S.no + '단계 · ' + S.emoji + ' ' + esc(S.title) + '</div>' : '') +
       '<h2>' + (R.pass ? '🎉 ' + S.no + '단계 클리어!' : esc(game.title) + ' 끝!') + '</h2>' +
-      '<div class="rscore"><b>' + n2(score) + '</b>점</div>' + badge +
+      '<div class="rscore"><b>' + n2(score) + '</b>점</div>' + badge + coinSlot +
       (st.length ? '<div class="rstats">' + st.map(([k, v2]) => '<span>' + esc(k) + '<b>' + esc(v2) + '</b></span>').join('') + '</div>' : '') +
       goal + main + rest +
       '<button class="btn ghost" data-act="gExit">단지로 돌아가기</button></div>';
@@ -109,6 +109,7 @@ export function createRunner(host){
 
   /* ---------- 흐름 ---------- */
   function intro(g){ showSheet('sheet', introHTML(g)); }
+  let coinSlot = '', coinP = null;
   async function start(g){
     closeSheet(true);
     if (game && game.cleanup) game.cleanup();
@@ -133,6 +134,8 @@ export function createRunner(host){
     const firstClear = pass && stages.markClear(game.id);
     const next = S ? (STAGES.slice(S.no).find(s => !stages.cleared(s.id)) || STAGES.find(s => !stages.cleared(s.id)) || null) : null;
     result = { id: game.id, score, value, pass, firstClear, next, all: pass && stages.allClear() };
+    coinSlot = host.coinSlot ? host.coinSlot(game.id, score) : '';   // 🪙 "코인 받는 중…" · 구경꾼은 "로그인하면 +N🪙"
+    coinP = host.coinFinish ? host.coinFinish(game.id, score) : null;
   }
   function showResult(){
     state = 'result';
@@ -140,6 +143,8 @@ export function createRunner(host){
     if (result && result.pass) sfx.play('clear');
     showSheet('sheet', resultHTML(), () => { if (state === 'result') exit(); });   // 바깥을 눌러 닫으면 단지로
     if (host.onResult) host.onResult(result);
+    const p = coinP, g = game; coinP = null;
+    if (p) p.then(r => { const el = $('gCoin'); if (el && host.coinHTML) el.outerHTML = host.coinHTML(g.id, r) || ''; if (r && r.got > 0) sfx.play('ding'); }).catch(() => {});
   }
   function pause(){
     if (state !== 'count' && state !== 'play') return false;
@@ -176,7 +181,7 @@ export function createRunner(host){
       cd += dt;
       const k = Math.floor(cd / .8);
       setCount(k < 3 ? String(3 - k) : '');
-      if (cd >= 2.4) { state = 'play'; t = 0; game.begin(ctx); }
+      if (cd >= 2.4) { state = 'play'; t = 0; game.begin(ctx); if (host.coinStart) host.coinStart(game.id); }   // 🪙 코인 판 시작 (로그인했을 때만)
     } else if (state === 'play') {
       t = Math.min(game.dur, t + dt);
       setCount(t < .7 ? '시작!' : '', 'start');

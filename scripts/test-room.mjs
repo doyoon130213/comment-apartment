@@ -46,6 +46,41 @@ ok(checkRoom(messy) && messy.props.length === MAX_PROPS && messy.props[0].x === 
 ok(sameRoom(ROOM, { ...ROOM }) && !sameRoom(ROOM, { ...ROOM, wall: 'gold' }), '바뀐 것 알아보기');
 ok(Object.keys(ROOM_ENUMS).every(k => ROOM_KEYS.includes(k)), '선택지 열쇠 = 방 열쇠');
 
+// 3.5) 🛍️ 집 꾸미기 v2 (js/room-items.js · js/coin-rules.js · js/game/items3d.js)
+{
+  const RI = await import('../js/room-items.js');
+  const { COIN, coinsFor, attendCoins } = await import('../js/coin-rules.js');
+  const { makeItem } = await import('../js/game/items3d.js');
+  const paid = RI.PAID_ITEMS;
+  const bySet = {}; paid.forEach(x => { bySet[x.set] = (bySet[x.set] || 0) + 1; });
+  ok(paid.length >= 60 && ['xmas', 'lovely', 'cafe', 'gamer', 'garden'].every(s => bySet[s] >= 12), `새 아이템 ${paid.length}개 (5세트 · 세트마다 12개 이상)`, bySet);
+  ok(new Set(RI.ITEM_IDS).size === RI.ITEM_IDS.length, '아이템 이름이 안 겹쳐요 (예전 소품 포함)');
+  ok(paid.every(x => (x.solid && x.w * x.d * x.h > .25 ? x.price >= 50 : true) && x.price >= 10 && x.price <= 500), '값: 작은 것 10~ · 큰 것 ~500');
+  ok(RI.ITEMS.every(x => ['floor', 'wall', 'top', 'hang'].includes(x.place) && x.emoji && x.name), '아이템마다 놓는 자리 · 이모지 · 이름');
+  const broke = [];
+  for (const x of RI.ITEMS) {
+    try { const g = makeItem(x.id, x.tint ? 'plum' : ''); if (!g || !g.children.length) broke.push(x.id); } catch (e) { broke.push(x.id + ': ' + e.message); }
+  }
+  ok(broke.length === 0, `아이템 ${RI.ITEMS.length}개 모두 3D로 만들어져요 (기본 도형 · 저작권 캐릭터 없음)`, broke);
+  ok(RI.HOUSE.length === 5 && RI.HOUSE.every((h, i) => !i || (h.price > RI.HOUSE[i - 1].price && h.max > RI.HOUSE[i - 1].max)), '집 5단계 (단계마다 비싸지고 넓어져요)');
+  const total = RI.HOUSE.reduce((a, h) => a + h.price, 0), perDay = COIN.perDay * .5 + attendCoins(3);
+  ok(RI.HOUSE[1].price <= COIN.perDay && total / perDay >= 7 && total / perDay <= 21, `2단계 ≈ 하루 · 5단계 ≈ ${Math.round(total / perDay)}일 (보통 하루 ${Math.round(perDay)}코인)`);
+  ok(coinsFor('parcel', 120) === 12 && coinsFor('parcel', 99999) === COIN.games.parcel.max && coinsFor('cats', 700, 3) === 3 && coinsFor('nope', 100) === 0, '한 판 코인 계산 (최대 · 오늘 남은 만큼)');
+  const ROOM2 = { v: 2, lv: 3, paper: 'heart', wall: 'peach', floor: 'herring', floorc: 'brown', paper2: 'plaster', wall2: 'cream', floor2: 'carpet', floorc2: 'lilac', rug: 'round', rugc: 'gold',
+    bed: 'plum', curtain: 'coral', fairy: true, fairyc: 'mix', lamp: 'warm', win: 'star', winc: 'gold', view: 'night',
+    items: [{ k: 'bed', s: 'main', x: -1, z: -1, r: 0, c: '' }, { k: 'xtree', s: 'loft', x: 0, z: -1, r: 0, c: '' }, { k: 'guitar', s: 'main', x: 1, z: 1, r: 2, c: '' }, { k: 'hsofa', s: 'main', x: 3, z: 0, r: 6, c: 'gold' }] };
+  ok(RI.checkRoom2(ROOM2) === ROOM2 && RI.checkAny(ROOM2) === ROOM2 && RI.checkAny(ROOM) === ROOM, 'v2 방 검사 · v1/v2 둘 다 (checkAny)');
+  ok(!RI.checkRoom2({ ...ROOM2, lv: 2 }) && !RI.checkRoom2({ ...ROOM2, items: [...ROOM2.items, { k: 'xtree', s: 'bal', x: 4.8, z: 0, r: 0, c: '' }] }), '그 단계에 없는 공간(다락·베란다)엔 못 놓아요');
+  ok(!RI.checkRoom2({ ...ROOM2, items: [{ k: 'xtree', s: 'main', x: 0, z: 0, r: 0, c: '#ff0000' }] }), '아이템 색도 팔레트 이름만');
+  const need = RI.needOf(ROOM2);
+  ok(need.xtree === 1 && need.hsofa === 1 && need['paper:heart'] === 1 && need['floor:herring'] === 1 && need['view:night'] === 1 && !need.guitar && !need.bed && !need['paper:plaster'], '살 것 계산 (공짜는 빼요)', need);
+  ok(RI.missing(ROOM2, { xtree: 1, hsofa: 1, 'paper:heart': 1, 'floor:herring': 1 }).join() === 'view:night', '모자란 것 알려 주기');
+  const t = RI.tidyRoom2({ ...ROOM2, extra: 1, items: [{ k: 'xtree', s: 'main', x: 9, z: -9, r: 9, c: 'nope' }, { k: 'gun', s: 'main', x: 0, z: 0, r: 0 }] });
+  ok(RI.checkRoom2(t) && t.items.length === 1 && t.items[0].x === 3.8 && t.items[0].z === -1.8 && t.items[0].r === 1 && t.items[0].c === '', '다듬기 → 저장 가능한 v2 모양', t.items);
+  const pal = [...RI.ITEM_COLORS, ...RI.ROOM2_ENUMS.wall, ...RI.ROOM2_ENUMS.floorc].filter(c => !C[c]);
+  ok(pal.length === 0, 'v2 색도 모두 팔레트 안', pal);
+}
+
 // 키 안전: 브라우저 설정에 비밀 키(service_role · sb_secret_)가 들어오면 켜지 않아요
 {
   const { secretKey, createNet } = await import('../js/game/net.js');
@@ -60,7 +95,7 @@ ok(Object.keys(ROOM_ENUMS).every(k => ROOM_KEYS.includes(k)), '선택지 열쇠 
 
 // 4) schema.sql 이 목록과 같은지
 const r = spawnSync(process.execPath, [join(root, 'scripts', 'supabase-sql.mjs'), '--check'], { encoding: 'utf8' });
-ok(r.status === 0, 'supabase/schema.sql 이 금지어·꾸미기 목록과 같아요 (다르면 npm run sql)', (r.stderr || '').trim());
+ok(r.status === 0, 'supabase/schema.sql · 003_coins.sql 이 금지어·꾸미기·아이템·코인 목록과 같아요 (다르면 npm run sql)', (r.stderr || '').trim());
 
 console.log(`${fail ? '❌' : '✅'} 꾸미기 시험: 통과 ${pass} · 실패 ${fail}`);
 process.exit(fail ? 1 : 0);

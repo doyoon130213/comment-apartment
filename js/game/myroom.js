@@ -41,7 +41,7 @@ export function fitTag(){
 }
 
 /* ---------- 창문 빛 무늬 (창틀 십자) — 노을빛 스포트라이트에 씌워요 ---------- */
-function windowMask(light, corners, bars){
+export function windowMask(light, corners, bars){
   const S = 256, cam = light.shadow.camera, v = new THREE.Vector3();
   const toPx = p => { v.copy(p).project(cam); return [(v.x + 1) / 2 * S, (1 - (v.y + 1) / 2) * S]; };
   return canvasTex(S, S, (x) => {
@@ -94,7 +94,7 @@ function pickLook(room, skip, wants = []){
 }
 
 /* ---------- 시계 · 달력 · 문패 ---------- */
-function drawClock(x, S, d){
+export function drawClock(x, S, d){
   x.clearRect(0, 0, S, S);
   x.fillStyle = C.cream; x.beginPath(); x.arc(S / 2, S / 2, S * .46, 0, Math.PI * 2); x.fill();
   x.lineWidth = S * .05; x.strokeStyle = C.dark; x.stroke();
@@ -106,7 +106,7 @@ function drawClock(x, S, d){
   hand(m / 60 * Math.PI * 2, S * .33, S * .03, C.plum);
   x.fillStyle = C.orange; x.beginPath(); x.arc(S / 2, S / 2, S * .035, 0, Math.PI * 2); x.fill();
 }
-function calendarTex(dayNo){
+export function calendarTex(dayNo){
   const d = new Date();
   return canvasTex(192, 240, (x, w, h) => {
     x.fillStyle = C.cream; x.fillRect(0, 0, w, h);

@@ -104,13 +104,19 @@ export function createOnline({ net, CFG, scene, rig, complex, G, residents, byKe
     const a = acct;
     if (!a || a.hide || a.suspended || a.flagged || !pass) return { v: 1, g: 1 };   // 구경꾼 (숫자에만)
     const m = hooks.mode(), r = hooks.room();
-    if (m === 'room' && r) { const w = G.winWorld(r.i); return { v: 1, n: a.nick, p: pass.pass, m: 'room', x: r2(w.x), y: r2(w.y), z: r2(w.z) }; }
+    if (m === 'room' && r) {
+      const w = G.winWorld(r.i), o = { v: 1, n: a.nick, p: pass.pass, m: 'room', x: r2(w.x), y: r2(w.y), z: r2(w.z) };
+      const e = hooks.eye ? hooks.eye() : null;   // 방 안 눈높이로 걷는 중 → 방 안 자리 (집 무대 좌표 · 6m 안)
+      if (e && [e.x, e.y, e.z, e.yaw].every(num)) Object.assign(o, { rx: r1(clamp(e.x, -3, 7)), ry: r1(clamp(e.y, 0, 5)), rz: r1(clamp(e.z, -3, 7)), ra: r1(Math.atan2(Math.sin(e.yaw), Math.cos(e.yaw))) });
+      return o;
+    }
     const d = m === 'inside' && hooks.shop ? hooks.shop() : null;   // 편의점 안 → 편의점 문 앞
     const g = d && num(d.x) && num(d.z) ? d : ground();
     return { v: 1, n: a.nick, p: pass.pass, m: m === 'game' ? 'game' : m === 'inside' ? 'shop' : m === 'home' ? 'home' : 'look', x: r1(g.x), z: r1(g.z) };
   }
-  const same = (a, b) => !!a && !!b && a.g === b.g && a.n === b.n && a.p === b.p && a.m === b.m && a.x === b.x && a.y === b.y && a.z === b.z;
-  const far = (a, b) => !a || !b || a.m !== b.m || a.g !== b.g || a.n !== b.n || a.p !== b.p || Math.hypot((a.x || 0) - (b.x || 0), (a.z || 0) - (b.z || 0), (a.y || 0) - (b.y || 0)) >= (a.m === 'room' ? .05 : MOVE);
+  const same = (a, b) => !!a && !!b && a.g === b.g && a.n === b.n && a.p === b.p && a.m === b.m && a.x === b.x && a.y === b.y && a.z === b.z && a.rx === b.rx && a.ry === b.ry && a.rz === b.rz && a.ra === b.ra;
+  const far = (a, b) => !a || !b || a.m !== b.m || a.g !== b.g || a.n !== b.n || a.p !== b.p || Math.hypot((a.x || 0) - (b.x || 0), (a.z || 0) - (b.z || 0), (a.y || 0) - (b.y || 0)) >= (a.m === 'room' ? .05 : MOVE)
+    || (a.m === 'room' && ((a.rx === undefined) !== (b.rx === undefined) || Math.hypot((a.rx || 0) - (b.rx || 0), (a.rz || 0) - (b.rz || 0), (a.ry || 0) - (b.ry || 0)) >= .3 || Math.abs((a.ra || 0) - (b.ra || 0)) > .5));
   function maybeSend(now){
     if (!ch) return;
     if (now - lastCalc < 250) return;
@@ -240,6 +246,7 @@ export function createOnline({ net, CFG, scene, rig, complex, G, residents, byKe
     }
     for (const k of [...people.keys()]) if (!seen.has(k)) people.delete(k);
     visitors();
+    roomPeople(true);
     dirty = true;
     hooks.needs && hooks.needs();
   }
@@ -261,6 +268,24 @@ export function createOnline({ net, CFG, scene, rig, complex, G, residents, byKe
       seenVisit.set(P.info.id, Date.now());
     });
     roomLive();
+  }
+  // 지금 보는 방에 온 사람 → 방 무대 (집 무대면 그 사람이 걷는 자리에 · js/game/house.js setPeople)
+  let roomSig = '', roomAt = 0;
+  function roomPeople(force){
+    const now = performance.now();
+    if (!force && now - roomAt < 400) return;
+    roomAt = now;
+    const r = hooks.mode() === 'room' ? hooks.room() : null;
+    const list = [];
+    if (r && enabled) people.forEach(P => {
+      if (!P.room || P.unit !== r.i) return;
+      const m = P.m, eye = [m.rx, m.ry, m.rz].every(num) ? { x: m.rx, y: m.ry, z: m.rz, yaw: num(m.ra) ? m.ra : 0 } : null;
+      list.push({ id: P.info.id, k: P.k, animal: P.info.a, color: P.info.c, nick: P.info.n, v: !!P.info.h, eye, seed: hash(P.info.id) });
+    });
+    const sig = (r ? r.i : -1) + '|' + list.map(q => q.id + (q.eye ? q.eye.x + ',' + q.eye.y + ',' + q.eye.z + ',' + q.eye.yaw : '')).join(';');
+    if (!force && sig === roomSig) return;
+    roomSig = sig;
+    if (hooks.roomPeople) hooks.roomPeople(list);
   }
   function roomLive(){
     const el = $('rmLive'); if (!el) return;
@@ -392,6 +417,7 @@ export function createOnline({ net, CFG, scene, rig, complex, G, residents, byKe
     if (people.size) twinkle(t);
     if (m !== lastMode) { lastMode = m; dirty = true; }
     if (visitLater && !visitBusy()) { visitLater = false; visitors(); }
+    if (m === 'room') roomPeople(false);   // 방 무대가 바뀌어도 (옆집·다시 짓기) 다시 세워요
     if (!cam && !dirty && !animating && now - lastLabel < 500) return false;
     animating = draw(t, dt);
     if (animating || dirty || cam || now - lastLabel > 120) { labels(); lastLabel = now; }

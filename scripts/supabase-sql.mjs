@@ -1,7 +1,8 @@
 // supabase/ 의 SQL 파일 속 '자동 생성' 부분을 새로 만들어요
 //   schema.sql       ← 금지어 js/chat-rules.js · 꾸미기 목록 js/room-style.js
 //   002_accounts.sql ← 닉네임 규칙·캐릭터 js/account-rules.js
-// 사용법: npm run sql   → 그다음 Supabase SQL 창에 바뀐 파일을 통째로 다시 붙여넣기 (schema.sql 이면 002_accounts.sql 도 이어서 · 글·방·계정 기록은 안 지워져요)
+//   003_coins.sql    ← 코인 규칙 js/coin-rules.js · 아이템·가격·집 단계 js/room-items.js
+// 사용법: npm run sql   → 그다음 Supabase SQL 창에 바뀐 파일을 통째로 다시 붙여넣기 (순서 schema → 002 → 003 · 글·방·계정·코인 기록은 안 지워져요)
 //         npm run sql -- --check   → 바꿀 게 있는지만 확인 (테스트에서 써요)
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -9,6 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { CHAT, NORM, PAT, KIND_ORDER, EXCEPT, ruleList } from '../js/chat-rules.js';
 import { ROOM_KEYS, ROOM_ENUMS, PROP_IDS, MAX_PROPS, SPAN, ROOM_V } from '../js/room-style.js';
 import { ACCOUNT, ANIMAL_IDS, AVATAR_COLORS, REPORT_REASONS, NICK_WORDS, NICK_BAD } from '../js/account-rules.js';
+import { COIN } from '../js/coin-rules.js';
+import { SHOP, HOUSE, MAX_LV, SPACE_IDS, spaceBox, ROOM2_KEYS, ROOM2_ENUMS, ROOM2_V, ROOM2_MAXLEN, ITEM_IDS, ITEM_COLORS, BASE_IDS, BASE_MAX } from '../js/room-items.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const q = s => "'" + String(s).replace(/'/g, "''") + "'";
@@ -143,9 +146,97 @@ ${Object.entries(lists).map(([k, list]) => `    when ${q(k)} then ${tarr(list)}`
 $f$;`;
 }
 
+/* ---------- 5) 코인 숫자 규칙 ---------- */
+function coinsBlock(){
+  const conf = { per_day: COIN.perDay, runs_per_day: COIN.runsPerDay, gap_sec: COIN.gapSec, attend: COIN.attend, streak_step: COIN.streakStep, streak_max: COIN.streakMax };
+  const games = Object.fromEntries(Object.entries(COIN.games).map(([g, v]) => [g, { per: v.per, max: v.max, dur: v.dur, cap: v.cap, min_sec: v.minSec }]));
+  for (const g of Object.keys(games)) if (!/^[a-z]+$/.test(g)) throw new Error('게임 이름은 영어 소문자만: ' + g);
+  return `-- 코인 숫자 규칙 (js/coin-rules.js COIN)
+create or replace function public.coin_conf(k text) returns int language sql immutable as $f$
+  select (${q(JSON.stringify(conf))}::jsonb ->> k)::int
+$f$;
+-- 게임마다: per 점수 몇 점에 1코인 · max 한 판 최대 · dur 게임 시간 · cap 가장 큰 점수 · min_sec 이보다 빨리 끝나면 코인 없음 (없는 게임 = null)
+create or replace function public.coin_game(g text, k text) returns int language sql immutable as $f$
+  select (${q(JSON.stringify(games))}::jsonb -> g ->> k)::int
+$f$;`;
+}
+
+/* ---------- 6) 상점 값 · 가질 수 있는 수 · 집 단계 ---------- */
+function itemsBlock(){
+  const shop = Object.fromEntries(SHOP.map(s => [s.key, { p: s.price, c: s.cap }]));
+  for (const k of Object.keys(shop)) if (!/^[a-z0-9:]+$/.test(k) || k.length > 40) throw new Error('상점 열쇠는 영어 소문자·숫자·: 만 (40자까지): ' + k);
+  return `-- 상점 (js/room-items.js SHOP · ${SHOP.length}가지) — 값(코인) · 가질 수 있는 수 (팔지 않는 것 = null)
+create or replace function public.shop_price(k text) returns int language sql immutable as $f$
+  select (${q(JSON.stringify(shop))}::jsonb -> k ->> 'p')::int
+$f$;
+create or replace function public.shop_cap(k text) returns int language sql immutable as $f$
+  select (${q(JSON.stringify(shop))}::jsonb -> k ->> 'c')::int
+$f$;
+-- 집 단계 (js/room-items.js HOUSE): 그 단계로 넓히는 값 · 꾸미기 아이템 수
+create or replace function public.house_price(lv int) returns int language sql immutable as $f$
+  select (array[${HOUSE.map(h => h.price).join(', ')}])[lv]
+$f$;
+create or replace function public.house_max(lv int) returns int language sql immutable as $f$
+  select (array[${HOUSE.map(h => h.max).join(', ')}])[lv]
+$f$;`;
+}
+
+/* ---------- 7) 꾸민 집 v2 모양 검사 ---------- */
+function room2Block(){
+  const keys = [...ROOM2_KEYS].sort().join(',');
+  const enums = Object.entries(ROOM2_ENUMS).map(([k, list]) =>
+    `  if jsonb_typeof(j->${q(k)}) is distinct from 'string' or not ((j->>${q(k)}) = any (${arr(list)})) then return false; end if;`).join('\n');
+  const boxes = [];
+  for (const s of SPACE_IDS) for (let lv = 1; lv <= MAX_LV; lv++) { const b = spaceBox(s, lv); if (b) boxes.push(`    when ${q(s)} = s and lv = ${lv} then array[${b.join(', ')}]::numeric[]`); }
+  return `-- 아이템 자리 범위 [x0, x1, z0, z1] (js/room-items.js spaceBox · 그 단계에 없는 공간 = null)
+create or replace function public.space_box(s text, lv int) returns numeric[] language sql immutable as $f$
+  select case
+${boxes.join('\n')}
+    else null end
+$f$;
+-- 꾸민 집 v2 JSON 모양 검사 (js/room-items.js checkRoom2 와 같아요)
+create or replace function public.room_ok2(j jsonb) returns boolean language plpgsql immutable set search_path = public, pg_temp as $f$
+declare p jsonb; ks text; lv int; deco int := 0; bx numeric[]; base jsonb := '{}'::jsonb; k text; n int; x numeric; z numeric; r numeric;
+begin
+  if j is null or jsonb_typeof(j) is distinct from 'object' then return false; end if;
+  if octet_length(j::text) > ${ROOM2_MAXLEN + 3000} then return false; end if;
+  select string_agg(t, ',' order by t collate "C") into ks from jsonb_object_keys(j) t;
+  if ks is distinct from ${q(keys)} then return false; end if;
+  if (j->'v') is distinct from '${ROOM2_V}'::jsonb then return false; end if;
+  if jsonb_typeof(j->'lv') is distinct from 'number' or (j->>'lv')::numeric not in (${HOUSE.map(h => h.lv).join(', ')}) then return false; end if;
+  lv := (j->>'lv')::numeric::int;
+  if jsonb_typeof(j->'fairy') is distinct from 'boolean' then return false; end if;
+${enums}
+  if jsonb_typeof(j->'items') is distinct from 'array' then return false; end if;
+  for p in select value from jsonb_array_elements(j->'items') loop
+    if jsonb_typeof(p) is distinct from 'object' then return false; end if;
+    select string_agg(t, ',' order by t collate "C") into ks from jsonb_object_keys(p) t;
+    if ks is distinct from 'c,k,r,s,x,z' then return false; end if;
+    if jsonb_typeof(p->'k') is distinct from 'string' or jsonb_typeof(p->'s') is distinct from 'string' or jsonb_typeof(p->'c') is distinct from 'string' then return false; end if;
+    if jsonb_typeof(p->'x') is distinct from 'number' or jsonb_typeof(p->'z') is distinct from 'number' or jsonb_typeof(p->'r') is distinct from 'number' then return false; end if;
+    k := p->>'k'; x := (p->>'x')::numeric; z := (p->>'z')::numeric; r := (p->>'r')::numeric;
+    if not (k = any (${arr(ITEM_IDS)})) then return false; end if;
+    if not ((p->>'c') = '' or (p->>'c') = any (${arr(ITEM_COLORS)})) then return false; end if;
+    if r <> trunc(r) or r < 0 or r > 7 then return false; end if;
+    bx := public.space_box(p->>'s', lv);
+    if bx is null or x < bx[1] or x > bx[2] or z < bx[3] or z > bx[4] then return false; end if;
+    if k = any (${arr(BASE_IDS)}) then
+      n := coalesce((base->>k)::int, 0) + 1;
+      if n > ${BASE_MAX} then return false; end if;
+      base := base || jsonb_build_object(k, n);
+    else
+      deco := deco + 1;
+    end if;
+  end loop;
+  if deco > public.house_max(lv) then return false; end if;
+  return true;
+end $f$;`;
+}
+
 const FILES = {
   'schema.sql': { chat: chatBlock, room: roomBlock, words: wordsBlock },
-  '002_accounts.sql': { account: accountBlock }
+  '002_accounts.sql': { account: accountBlock },
+  '003_coins.sql': { coins: coinsBlock, items: itemsBlock, room2: room2Block }
 };
 const check = process.argv.includes('--check');
 let bad = 0;

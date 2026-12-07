@@ -14,6 +14,8 @@ import { fileURLToPath } from 'node:url';
 import { checkChat, CHAT } from '../js/chat-rules.js';
 import { cleanSave, mergeSave, saveKey } from '../js/save-data.js';
 import { checkNick, acctLocal, ACCOUNT } from '../js/account-rules.js';
+import { COIN, coinsFor, attendCoins } from '../js/coin-rules.js';
+import { checkRoom2, HOUSE, priceOf } from '../js/room-items.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SCHEMA = readFileSync(join(root, 'supabase', 'schema.sql'), 'utf8');
@@ -640,6 +642,174 @@ section('관리자 정하기 (README 한 줄) · 다시 붙여넣기');
   ok(JSON.stringify(before) === JSON.stringify(after) && status(K.A).v === 2, 'schema.sql → 002 다시 붙여넣어도 계정·인증·글·신고·비밀값 그대로', { before: { ...before, s: '…' }, after: { ...after, s: '…' } });
   ok(check([{ k: 'keya0000009', n: '하늘고양이', p: pa.pass }])[0].ok, '다시 붙여도 통행증 그대로');
   ok(one("select public.send_chat('되나')::text", K.A).err === 'verify' && status(K.E).handle === 'bob_2', '다시 붙인 뒤에도 계정 규칙 그대로');
+}
+
+/* =====================================================================================================
+   3부: 003_coins.sql — 코인 · 상점(가방) · 집 넓히기 · 꾸민 집 v2 · 랭킹 (2부 계정 위에 올려요)
+   ===================================================================================================== */
+const COINS = readFileSync(join(root, 'supabase', '003_coins.sql'), 'utf8');
+const cs = who => one('select public.coin_status()::text', who);
+const startRun = (who, g) => one(`select public.run_start(${lit(g)})::text`, who);
+const finishRun = (who, id, sc) => one(`select public.run_finish('${id}', ${sc})::text`, who);
+// 판 하나: 앞 판들을 10초 뒤로 (3초 간격) → 시작 → secs 초 전에 시작한 걸로
+function playRun(who, g, secs){
+  psql(`update public.runs set started_at = started_at - interval '10 seconds' where uid = '${who}'`);
+  const s = startRun(who, g);
+  if (s.ok) psql(`update public.runs set started_at = now() - interval '${secs} seconds' where id = '${s.id}'`);
+  return s;
+}
+const buy = (who, k) => one(`select public.buy(${lit(k)})::text`, who);
+const R2 = (lv, items, extra = {}) => ({ v: 2, lv, paper: 'stripe', wall: 'peach', floor: 'wood', floorc: 'brown', paper2: 'plaster', wall2: 'cream', floor2: 'carpet', floorc2: 'lilac',
+  rug: 'round', rugc: 'gold', bed: 'plum', curtain: 'coral', fairy: true, fairyc: 'mix', lamp: 'warm', win: 'star', winc: 'gold', view: 'sunset', items, ...extra });
+const it = (k, s, x, z, r = 0, c = '') => ({ k, s, x, z, r, c });
+const saveHouse = (who, h, d) => one(`select public.save_house(${lit(h)}, ${J(d)})::text`, who);
+const unslow = () => psql(`set session_replication_role = replica; update public.rooms set updated_at = now() - interval '1 minute';`);
+
+section('003_coins.sql 올리기');
+{
+  psql(COINS); ok(true, '003_coins.sql 올리기');
+  psql(COINS); ok(true, '다시 붙여넣어도 오류 없음 (두 번째)');
+  ok(['wallets', 'runs', 'scores', 'bag', 'houses'].every(t => /permission denied/.test(fails(`select * from public.${t}`, K.A)) && /permission denied/.test(fails(`select * from public.${t}`, 'anon'))),
+    '코인 표 5개는 브라우저가 직접 못 읽어요 (함수로만)');
+  ok(/permission denied/.test(fails(`insert into public.bag (uid, item) values ('${K.A}', 'xtree')`, K.A)) && /permission denied/.test(fails(`update public.wallets set coins = 99999`, K.A)), '가방·지갑에 직접 못 넣고 못 고쳐요');
+  ok(/permission denied/.test(fails('select public.coin_status()', 'anon')) && /permission denied/.test(fails("select public.buy('xtree')", 'anon')), '로그인 안 하면 지갑·사기 불가');
+}
+
+section('🪙 지갑 · 📅 출석');
+{
+  ok(cs(U.A).err === 'login' && cs('~' + K.A).err === 'login', '계정 없는 기기 · 익명 로그인은 코인을 못 모아요');
+  const s0 = cs(K.A);
+  ok(s0.ok && s0.coins === 0 && s0.today === 0 && s0.cap === COIN.perDay && s0.attend.done === false && s0.attend.next === attendCoins(1) && s0.house === null && JSON.stringify(s0.bag) === '{}', '처음 지갑: 0코인 · 출석 전 · 집 없음 (✅ 아님)', s0);
+  const a1 = one('select public.attend()::text', K.A);
+  ok(a1.ok && a1.got === attendCoins(1) && a1.coins === attendCoins(1) && a1.streak === 1, '출석 → +' + attendCoins(1), a1);
+  ok(one('select public.attend()::text', K.A).err === 'done' && cs(K.A).attend.done, '출석은 하루 한 번');
+  psql(`update public.wallets set attend_day = attend_day - 1 where uid = '${K.A}'`);
+  const a2 = one('select public.attend()::text', K.A);
+  ok(a2.ok && a2.streak === 2 && a2.got === attendCoins(2), '이어서 출석 → 조금 더 (js/coin-rules.js attendCoins 와 같아요)', a2);
+  psql(`update public.wallets set attend_day = attend_day - 3 where uid = '${K.A}'`);
+  ok(one('select public.attend()::text', K.A).streak === 1, '하루라도 빠지면 처음부터');
+  ok(cs(K.E).house && cs(K.E).house.handle === 'bob_2' && cs(K.E).house.lv === 1, '✅ 주민은 내 집 1단계', cs(K.E).house);
+  ok(one(`select public.admin_suspend('${K.F}', 2, '시험')::text`, U.ADM).ok && cs(K.F).err === 'suspended' && one('select public.attend()::text', K.F).err === 'suspended', '정지 중이면 못 모아요');
+  one(`select public.admin_suspend('${K.F}', -1)::text`, U.ADM);
+}
+
+section('🎮 미니게임 코인 (서버가 시간·점수 확인) · 🏆 랭킹');
+{
+  psql(`update public.wallets set coins = 0, day_coins = 0 where uid = '${K.A}'`);
+  ok(startRun(K.A, 'poker').err === 'game', '없는 게임 불가');
+  psql(`update public.runs set started_at = started_at - interval '10 seconds' where uid = '${K.A}'`);
+  const r1 = startRun(K.A, 'parcel');
+  ok(r1.ok && /^[0-9a-f-]{36}$/.test(r1.id) && startRun(K.A, 'parcel').err === 'slow', '판 시작 → 번호 · 3초 안에 또 시작 불가', r1);
+  psql(`update public.runs set started_at = now() - interval '5 seconds' where id = '${r1.id}'`);
+  ok(finishRun(K.A, r1.id, 120).err === 'time', '게임 시간보다 빨리 끝나면 코인 없음 (택배 40초)');
+  ok(finishRun(K.A, r1.id, 120).err === 'done', '한 판은 한 번만 (끝낸 판은 다시 못 써요)');
+  const r2 = playRun(K.A, 'parcel', 41), f2 = finishRun(K.A, r2.id, 120);
+  ok(f2.ok && f2.got === coinsFor('parcel', 120) && f2.coins === coinsFor('parcel', 120) && f2.week === 120 && f2.all === 120 && f2.new_week && f2.new_all && f2.rank === 1, '120점 → +' + coinsFor('parcel', 120) + ' (브라우저 계산과 같아요) · 이번 주 1위', f2);
+  ok(finishRun(K.E, r2.id, 120).err === 'run', '남의 판은 못 끝내요');
+  ok(finishRun(K.A, playRun(K.A, 'parcel', 41).id, 99999).err === 'score', '말이 안 되는 점수는 거절');
+  const f3 = finishRun(K.A, playRun(K.A, 'parcel', 50).id, 90);
+  ok(f3.ok && f3.got === coinsFor('parcel', 90) && !f3.new_week && f3.week === 120, '낮은 점수 → 코인은 받고 최고 기록은 그대로', f3);
+  const f4 = finishRun(K.A, playRun(K.A, 'cats', 20).id, 1500);
+  ok(f4.ok && f4.got === coinsFor('cats', 1500), '길고양이는 빨리 다 찾으면 일찍 끝나도 돼요', f4);
+  psql(`update public.wallets set day_coins = ${COIN.perDay - 5} where uid = '${K.A}'`);
+  const f5 = finishRun(K.A, playRun(K.A, 'recycle', 46).id, 400);
+  ok(f5.ok && f5.got === 5 && f5.got === coinsFor('recycle', 400, 5) && f5.today === COIN.perDay, '하루 한도(' + COIN.perDay + ')까지만', f5);
+  ok(finishRun(K.A, playRun(K.A, 'recycle', 46).id, 400).got === 0, '한도가 차면 0 (점수는 그대로 기록)');
+  psql(`update public.wallets set day = day - 1 where uid = '${K.A}'`);
+  ok(cs(K.A).today === 0, '다음 날이면 한도가 다시 0부터');
+  // 랭킹
+  const fe = finishRun(K.E, playRun(K.E, 'parcel', 41).id, 200);
+  ok(fe.ok && fe.rank === 1 && finishRun(K.F, playRun(K.F, 'parcel', 41).id, 60).rank === 3, '밥아저씨 200점 → 1위 · 캐롤 60점 → 3위');
+  const rk = one("select public.ranks('parcel', true)::text", 'anon');
+  ok(rk.ok && rk.list.length === 3 && rk.list[0].nick === '밥아저씨' && rk.list[0].v === true && rk.list[0].score === 200 && rk.list[1].nick === '하늘고양이' && rk.list[1].v === false && rk.me == null,
+    '랭킹은 누구나 (로그인 전에도) · ✅ 표시', rk.list);
+  const keys = [...new Set(rk.list.flatMap(x => Object.keys(x)))].sort().join(',');
+  ok(keys === 'animal,color,me,nick,pid,rank,score,v' && !JSON.stringify(rk).includes('@') && !JSON.stringify(rk).includes('bob_2'), '랭킹엔 닉네임·캐릭터·✅·점수만 (uid·이메일·인스타 아이디 없음)', keys);
+  const mine = one("select public.ranks('parcel', true)::text", K.A);
+  ok(mine.me && mine.me.rank === 2 && mine.me.score === 120 && mine.list[1].me === true && mine.list[0].me === false, '내 순위 · 내 줄 표시', mine.me);
+  psql(`update public.profiles set flagged_at = now() where uid = '${K.E}'`);
+  ok(one("select public.ranks('parcel', true)::text", 'anon').list[0].nick === '하늘고양이', '신고로 숨겨진 계정은 랭킹에서 빠져요');
+  psql(`update public.profiles set flagged_at = null where uid = '${K.E}'`);
+  psql(`update public.scores set wk = wk - 7 where uid = '${K.A}' and wk <> public.all_time()`);
+  const wk = one("select public.ranks('parcel', true)::text", 'anon'), al = one("select public.ranks('parcel', false)::text", 'anon');
+  ok(!wk.list.some(x => x.nick === '하늘고양이') && al.list.some(x => x.nick === '하늘고양이' && x.score === 120), '지난주 점수는 이번 주 랭킹엔 없고 역대엔 있어요');
+  ok(one("select public.ranks('poker', true)::text", 'anon').err === 'game', '없는 게임 랭킹 불가');
+}
+
+section('🛍️ 상점(가방) · 🏠 집 넓히기 · 🎨 꾸민 집 v2');
+{
+  psql(`update public.wallets set coins = 3000 where uid = '${K.E}'; update public.wallets set coins = 10 where uid = '${K.A}';`);
+  const b1 = buy(K.E, 'xtree');
+  ok(b1.ok && b1.n === 1 && b1.coins === 3000 - priceOf('xtree'), '사기 → 가방에 하나 (값은 js/room-items.js 와 같아요)', b1);
+  ok(buy(K.E, 'nope').err === 'item' && buy(K.E, 'laptop').err === 'item' && buy(K.E, 'bed').err === 'item', '없는 것 · 공짜 소품·기본 가구는 안 팔아요');
+  ok(buy(K.E, 'fireplace').ok && buy(K.E, 'fireplace').ok && buy(K.E, 'fireplace').err === 'cap', '큰 가구는 2개까지');
+  ok(buy(K.E, 'paper:heart').ok && buy(K.E, 'paper:heart').err === 'cap', '벽지는 한 번만 사면 돼요');
+  ok(buy(K.A, 'arcade').err === 'coins', '코인이 모자라면 못 사요');
+  ok(JSON.stringify(cs(K.E).bag) === JSON.stringify({ 'fireplace': 2, 'paper:heart': 1, 'xtree': 1 }) || (cs(K.E).bag.xtree === 1 && cs(K.E).bag.fireplace === 2 && cs(K.E).bag['paper:heart'] === 1), '가방', cs(K.E).bag);
+  // 집 넓히기
+  ok(one('select public.house_up()::text', K.A).err === 'owner', '✅ 인증 안 한 계정은 집을 못 넓혀요 (모델하우스만)');
+  const before = cs(K.E).coins, h2 = one('select public.house_up()::text', K.E);
+  ok(h2.ok && h2.lv === 2 && h2.coins === before - HOUSE[1].price && cs(K.E).house.lv === 2, '집 넓히기 → 2단계 (−' + HOUSE[1].price + ')', h2);
+  // 브라우저 검사(checkRoom2) = 서버 검사(room_ok2)
+  const base = R2(2, [it('bed', 'main', -1, -1), it('xtree', 'main', 3, 1), it('laptop', 'main', 0, 0, 2), it('frame', 'main', -1.8, .5, 0, 'gold')]);
+  const cases = [base, R2(1, []), R2(5, [it('hammock', 'bal', 4.8, 0)]), { ...base, lv: 6 }, { ...base, lv: 1.5 }, { ...base, extra: 1 }, { ...base, view: 'mars' }, { ...base, paper: 'heart' },
+    R2(2, [it('xtree', 'main', 3.9, 0)]), R2(1, [it('xtree', 'main', 3, 0)]), R2(2, [it('xtree', 'loft', 0, -1)]), R2(3, [it('xtree', 'loft', 0, -1)]),
+    R2(2, [it('bed', 'main', 0, 0), it('bed', 'main', 1, 0), it('bed', 'main', 1, 1)]), R2(2, [it('bed', 'main', 0, 0), it('bed', 'main', 1, 0), it('bed', 'main', 1, 1), it('bed', 'main', 2, 1)]), R2(2, [it('xtree', 'main', 0, 0, 8)]), R2(2, [it('xtree', 'main', 0, 0, 1.5)]),
+    R2(2, [it('xtree', 'main', 0, 0, 0, 'pink')]), R2(2, [{ k: 'xtree', s: 'main', x: 0, z: 0, r: 0 }]), R2(2, [it('dino', 'main', 0, 0)]), R2(2, ['xtree']),
+    R2(1, Array.from({ length: HOUSE[0].max }, (_, i) => it('gifts', 'main', -1.5 + i * .4, 0))), R2(1, Array.from({ length: HOUSE[0].max + 1 }, (_, i) => it('gifts', 'main', -1.5 + i * .35, 0))),
+    R2(5, [it('xtree', 'bed', 0, 3)]), R2(4, [it('xtree', 'bal', 4.8, 0)])];
+  let same = 0;
+  cases.forEach((c, i) => {
+    const sql = one(`select public.room_ok2(${J(c)})::text`) === true, js = !!checkRoom2(c);
+    if (sql === js) same++; else ok(false, '검사 다름 #' + i, { sql, js, c: JSON.stringify(c).slice(0, 160) });
+  });
+  ok(same === cases.length && !!checkRoom2(cases[0]) && !checkRoom2(cases[3]) && !!checkRoom2(cases[12]) && !checkRoom2(cases[13]) && !checkRoom2(cases[21]), `방 모양 검사 ${cases.length}가지 모두 같은 결과 (브라우저 = 서버)`);
+  unslow();
+  ok(saveHouse(K.E, 'bob_2', base).ok, '✅ 주인 → 꾸민 집 v2 저장 (산 트리 + 공짜 소품·기본 가구)');
+  ok(one("select data->>'v' from public.rooms where handle = 'bob_2'") == 2, '→ rooms 에 v2 로');
+  unslow();
+  ok(saveHouse(K.E, 'bob_2', R2(3, [it('xtree', 'loft', 0, -1)])).err === 'level', '산 단계보다 큰 집은 저장 불가');
+  const nb = saveHouse(K.E, 'bob_2', R2(2, [it('xtree', 'main', 0, 0), it('xtree', 'main', 1, 0)]));
+  ok(nb.err === 'bag' && nb.item === 'xtree', '가진 것보다 많이 놓으면 저장 불가 (모자란 것 알려 줘요)', nb);
+  ok(saveHouse(K.E, 'bob_2', R2(2, [], { view: 'night' })).item === 'view:night' && saveHouse(K.E, 'bob_2', R2(2, [], { paper: 'heart', paper2: 'heart' })).ok, '창밖·벽지도 산 것만 (하트 벽지는 샀어요)');
+  ok(saveHouse(K.A, 'bob_2', base).err === 'owner' && saveHouse(K.E, 'carol', base).err === 'owner', '남의 집은 못 꾸며요');
+  ok(saveHouse(K.E, 'bob_2', { ...base, lv: 9 }).err === 'shape', '모양이 틀리면 저장 불가');
+  unslow();
+  const direct = fails(`update public.rooms set data = ${J(R2(2, [it('xtree', 'main', 0, 0), it('xtree', 'main', 1, 0)]))} where handle = 'bob_2'`, K.E);
+  ok(/house xtree/.test(direct), 'rooms 표에 직접 써도 가방을 넘으면 막혀요 (트리거)', direct.slice(0, 120));
+  const direct2 = fails(`update public.rooms set data = ${J({ ...base, lv: 7 })} where handle = 'bob_2'`, K.E);
+  ok(/rooms_data_ok/.test(direct2), '직접 써도 모양 검사(CHECK)는 그대로', direct2.slice(0, 120));
+  unslow();
+  ok(one("select public.save_room('bob_2', " + J(ROOM) + ")::text", K.E).ok && one("select data->>'v' from public.rooms where handle = 'bob_2'") == 1, '예전 꾸미기(v1 · save_room)도 그대로 돼요');
+  unslow();
+  ok(saveHouse(K.E, 'bob_2', base).ok, '다시 v2 로');
+  const lv = one('select public.house_levels()::text', 'anon');
+  ok(lv.bob_2 === 2 && Object.keys(lv).length === 1, '집 단계 목록 (2단계 이상 · 단지 창가 꽃상자) — 누구나', lv);
+  ok(one(`select public.admin_coins('${K.A}', 0)::text`, K.E).err === 'admin', '주민은 코인 지우기 불가');
+}
+
+section('다시 붙여넣기 (schema → 002 → 003) · 탈퇴하면 코인도 같이');
+{
+  const snap = () => one(`select json_build_object('w', (select json_agg(json_build_object('u', uid, 'c', coins, 't', total) order by uid) from public.wallets),
+    'b', (select count(*) from public.bag), 's', (select count(*) from public.scores), 'h', (select json_agg(json_build_object('h', handle, 'l', lv)) from public.houses),
+    'r', (select data from public.rooms where handle = 'bob_2'))::text`);
+  const before = snap();
+  psql(SCHEMA); psql(ACC); psql(COINS);
+  const after = snap();
+  ok(JSON.stringify(before) === JSON.stringify(after) && after.r.v === 2, 'schema → 002 → 003 다시 붙여넣어도 지갑·가방·점수·집 단계·꾸민 집(v2) 그대로');
+  unslow();
+  ok(saveHouse(K.E, 'bob_2', base2()).ok, '다시 붙인 뒤에도 v2 저장 · 검사 그대로');
+  function base2(){ return R2(2, [it('xtree', 'main', 2, 1)]); }
+  psql(SCHEMA);
+  unslow();
+  ok(/house xtree/.test(fails(`update public.rooms set data = ${J(R2(2, [it('xtree', 'main', 0, 0), it('xtree', 'main', 1, 0)]))} where handle = 'bob_2'`, K.E)), 'schema.sql 만 다시 붙여도 v2 방 검사·트리거는 남아요');
+  psql(ACC); psql(COINS);
+  ok(one(`select public.admin_coins('${K.A}', 0)::text`, U.ADM).ok && cs(K.A).coins === 0 && !one("select public.ranks('parcel', false)::text", 'anon').list.some(x => x.nick === '하늘고양이'), '관리자 → 코인 0 · 랭킹에서 빼기');
+  // 탈퇴: 코인·가방·점수·집 단계
+  ok(one('select public.account_delete()::text', K.E).ok, '밥아저씨 탈퇴');
+  const left = one(`select json_build_object('w', (select count(*) from public.wallets where uid = '${K.E}'), 'b', (select count(*) from public.bag where uid = '${K.E}'),
+    's', (select count(*) from public.scores where uid = '${K.E}'), 'h', (select count(*) from public.houses where handle = 'bob_2'), 'r', (select count(*) from public.runs where uid = '${K.E}'))::text`);
+  ok(left.w === 0 && left.b === 0 && left.s === 0 && left.h === 0 && left.r === 0, '탈퇴 → 지갑·가방·점수·집 단계·판 기록 모두 지워져요', left);
 }
 
 console.log(`\n${fail ? '❌' : '✅'} DB 시험: 통과 ${pass} · 실패 ${fail}`);

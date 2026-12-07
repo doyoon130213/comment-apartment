@@ -174,6 +174,7 @@ export function createStage({ renderer, canvas, labels }){
   let set = null, on = false, st = 'off', W = 1, H = 1, area = { top: 0, bottom: 1 }, bgAsp = 0, bgTex = null;
   let fitD = 10, anim = null, shadowDirty = false, idleAt = 0, autoDir = 1, lastT = 0, moved = true;
   const look = { yaw: 0, pitch: 0, fov: 70, pos: V(0, 0, 0) };
+  const walkIn = { f: 0, s: 0 };   // 걷기 (조이스틱·키보드 · 앞 f · 오른쪽 s · -1~1)
   const lastM = new THREE.Matrix4();
   const ray = new THREE.Raycaster();
   let bubble = null;
@@ -390,6 +391,7 @@ export function createStage({ renderer, canvas, labels }){
         if (F) { setLook(F.pos, F.yaw, F.pitch, F.fov); from = { pos: F.pos.clone(), fwd: lookDir(F.yaw, F.pitch), fov: F.fov }; }
         else { setOrbit(set.az + (set.introAz ?? 30 * deg), set.el + 13 * deg, fitD * 1.6); from = { pos: cam.position.clone(), fwd: set.target.clone().sub(cam.position).normalize(), fov: set.fov }; }
         look.yaw = L.yaw; look.pitch = L.pitch; look.fov = L.fov; look.pos.copy(L.pos);
+        if (set.walk) set.walk.reset(L.pos);
         anim = { kind: 'toLook', t0: now, dur: set.introDur || 2.4, from, to: { pos: L.pos.clone(), yaw: L.yaw, pitch: L.pitch, fov: L.fov } };
         st = 'toLook';
       } else if (intro) {
@@ -429,6 +431,7 @@ export function createStage({ renderer, canvas, labels }){
       const fwd = controls.target.clone().sub(cam.position).normalize();
       anim = { kind: 'toLook', t0: now, dur: 1.25, from: { pos: cam.position.clone(), fwd, fov: cam.fov }, to: { pos: L.pos.clone(), yaw: L.yaw, pitch: L.pitch, fov: L.fov } };
       look.yaw = L.yaw; look.pitch = L.pitch; look.fov = L.fov; look.pos.copy(L.pos);
+      if (set.walk) set.walk.reset(L.pos);
       st = 'toLook'; moved = true;
       return true;
     },
@@ -440,6 +443,25 @@ export function createStage({ renderer, canvas, labels }){
       const end = set.target.clone().addScaledVector(dirOf(set.az, set.el), fitD);
       anim = { kind: 'toOrbit', t0: now, dur: 1.1, from: { pos: cam.position.clone(), fwd: lookDir(look.yaw, look.pitch), fov: look.fov }, to: { pos: end, fov: set.fov } };
       st = 'toOrbit'; ptrs.clear(); pinch = null; moved = true;
+      return true;
+    },
+    // 걷기 (집 무대에서 👀 방 안으로 들어갔을 때)
+    canWalk: () => !!(set && set.walk && st === 'look'),
+    walkInput(f, s){ walkIn.f = clamp(f || 0, -1, 1); walkIn.s = clamp(s || 0, -1, 1); },
+    climb(up){ if (!set || !set.walk || st !== 'look') return false; return set.walk.climb(look, up); },
+    // 지금 내 눈 자리 (같은 방에 놀러 온 사람에게 보여 줄 때) — 무대 좌표 · 방향
+    lookAt: () => (st === 'look' || st === 'toLook' ? { x: look.pos.x, y: look.pos.y, z: look.pos.z, yaw: look.yaw } : null),
+    // 자동 확인용: 눈 자리·방향 바로 옮기기 (도 단위)
+    _put(x, y, z, yawDeg, pitchDeg = -10){ if (st !== 'look') return false; setLook(V(x, y, z), yawDeg * deg, pitchDeg * deg, look.fov); if (set.walk) set.walk.reset(look.pos); moved = true; return true; },
+    // 보는 곳 바꾸기 (set.focus 뒤에) — 천천히 날아가요
+    refocus(now, dur = .8){
+      if (!set || (st !== 'orbit' && st !== 'intro')) return false;
+      const fromP = cam.position.clone(), fromT = controls.target.clone();
+      fitD = fitDistance(set.az, set.el); orbitLimits();
+      const toP = set.target.clone().addScaledVector(dirOf(set.az, set.el), fitD);
+      cam.fov = set.fov; applyArea(); cam.position.copy(fromP); cam.lookAt(fromT); cam.updateMatrixWorld();
+      anim = { kind: 'refit', t0: now, dur, from: { pos: fromP, t: fromT }, to: { pos: toP, t: set.target.clone() } };
+      st = 'intro'; controls.enabled = false; controls.autoRotate = false; moved = true;
       return true;
     },
     // 누르기 → 그 물건 (없으면 false)
@@ -472,6 +494,11 @@ export function createStage({ renderer, canvas, labels }){
           const e = smoother(k), A = anim.from, B = anim.to;
           setOrbit(lerp(A.az, B.az, e), lerp(A.el, B.el, e), Math.exp(lerp(Math.log(A.d), Math.log(B.d), e)));
           if (k >= 1) { anim = null; st = 'orbit'; controls.enabled = true; controls.update(); idleAt = now; }
+        } else if (anim.kind === 'refit') {   // 공간 바꾸기 (집 꾸미기 탭): 보는 곳과 거리를 같이 옮겨요
+          const e = smoother(k), A = anim.from, B = anim.to;
+          cam.position.lerpVectors(A.pos, B.pos, e);
+          const tg = A.t.clone().lerp(B.t, e); controls.target.copy(tg); cam.lookAt(tg); cam.updateMatrixWorld();
+          if (k >= 1) { anim = null; st = 'orbit'; controls.enabled = true; controls.update(); idleAt = now; }
         } else if (anim.kind === 'toLook' || anim.kind === 'toOrbit') {
           const e = smoother(k), A = anim.from, B = anim.to;
           const toFwd = anim.kind === 'toLook' ? lookDir(B.yaw, B.pitch) : set.target.clone().sub(B.pos).normalize();
@@ -496,6 +523,8 @@ export function createStage({ renderer, canvas, labels }){
         }
         controls.update(dt);
       }
+      // 걷기 (내 눈높이 · 집 무대만)
+      if (st === 'look' && set.walk && set.walk.step(look, walkIn.f, walkIn.s, dt)) { setLook(look.pos, look.yaw, look.pitch, look.fov); moved = true; active = true; }
       if (set.onCam) set.onCam(cam.position);
       if (set.tick && set.tick(now, dt, cam, api)) active = true;
       const m = cam.matrixWorld;

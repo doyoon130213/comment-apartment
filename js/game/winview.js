@@ -90,7 +90,9 @@ void main(){
 }`;
 
 // 창밖 재료 (방마다 하나 — 보는 위치가 방마다 달라요). seed로 건물 배치를 조금씩 바꿔요
-export function windowView(seed = 1){
+// kind: 'sunset'(기본 · 노을 · 릴스와 같은 그림) · 'night' 밤하늘 · 'snow' 눈 오는 날 · 'blossom' 벚꽃 · 'aurora' 오로라 (집 꾸미기 v2)
+export function windowView(seed = 1, kind = 'sunset'){
+  if (kind && kind !== 'sunset' && VIEW2[kind]) return windowView2(seed, kind);
   if (!layers) layers = { far: skyline('far', 7), near: skyline('near', 11) };
   const lin = hex => new THREE.Color(hex);
   const m = new THREE.ShaderMaterial({
@@ -104,3 +106,107 @@ export function windowView(seed = 1){
   });
   return m;
 }
+
+/* ---------- 🌙 새 창밖 (집 꾸미기 v2 · 코인으로 사요) — 노을(위)은 그대로 두고 따로 그려요 ----------
+   눈·꽃잎은 유리 뒤 세 겹에서 떨어지고(시차), 오로라는 천천히 일렁여요 → 재료.uniforms.time 을 매 프레임 넣어 주세요 */
+const FS2 = `uniform vec3 camL; uniform sampler2D farT; uniform sampler2D nearT; uniform float off; uniform float bright; uniform float mode; uniform float time;
+uniform vec3 s0; uniform vec3 s1; uniform vec3 s2; uniform vec3 s3; uniform vec3 s4; uniform vec3 sun; uniform vec3 gnd; uniform vec3 acc1; uniform vec3 acc2;
+varying vec3 vP;
+vec3 sky(float e){
+  vec3 c = mix(s4, s3, smoothstep(0.0, 0.22, e));
+  c = mix(c, s2, smoothstep(0.2, 0.46, e));
+  c = mix(c, s1, smoothstep(0.42, 0.72, e));
+  return mix(c, s0, smoothstep(0.7, 1.0, e));
+}
+float hsh(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+// 떨어지는 알갱이 한 겹 (depth m 뒤 · 크기 · 속도)
+float flakes(vec2 dir, float depth, float dens, float sz, float spd){
+  vec2 q = (vP.xy + dir * depth) * dens;
+  q.y += time * spd; q.x += sin(time * 0.6 + q.y * 0.7) * 0.35;
+  vec2 c = floor(q), f = fract(q) - 0.5;
+  float h = hsh(c + depth);
+  vec2 o = vec2(hsh(c + 3.1) - 0.5, hsh(c + 7.7) - 0.5) * 0.6;
+  return step(0.55, h) * smoothstep(sz, sz * 0.4, length(f - o));
+}
+void main(){
+  vec3 d = normalize(vP - camL);
+  float dz = min(d.z, -0.06);
+  vec2 dir = d.xy / -dz;
+  float e = clamp(0.42 + dir.y * 0.34, 0.0, 1.0);
+  vec3 col = sky(e);
+  vec2 st = floor(dir * 46.0);
+  float h = hsh(st);
+  if (mode < 1.5 || mode > 3.5) {
+    // 밤하늘·오로라: 별 많이 + 달
+    col += vec3(1.0, 0.89, 0.65) * step(0.972, h) * smoothstep(0.35, 0.85, e) * (0.6 + 0.4 * sin(time * 2.0 + h * 40.0));
+    vec2 mp = vec2(dir.x * 0.34 + 0.2, e - 0.8);
+    float md = length(mp * vec2(1.0, 1.2));
+    col = mix(col, sun * 1.25, smoothstep(0.062, 0.05, md));
+    col += sun * exp(-md * md * 70.0) * 0.22;
+  }
+  if (mode > 3.5) {
+    // 오로라: 위쪽에 두 겹의 빛 띠
+    float w = sin(dir.x * 2.6 + time * 0.22) * 0.06 + sin(dir.x * 5.3 - time * 0.31) * 0.03;
+    float a1 = exp(-pow((e - 0.74 - w) * 8.0, 2.0)) * (0.65 + 0.35 * sin(dir.x * 9.0 + time * 0.8));
+    float a2 = exp(-pow((e - 0.62 - w * 1.5) * 11.0, 2.0)) * (0.5 + 0.5 * sin(dir.x * 6.0 - time * 0.5));
+    float rays = 0.7 + 0.3 * sin(dir.x * 40.0 + time * 0.4);
+    col += acc1 * a1 * rays * 0.9 + acc2 * a2 * 0.55;
+  }
+  if (mode > 2.5 && mode < 3.5) {
+    // 벚꽃 날: 노을 해
+    vec2 sp = vec2(dir.x * 0.34 - 0.18, e - 0.12);
+    col += sun * (exp(-dot(sp, sp) * 60.0) * 0.9 + exp(-dot(sp, sp) * 8.0) * 0.25);
+  }
+  // 먼 건물 (5m 뒤)
+  vec2 hf = vP.xy + dir * 5.0;
+  vec2 uf = vec2(hf.x / 9.0 + 0.5 + off, (hf.y + 2.1) / 2.4);
+  if (uf.y > 0.0 && uf.y < 1.0) { vec4 t = texture2D(farT, uf); vec3 tc = t.rgb; if (mode > 1.5 && mode < 2.5) tc = mix(tc, s2, 0.35); col = mix(col, tc, t.a); }
+  // 가까운 아파트 (2m 뒤)
+  vec2 hn = vP.xy + dir * 2.0;
+  vec2 un = vec2(hn.x / 5.2 + 0.5 + off * 1.7, (hn.y + 1.75) / 1.55);
+  if (un.y > 0.0 && un.y < 1.0) {
+    vec4 t = texture2D(nearT, un); vec3 tc = t.rgb * (1.0 + 0.5 * step(0.8, t.r));
+    // 눈: 옥상·나무 위에 하얀 눈 · 벚꽃: 나무가 분홍
+    bool tree = t.g > t.r * 1.2 && t.g > t.b && un.y < 0.2;
+    if (mode > 1.5 && mode < 2.5 && tree) tc = mix(tc, acc1, 0.55);
+    if (mode > 2.5 && mode < 3.5 && tree) tc = mix(acc1, acc2, hsh(floor(un * 90.0)) * 0.6);
+    col = mix(col, tc, t.a);
+  }
+  else if (un.y <= 0.0) col = (mode > 1.5 && mode < 2.5) ? acc1 * 0.75 : gnd * 0.5;
+  // 벚꽃 나무 줄 (1.2m 뒤 · 아래쪽)
+  if (mode > 2.5 && mode < 3.5) {
+    vec2 hb = vP.xy + dir * 1.2;
+    float top = -0.5 + 0.08 * sin(hb.x * 7.0 + off * 20.0) + 0.05 * sin(hb.x * 13.0 + 1.3) + 0.04 * sin(hb.x * 23.0);
+    if (hb.y < top) col = mix(acc1, acc2, 0.35 + 0.4 * hsh(floor(hb * 60.0)));
+  }
+  // 떨어지는 눈·꽃잎 (세 겹)
+  if (mode > 1.5 && mode < 3.5) {
+    float f = flakes(dir, 0.4, 7.0, 0.16, 1.1) + flakes(dir, 1.3, 11.0, 0.13, 0.8) * 0.8 + flakes(dir, 3.0, 16.0, 0.12, 0.6) * 0.6;
+    vec3 fc = mode < 2.5 ? vec3(1.0, 0.98, 0.95) : mix(acc1, vec3(1.0, 0.92, 0.9), 0.35);
+    col = mix(col, fc, clamp(f, 0.0, 1.0));
+  }
+  float gl = smoothstep(0.04, 0.0, abs(vP.x * 0.9 + vP.y + 0.06)) * 0.09 + smoothstep(0.014, 0.0, abs(vP.x * 0.9 + vP.y - 0.13)) * 0.07;
+  col += vec3(1.0, 0.96, 0.9) * gl;
+  gl_FragColor = vec4(col * bright, 1.0);
+}`;
+// 하늘 다섯 칸(위 → 아래) · 해·달 · 땅 · 강조색 두 개
+const VIEW2 = {
+  night: { mode: 1, sky: [C.navy, C.navy, C.indigo, C.indigo, C.plum], sun: C.pale, gnd: C.dg, acc1: C.pale, acc2: C.blue },
+  snow: { mode: 2, sky: [C.indigo, C.plum, C.lilac, C.lilac, C.mold], sun: C.pale, gnd: C.dg, acc1: C.cream, acc2: C.mold },
+  blossom: { mode: 3, sky: null, sun: C.pale, gnd: C.dg, acc1: C.peach, acc2: C.cream },
+  aurora: { mode: 4, sky: [C.navy, C.navy, C.indigo, C.indigo, C.plum], sun: C.pale, gnd: C.dg, acc1: C.lg, acc2: C.blue, k1: 2.6 }
+};
+function windowView2(seed, kind){
+  if (!layers) layers = { far: skyline('far', 7), near: skyline('near', 11) };
+  const v = VIEW2[kind], lin = hex => new THREE.Color(hex), sky = v.sky || SKY.map(s => s[1]);
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      camL: { value: new THREE.Vector3(0, 0, 3) }, farT: { value: layers.far }, nearT: { value: layers.near },
+      off: { value: (seed % 1000) / 1000 }, bright: { value: 1 }, mode: { value: v.mode }, time: { value: 0 },
+      s0: { value: lin(sky[0]) }, s1: { value: lin(sky[1]) }, s2: { value: lin(sky[2]) }, s3: { value: lin(sky[3]) }, s4: { value: lin(sky[4]) },
+      sun: { value: lin(v.sun) }, gnd: { value: lin(v.gnd) }, acc1: { value: lin(v.acc1).multiplyScalar(v.k1 || 1) }, acc2: { value: lin(v.acc2) }
+    },
+    vertexShader: VS, fragmentShader: FS2
+  });
+}
+export const VIEW_KINDS = ['sunset', ...Object.keys(VIEW2)];

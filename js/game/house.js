@@ -1,0 +1,735 @@
+/* 🏠 집 5단계 무대 — 원룸 → 넓은 원룸 → 복층 → 투룸 → 베란다 정원 (집 꾸미기 v2 · js/room-items.js)
+   · main.js 가 꾸민 방이 v2 이면 myroom.js buildRoomSet 대신 이걸로 그려요 (릴스 방·예전 방은 그대로)
+   · 밖에서 보기 = 인형의 집 (뒷벽·왼벽만 · 앞·오른쪽은 열려 있어요) · 공간(거실·다락·침실·베란다)으로 가까이 (focus)
+   · 👀 방 안으로 = 내 눈높이 (앞·오른쪽 벽과 천장이 닫혀요) + 조이스틱으로 걸어 다녀요 (walk)
+       가구·벽에 부딪혀요 · 사다리로 다락에 올라가요 · 침실 문 · 베란다 미닫이문
+   · 같은 방에 놀러 온 사람 캐릭터도 보여요 (setPeople · js/game/online.js)
+   좌표: 1m 단위 · 거실 뒷벽 z=-2 · 왼벽 x=-2 · 거실 오른쪽 끝 x=2(1단계)/4(2단계~) · 침실 z=2.2~5 · 베란다 x=4.1~5.5 */
+import * as THREE from 'three';
+import { C, kit, mat } from '../world/index.js';
+import { bow } from '../world/decor.js';
+import { winDeco } from '../reel-props.js';
+import { upgrade, smat, canvasTex, textPlate, contactShadow, makeDust, makeShaft, disposeSet } from './interior.js';
+import { windowView } from './winview.js';
+import { wallpaperTex, floorTex, fairyLights } from './surfaces.js';
+import { makeItem } from './items3d.js';
+import { itemInfo, MAX_LV, ROOM2_ENUMS, ITEM_IDS, tidyRoom2 } from '../room-items.js';
+import { windowMask, drawClock, calendarTex } from './myroom.js';
+import { avatarParts } from './avatar.js';
+import { sfx } from './sfx.js';
+import { esc } from './ui.js';
+
+const PI = Math.PI, HP = PI / 2, deg = PI / 180;
+const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+const lerp = (a, b, k) => a + (b - a) * k;
+const ease = x => x * x * (3 - 2 * x);
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const wrapPi = a => Math.atan2(Math.sin(a), Math.cos(a));
+
+/* ---------- 집 치수 ---------- */
+export const T = .16, H1 = 2.6, H3 = 3.7;
+export const LOFT_Y = 2.05, LOFT_T = .12, LOFT_TOP = LOFT_Y + LOFT_T, LOFT_Z = -.1;   // 다락 바닥 (아래면 · 두께 · 윗면 · 앞 끝)
+export const PART_Z = 2.1, BED_Z1 = 5, GLASS_X = 4.06, BAL_X0 = 4.12, BAL_X1 = 5.5, BAL_Y = -.05;
+const EYE = 1.58, LOFT_EYE = LOFT_TOP + 1.12, RAD = .22;
+const LAD = { x0: 3.02, x1: 3.68, xc: 3.35, zb: .55 };          // 사다리 (아래 끝 z=.55 → 위 끝 = 다락 앞 끝)
+const DOOR_B = { x0: 2.75, x1: 3.65 };                          // 침실 문 (거실 ↔ 침실 벽)
+const DOOR_G = { z0: .85, z1: 1.65 };                           // 베란다 미닫이문 (유리벽 앞쪽 · 사다리와 안 겹치게)
+export function dims(lv){
+  const XR = lv >= 2 ? 4 : 2, HM = lv >= 3 ? H3 : H1, ZF = lv >= 4 ? BED_Z1 : 2, XMAX = lv >= 5 ? BAL_X1 : XR;
+  return { lv, XR, HM, ZF, XMAX, loft: lv >= 3, bed: lv >= 4, bal: lv >= 5 };
+}
+// 공간 바닥 높이 · 천장 높이
+export const floorAt = s => (s === 'loft' ? LOFT_TOP : s === 'bal' ? BAL_Y : 0);
+export function ceilAt(d, s, x, z){
+  if (s === 'main') return d.loft && z < LOFT_Z ? LOFT_Y : d.HM;
+  if (s === 'loft') return d.HM;
+  if (s === 'bed') return H1;
+  return 2.45;   // 베란다 퍼걸러
+}
+
+/* ---------- 원래 방 배치 (js/reel-props.js buildRoom 과 같은 주사위 · 같은 자리) ---------- */
+const LAYOUT = [
+  { bed: [-1.3, -.95, 0], desk: [.85, -1.62, 0], lamp: [-.2, -1.7], win: .85, frame: ['L', .9], shelf: ['L', -.95], rug: [.55, .55] },
+  { bed: [.8, -1.3, HP], desk: [-1.62, .55, HP], lamp: [-1.65, -1.65], win: -.75, frame: ['B', 1.0], shelf: ['L', .55], rug: [.3, .95] },
+  { bed: [-.95, -1.3, HP], desk: [-1.62, .95, HP], lamp: [.45, -1.75], win: 1.15, frame: ['L', -.35], shelf: ['B', -.95], rug: [.75, .5] }
+];
+export function layoutOf(r, core){
+  const rand = core ? core.rng(core.hash('reel-room|' + r.key)) : Math.random;
+  const layout = Math.floor(rand() * 3), mirror = rand() < .5;
+  return { L: LAYOUT[layout], mirror, P: (x, z) => (mirror ? [z, x] : [x, z]), rot: a => ((Math.round((mirror ? HP - a : a) / (PI / 4)) % 8) + 8) % 8 };
+}
+// 원래 방(댓글로 지어 준 방 · 예전 꾸민 방 v1) → 집 1단계 (꾸미기를 처음 열 때 · 예전 소품·색은 그대로 옮겨요)
+//   base·orig = myroom.js buildRoomSet 의 set.base · set.orig · v1 = 예전에 꾸민 방 (없으면 null)
+export function toHouse(r, core, base = {}, orig = {}, v1 = null){
+  const lo = layoutOf(r, core), L = lo.L, items = [];
+  const add = (k, s, [x, z], rr = 0, c = '') => items.push({ k, s, x, z, r: rr, c });
+  add('bed', 'main', lo.P(L.bed[0], L.bed[1]), lo.rot(L.bed[2]));
+  add('desk', 'main', lo.P(L.desk[0], L.desk[1]), lo.rot(L.desk[2]));
+  add('lamp', 'main', lo.P(L.lamp[0], L.lamp[1]));
+  const onWall = ([w, pos]) => (w === 'L' ? lo.P(-1.8, pos) : lo.P(pos, -1.8));
+  add('shelf', 'main', onWall(L.shelf)); add('frame', 'main', onWall(L.frame));
+  ((v1 ? v1.props : base.props) || []).forEach(p => {
+    let k = p.k; if (!ITEM_IDS.includes(k)) k = String(k).split(':')[0];
+    if (ITEM_IDS.includes(k) && itemInfo(k).set === 'prop') add(k, 'main', [+p.x || 0, +p.z || 0], (p.r | 0) % 8);
+  });
+  const c = Object.assign({}, base, orig, v1 || {});
+  const ok = (k, v, def) => (ROOM2_ENUMS[k].includes(v) ? v : def);
+  return tidyRoom2({ v: 2, lv: 1,
+    paper: ok('paper', c.paper, 'plaster'), wall: ok('wall', c.wall, 'cream'), floor: ok('floor', c.floor, 'wood'), floorc: ok('floorc', c.floorc, 'brown'),
+    paper2: ok('paper2', c.paper, 'plaster'), wall2: ok('wall2', c.wall, 'cream'), floor2: 'carpet', floorc2: ok('floorc2', c.floorc === 'lilac' ? 'cream' : 'lilac', 'lilac'),
+    rug: ok('rug', c.rug, 'round'), rugc: ok('rugc', c.rugc, 'orange'), bed: ok('bed', c.bed, 'orange'), curtain: ok('curtain', c.curtain, 'coral'),
+    fairy: v1 ? !!v1.fairy : true, fairyc: ok('fairyc', c.fairyc, 'mix'), lamp: ok('lamp', c.lamp, 'warm'), win: ok('win', c.win, 'none'), winc: ok('winc', c.winc, 'coral'),
+    view: 'sunset', items });
+}
+
+/* ---------- 아이템 자리 ---------- */
+// 바닥에 차지하는 자리 (45도 돌리면 넉넉한 네모)
+export function footOf(p, info){
+  let hw = info.w / 2, hd = info.d / 2;
+  const q = ((p.r | 0) % 4 + 4) % 4;
+  if (q === 2) [hw, hd] = [hd, hw];
+  else if (q % 2) { const m = (hw + hd) * .7071; hw = hd = m; }
+  return { x0: p.x - hw, x1: p.x + hw, z0: p.z - hd, z1: p.z + hd };
+}
+const inFoot = (f, x, z, pad = 0) => x > f.x0 - pad && x < f.x1 + pad && z > f.z0 - pad && z < f.z1 + pad;
+// 벽 아이템 높이 (가운데) · top 이 붙은 건 천장에서 내려와서
+const WALL_Y = { shelf: 1.75, frame: 1.5, stockings: 1.25, xwreath: 1.65, xbell: 1.75, hmirror: 1.45, neonheart: 1.75, cupshelf: 1.5, menuboard: 1.45, poster: 1.55, birdhouse: 1.45 };
+const WALL_TOP = { garland: .32, starlights: .38, rgbbar: .22 };
+// 벽 아이템이 붙는 벽: [축, 벽 면 좌표, 돌림]
+function wallsFor(d, s){
+  if (s === 'bed') return [['x', -2, HP]];
+  if (s === 'bal') return [['x', GLASS_X + .05, HP]];
+  return [['z', -2, 0], ['x', -2, HP]];
+}
+
+/* ---------- 러그 모양 ---------- */
+function rugShape(kind){
+  const s = new THREE.Shape();
+  if (kind === 'heart') {
+    s.moveTo(0, -.75); s.bezierCurveTo(-1.05, -.05, -.62, .78, 0, .32); s.bezierCurveTo(.62, .78, 1.05, -.05, 0, -.75);
+  } else if (kind === 'star') {
+    for (let i = 0; i < 10; i++) { const a = -HP + i * PI / 5, r = i % 2 ? .42 : .95; i ? s.lineTo(Math.cos(a) * r, -Math.sin(a) * r) : s.moveTo(Math.cos(a) * r, -Math.sin(a) * r); }
+  } else if (kind === 'cloud') {
+    s.moveTo(-.95, -.3);
+    [[-.55, .22, .42], [0, .42, .48], [.55, .22, .42]].forEach(([x, y, r]) => s.absarc(x, y, r, PI * .95, PI * .05, true));
+    s.absarc(.85, -.15, .28, HP, -HP, true); s.lineTo(-.85, -.43); s.absarc(-.85, -.15, .28, -HP, -PI * 1.5, true);
+  }
+  return s;
+}
+function buildRug(parent, kind, hex, x, z, rot){
+  if (kind === 'none') return;
+  const g = new THREE.Group(); g.position.set(x, .012, z); g.rotation.y = rot; parent.add(g);
+  const K = kit(g);
+  if (kind === 'round') K.c(hex, .9, .02, 0, 0, 0, 0, 0, 0, 22);
+  else if (kind === 'rect') { K.b(hex, 1.9, .02, 1.35); K.b(C.cream, 1.6, .022, .08, 0, 0, .45); K.b(C.cream, 1.6, .022, .08, 0, 0, -.45); }
+  else if (kind === 'rainbow') {
+    [[C.coral, .95], [C.gold, .78], [C.lg, .61], [C.blue, .44], [C.cream, .27]].forEach(([c, r], i) => K.ct(c, r, r, .02 + i * .002, 0, i * .002, 0, 0, 0, 0, 24));
+  } else {
+    const geo = new THREE.ExtrudeGeometry(rugShape(kind), { depth: .02, bevelEnabled: false, curveSegments: 10 });
+    const m = new THREE.Mesh(geo, mat(hex)); m.rotation.x = -HP; m.userData.ownGeo = true; g.add(m);
+    const geo2 = new THREE.ExtrudeGeometry(rugShape(kind), { depth: .022, bevelEnabled: false, curveSegments: 10 });
+    const m2 = new THREE.Mesh(geo2, mat(C.cream)); m2.rotation.x = -HP; m2.scale.setScalar(.82); m2.position.y = .001; m2.userData.ownGeo = true; g.add(m2);
+    const m3 = new THREE.Mesh(geo, mat(hex)); m3.rotation.x = -HP; m3.scale.setScalar(.7); m3.position.y = .002; g.add(m3);
+  }
+  g.traverse(o => { if (o.isMesh) o.userData.flat = true; });
+}
+
+/* ---------- 창문 ---------- */
+function buildWindow(parent, w, cu, seed){
+  const g = new THREE.Group(); g.position.set(w.x, w.y, w.z); g.rotation.y = w.ry; parent.add(g);
+  const K = kit(g), s = w.s;
+  K.b(C.mold, 1.15 * s, .95 * s, .06);
+  const view = new THREE.Mesh(new THREE.PlaneGeometry(1.0 * s, .8 * s), windowView(seed, cu.view));
+  view.position.set(0, 0, .036); view.userData.keep = true; view.userData.ownMat = true; view.userData.ownGeo = true; view.userData.noPick = true;
+  g.add(view);
+  K.b(C.mold, .05, .82 * s, .07, 0, 0, .03); K.b(C.mold, 1.0 * s, .05, .07, 0, 0, .03);
+  K.b(C.mold, 1.25 * s, .06, .16, 0, -.5 * s, .06);
+  const curtK = C[cu.curtain] || C.coral;
+  const curtains = [K.b(curtK, .28 * s, 1.15 * s, .05, -.66 * s, -.02, .07), K.b(curtK, .28 * s, 1.15 * s, .05, .66 * s, -.02, .07)];
+  curtains.forEach(c => { c.userData.x0 = c.position.x; c.userData.sx0 = c.scale.x; });
+  K.b(C.gray, 1.6 * s, .03, .03, 0, .58 * s, .08);
+  const winC = C[cu.winc] || C.coral;
+  if (!w.small) {
+    if (cu.win === 'ribbon') { bow(K.sub(0, .6, .12), 1.6, winC); bow(K.sub(-.66, .3, .11), .8, winC); bow(K.sub(.66, .3, .11), .8, winC); }
+    else if (cu.win && cu.win !== 'none') winDeco(K, cu.win, winC);
+  }
+  return { g, view, curtains, w };
+}
+
+/* ---------- 캐릭터 (같은 방에 놀러 온 사람) ---------- */
+const SPH = new THREE.IcosahedronGeometry(1, 1), CONE = new THREE.ConeGeometry(1, 1, 8);
+function buildAvatar(animal, color){
+  const g = new THREE.Group(), { sph, cone } = avatarParts(animal, color);
+  const put = (geo, [x, y, z, sx, sy, sz, c, rz = 0, rx = 0]) => { const m = new THREE.Mesh(geo, smat(c, { rough: .7 })); m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.rotation.set(rx, 0, rz); m.castShadow = true; g.add(m); };
+  sph.forEach(p => put(SPH, p)); cone.forEach(p => put(CONE, p));
+  g.scale.setScalar(.82);
+  return g;
+}
+
+/* =====================================================================
+   집 무대 만들기
+   r: 주민 · opt: { core, unit, dayNo, first, custom(v2), edit, onPerson(p) }
+   ===================================================================== */
+export function buildHouseSet(r, opt = {}){
+  const core = opt.core, cu = opt.custom, d = dims(cu.lv), lo = layoutOf(r, core);
+  const seedOf = k => (core ? core.hash(k + '|' + r.key) : Math.floor(Math.random() * 1e9));
+  const root = new THREE.Group(), house = new THREE.Group(); root.add(house);
+  const K = kit(house);
+  const ownTex = [];
+  const { XR, HM, ZF, XMAX } = d;
+  const woodC = [C.brown, C.mold, C.cream, C.dark][seedOf('wood') % 4], chairC = [C.orange, C.gold, C.dark, C.green, C.plum][seedOf('chair') % 5];
+
+  /* ---------- 바닥 · 받침 ---------- */
+  const big = [];   // 그림자는 받기만 하는 큰 판
+  const slab = (c, w, h, dd, x, y, z) => { const m = K.b(c, w, h, dd, x, y, z); big.push(m); return m; };
+  const mainW = XR + 2;
+  const fMain = slab(C[cu.floorc] || C.brown, mainW, .12, 4, (XR - 2) / 2, -.06, 0);
+  slab(C.mold, mainW + .16, .34, 4.16, (XR - 2) / 2 - .08, -.29, -.08); slab(C.gray, mainW + .16, .06, 4.16, (XR - 2) / 2 - .08, -.49, -.08);
+  let fBed = null, fBal = null;
+  if (d.bed) {
+    fBed = slab(C[cu.floorc2] || C.lilac, 6, .12, BED_Z1 - PART_Z, 1, -.06, (PART_Z + BED_Z1) / 2);
+    slab(C.mold, 6.16, .34, BED_Z1 - PART_Z + .08, .92, -.29, (PART_Z + BED_Z1) / 2 + .04); slab(C.gray, 6.16, .06, BED_Z1 - PART_Z + .08, .92, -.49, (PART_Z + BED_Z1) / 2 + .04);
+  }
+  if (d.bal) {
+    fBal = slab(C.brown, BAL_X1 - BAL_X0 + .06, .1, 4.16, (BAL_X0 + BAL_X1) / 2 - .03, BAL_Y - .05, -.08);
+    slab(C.mold, BAL_X1 - BAL_X0 + .06, .3, 4.16, (BAL_X0 + BAL_X1) / 2 - .03, -.25, -.08); slab(C.gray, BAL_X1 - BAL_X0 + .06, .06, 4.16, (BAL_X0 + BAL_X1) / 2 - .03, -.43, -.08);
+  }
+
+  /* ---------- 벽 (뒷벽 · 왼벽 = 늘 보여요) ---------- */
+  const wallsMain = [], wallsBed = [];
+  const wall = (list, w, h, dd, x, y, z) => { const m = K.b(C[list === wallsBed ? cu.wall2 : cu.wall] || C.cream, w, h, dd, x, y, z); m.userData.wlen = Math.max(w, dd); m.userData.wh = h; m.userData.wy0 = y - h / 2; list.push(m); big.push(m); return m; };
+  wall(wallsMain, mainW + .16, HM, T, (XR - 2) / 2 - .08, HM / 2, -2 - T / 2);
+  wall(wallsMain, T, HM, (d.bed ? PART_Z : 2) + 2, -2 - T / 2, HM / 2, (d.bed ? PART_Z : 2) / 2 - 1);
+  if (d.bed) wall(wallsBed, T, H1, BED_Z1 - PART_Z, -2 - T / 2, H1 / 2, (PART_Z + BED_Z1) / 2);
+  // 걸레받이 · 벽 윗면
+  K.b(C.mold, mainW, .1, .04, (XR - 2) / 2, .05, -1.98); K.b(C.mold, .04, .1, (d.bed ? BED_Z1 : 2) + 2, -1.98, .05, ((d.bed ? BED_Z1 : 2) - 2) / 2);
+  K.b(C.mold, mainW + .16, .04, .2, (XR - 2) / 2 - .08, HM + .02, -2.08);
+  K.b(C.mold, .2, .04, (d.bed ? PART_Z : 2) + 2, -2.08, HM + .02, ((d.bed ? PART_Z : 2) - 2) / 2);
+  if (d.bed) K.b(C.mold, .2, .04, BED_Z1 - PART_Z, -2.08, H1 + .02, (PART_Z + BED_Z1) / 2);
+  if (d.bal) {   // 베란다 뒤 낮은 벽 + 난간 · 퍼걸러
+    K.b(C.cream, BAL_X1 - BAL_X0 + .2, 1.1, T, (BAL_X0 + BAL_X1) / 2 + .02, .5, -2 - T / 2);
+    K.b(C.mold, BAL_X1 - BAL_X0 + .24, .05, .22, (BAL_X0 + BAL_X1) / 2 + .02, 1.07, -2.08);
+  }
+
+  /* ---------- 다락 (3단계~) · 사다리 ---------- */
+  let ladderG = null;
+  if (d.loft) {
+    const lz0 = -2, lz1 = LOFT_Z, ld = lz1 - lz0;
+    const lf = slab(C[cu.floorc] || C.brown, mainW, LOFT_T, ld, (XR - 2) / 2, LOFT_Y + LOFT_T / 2, (lz0 + lz1) / 2);
+    lf.userData.loftFloor = true;
+    K.b(C.mold, mainW, .1, .05, (XR - 2) / 2, LOFT_Y - .03, lz1 + .02);   // 다락 앞 끝 테두리
+    // 난간 (사다리 자리는 비워요)
+    const rail = (x0, x1) => {
+      const len = x1 - x0; if (len < .1) return;
+      K.b(woodC === C.cream ? C.brown : woodC, len, .05, .06, (x0 + x1) / 2, LOFT_TOP + .82, lz1 - .03);
+      K.b(woodC === C.cream ? C.brown : woodC, len, .03, .04, (x0 + x1) / 2, LOFT_TOP + .45, lz1 - .03);
+      for (let x = x0 + .02; x <= x1; x += .5) K.b(woodC === C.cream ? C.brown : woodC, .05, .84, .05, x, LOFT_TOP + .42, lz1 - .03);
+      K.b(woodC === C.cream ? C.brown : woodC, .05, .84, .05, x1 - .02, LOFT_TOP + .42, lz1 - .03);
+    };
+    rail(-2, LAD.x0 - .02); rail(LAD.x1 + .02, XR);
+    // 사다리 (아래 z=.55 → 위 = 다락 앞 끝)
+    ladderG = new THREE.Group(); house.add(ladderG);
+    const LK = kit(ladderG), dz = LAD.zb - lz1, dy = LOFT_TOP + .9, len = Math.hypot(dz, dy), ang = Math.atan2(dz, dy);
+    [LAD.x0 + .06, LAD.x1 - .06].forEach(x => LK.b(C.brown, .06, len, .07, x, dy / 2, lz1 + dz / 2, -ang, 0, 0));
+    for (let i = 1; i < 9; i++) { const k = i / 9; LK.c(C.mold, .022, LAD.x1 - LAD.x0 - .1, LAD.xc, dy * k, LAD.zb - dz * k, 0, 0, HP, 8); }
+  }
+
+  /* ---------- 침실 벽 (4단계~) — 밖에서 볼 땐 낮게, 방 안에선 끝까지 ---------- */
+  const partLow = 1.0;
+  if (d.bed) {
+    const pw = (x0, x1) => { if (x1 - x0 < .05) return; wall(wallsMain, x1 - x0, partLow, T, (x0 + x1) / 2, partLow / 2, PART_Z); K.b(C.mold, x1 - x0, .04, T + .04, (x0 + x1) / 2, partLow + .02, PART_Z); };
+    pw(-2, DOOR_B.x0); pw(DOOR_B.x1, XR);
+    K.b(C.mold, .08, partLow, T + .06, DOOR_B.x0 - .04, partLow / 2, PART_Z); K.b(C.mold, .08, partLow, T + .06, DOOR_B.x1 + .04, partLow / 2, PART_Z);
+  }
+
+  /* ---------- 베란다 유리벽 · 난간 (5단계) ---------- */
+  if (d.bal) {
+    const gh = HM - .1, dw = DOOR_G.z1 - DOOR_G.z0, dc = (DOOR_G.z0 + DOOR_G.z1) / 2;
+    [[-2, DOOR_G.z0], [DOOR_G.z1, 2]].forEach(([z0, z1]) => { K.b('~' + C.blue, .03, gh, z1 - z0, GLASS_X, gh / 2, (z0 + z1) / 2); });
+    K.b('~' + C.blue, .03, gh - 2.16, dw, GLASS_X, (2.16 + gh) / 2, dc);                                 // 문 위 유리
+    K.b('~' + C.blue, .03, 2.1, dw, GLASS_X + .06, 1.05, DOOR_G.z0 - dw / 2 + .02);                      // 열린 문짝 (옆 유리 앞으로 밀려 있어요)
+    K.b(C.mold, .05, 2.1, .04, GLASS_X + .06, 1.05, DOOR_G.z0 - dw + .04); K.b(C.gold, .04, .14, .03, GLASS_X + .1, 1.0, DOOR_G.z0 - .02);
+    [-2, -.6, DOOR_G.z0, DOOR_G.z1, 2].forEach(z => K.b(C.mold, .08, HM, .06, GLASS_X, HM / 2, z));
+    K.b(C.mold, .1, .08, 4.1, GLASS_X, HM - .04, 0); K.b(C.mold, .1, .06, 4.1, GLASS_X, .03, 0); K.b(C.mold, .1, .06, dw + .06, GLASS_X, 2.13, dc);
+    // 난간 (바깥 x=5.5 · 옆 z=±2)
+    const rw = C.cream;
+    K.b(rw, .08, .06, 4.08, BAL_X1 - .04, 1.02, 0); K.b('~' + C.blue, .02, .86, 4.0, BAL_X1 - .06, .55, 0);
+    for (let z = -2; z <= 2.01; z += 1) K.b(rw, .07, 1.04, .07, BAL_X1 - .04, .5, z);
+    K.b(rw, BAL_X1 - BAL_X0, .06, .08, (BAL_X0 + BAL_X1) / 2, 1.02, 1.98); K.b('~' + C.blue, BAL_X1 - BAL_X0, .86, .02, (BAL_X0 + BAL_X1) / 2, .55, 1.96);
+    // 난간 화분 (꽃)
+    [-1.1, .9].forEach((z, i) => {
+      const bx = K.sub(BAL_X1 - .04, 1.05, z);
+      bx.b(C.brown, .2, .16, .8, 0, .08, 0);
+      for (let k = 0; k < 6; k++) { const zz = -.32 + k * .13; bx.s(C.lg, .06, 0, .18, zz, 1, .8, 1); bx.s([C.coral, C.gold, C.pale, C.peach][(k + i) % 4], .04, (k % 2 ? .03 : -.03), .24, zz); }
+    });
+    // 퍼걸러 (행잉 아이템을 걸어요)
+    [-1.4, 0, 1.4].forEach(z => K.b(C.brown, BAL_X1 - BAL_X0 + .1, .07, .07, (BAL_X0 + BAL_X1) / 2, 2.48, z));
+    K.b(C.brown, .08, .08, 4.0, BAL_X1 - .05, 2.53, 0); K.b(C.brown, .07, 2.5, .07, BAL_X1 - .04, 1.25, -1.98); K.b(C.brown, .07, 2.5, .07, BAL_X1 - .04, 1.25, 1.98);
+  }
+
+  /* ---------- 창문 ---------- */
+  const wins = [];
+  const W1 = lo.mirror ? { x: -1.99, z: lo.L.win, ry: HP } : { x: lo.L.win, z: -1.99, ry: 0 };
+  const wdefs = [{ ...W1, y: 1.55, s: 1 }];
+  if (d.lv >= 2) wdefs.push({ x: 2.75, y: 1.55, z: -1.99, ry: 0, s: 1 });
+  if (d.loft) wdefs.push({ x: lo.mirror ? 1.1 : -.6, y: LOFT_TOP + .88, z: -1.99, ry: 0, s: .62, small: true });
+  if (d.bed) wdefs.push({ x: -1.99, y: 1.55, z: 3.65, ry: HP, s: 1 });
+  const vseed = seedOf('view');
+  wdefs.forEach((w, i) => wins.push(buildWindow(house, w, cu, vseed + i * 131)));
+
+  /* ---------- 러그 ---------- */
+  const rugP = d.lv >= 2 ? [1.0, .55] : lo.P(lo.L.rug[0], lo.L.rug[1]);
+  buildRug(house, cu.rug, C[cu.rugc] || C.orange, rugP[0], rugP[1], 0);
+
+  /* ---------- 아이템 ---------- */
+  const lampHex = C[cu.lamp] || C.warm;
+  const placed = [], ticks = [], lamps = [], solids = [];
+  const pedestals = new THREE.Group(); house.add(pedestals);
+  const itemsG = new THREE.Group(); house.add(itemsG);
+  const surfaces = cu.items.map((p, i) => ({ p, i, info: itemInfo(p.k) })).filter(q => q.info && (q.info.surf || q.info.top > 0) && q.info.place === 'floor');
+  function placeItem(g, p, info, i){
+    const place = g.userData.place, fy = floorAt(p.s);
+    g.rotation.set(0, 0, 0);
+    if (g.userData.ped) { g.userData.ped.removeFromParent(); g.userData.ped = null; }
+    if (place === 'wall') {
+      const cand = wallsFor(d, p.s).map(([ax, at, ry]) => ({ ax, at, ry, dist: Math.abs((ax === 'z' ? p.z : p.x) - at) })).sort((a, b) => a.dist - b.dist)[0];
+      const x = cand.ax === 'z' ? p.x : cand.at + .005, z = cand.ax === 'z' ? cand.at + .005 : p.z;
+      const ceil = ceilAt(d, p.s, x, z);
+      let y = WALL_TOP[p.k] != null ? ceil - WALL_TOP[p.k] : p.s === 'loft' ? fy + Math.min(.95, (WALL_Y[p.k] || 1.55) - .6) : fy + (WALL_Y[p.k] || 1.55);
+      y = Math.min(y, ceil - .08 - info.h / 2); y = Math.max(y, fy + .35);
+      g.position.set(x, y, z); g.rotation.y = cand.ry;
+    } else if (place === 'hang') {
+      g.position.set(p.x, ceilAt(d, p.s, p.x, p.z), p.z); g.rotation.y = (p.r | 0) * PI / 4;
+    } else if (place === 'top') {
+      const on = surfaces.find(q => q.i !== i && q.p.s === p.s && inFoot(footOf(q.p, q.info), p.x, p.z, .02));
+      let y = fy;
+      if (on) y = fy + (on.info.top || on.info.h);
+      else { const ped = new THREE.Group(); ped.position.set(p.x, fy, p.z); const PK = kit(ped); PK.c(C.mold, .22, .04, 0, .44, 0, 0, 0, 0, 14); PK.c(C.brown, .05, .42, 0, .21, 0, 0, 0, 0, 8); PK.c(C.brown, .16, .02, 0, .01, 0, 0, 0, 0, 12); pedestals.add(ped); g.userData.ped = ped; y = fy + .46; }
+      g.position.set(p.x, y, p.z); g.rotation.y = (p.r | 0) * PI / 4;
+    } else {
+      g.position.set(p.x, fy, p.z); g.rotation.y = (p.r | 0) * PI / 4;
+    }
+  }
+  cu.items.forEach((p, i) => {
+    const info = itemInfo(p.k); if (!info) return;
+    const g = makeItem(p.k, p.c, { wood: woodC, chair: chairC, fabric: C[cu.bed] || C.plum, lamp: lampHex });
+    if (!g) return;
+    g.userData.hi = i; g.userData.custom = i; g.userData.info = info;
+    placeItem(g, p, info, i);
+    itemsG.add(g); placed[i] = g;
+    if (g.userData.tick) ticks.push(g);
+    if (p.k === 'lamp') lamps.push(g);
+    if (info.solid && info.place === 'floor') solids.push({ p, info, i });
+  });
+
+  /* ---------- 문 · 시계 · 달력 (방 안으로 들어갔을 때 닫히는 벽에) ---------- */
+  const encl = new THREE.Group(); encl.visible = false; root.add(encl);
+  const wallsG = new THREE.Group(), ceilG = new THREE.Group(); encl.add(wallsG, ceilG);
+  const E = kit(wallsG), EC = kit(ceilG);
+  const ewMain = [], ewBed = [];
+  const ew = (list, w, h, dd, x, y, z) => { const m = E.b(C[list === ewBed ? cu.wall2 : cu.wall] || C.cream, w, h, dd, x, y, z); m.userData.wlen = Math.max(w, dd); m.userData.wh = h; m.userData.wy0 = y - h / 2; list.push(m); big.push(m); return m; };
+  // 거실 오른벽 (베란다가 있으면 유리벽이라 없어요) · 앞벽 (침실이 있으면 침실 벽 위쪽)
+  if (!d.bal) ew(ewMain, T, HM, 4.16, XR + T / 2, HM / 2, -.08);
+  const frontZ = d.bed ? BED_Z1 : 2, frontX0 = -2, frontX1 = d.bed ? 4 : XR, frontList = d.bed ? ewBed : ewMain, frontH = d.bed ? H1 : HM;
+  const DX = frontX1 - 1.0;   // 현관문 자리
+  const fw = (x0, x1, y0, y1) => { if (x1 - x0 < .02 || y1 - y0 < .02) return; ew(frontList, x1 - x0, y1 - y0, T, (x0 + x1) / 2, (y0 + y1) / 2, frontZ + T / 2); };
+  fw(frontX0 - .16, DX - .5, 0, frontH); fw(DX + .5, frontX1 + .16, 0, frontH); fw(DX - .5, DX + .5, 2.1, frontH);
+  if (d.bed) {
+    ew(ewBed, T, H1, BED_Z1 - PART_Z + .16, 4 + T / 2, H1 / 2, (PART_Z + BED_Z1) / 2);
+    // 거실·침실 사이 벽 위쪽 (문 자리는 비워요)
+    const pw2 = (x0, x1, y0, y1) => { if (x1 - x0 < .02) return; ew(ewMain, x1 - x0, y1 - y0, T, (x0 + x1) / 2, (y0 + y1) / 2, PART_Z); };
+    pw2(-2, DOOR_B.x0, partLow, HM); pw2(DOOR_B.x1, XR, partLow, HM); pw2(DOOR_B.x0, DOOR_B.x1, 2.1, HM);
+    E.b(C.mold, .08, 2.14, T + .06, DOOR_B.x0 - .04, 1.07, PART_Z); E.b(C.mold, .08, 2.14, T + .06, DOOR_B.x1 + .04, 1.07, PART_Z); E.b(C.mold, DOOR_B.x1 - DOOR_B.x0 + .16, .08, T + .06, (DOOR_B.x0 + DOOR_B.x1) / 2, 2.12, PART_Z);
+    // 열린 침실 문 (경첩 = 오른쪽)
+    const dr = E.sub(DOOR_B.x1, 0, PART_Z + .1, 0, -1.25, 0);
+    dr.b(C.brown, .88, 2.04, .05, -.44, 1.02, 0); dr.b(C.gold, .03, .03, .1, -.8, 1.0, 0); dr.b(C.mold, .6, .02, .056, -.44, 1.5, 0); dr.b(C.mold, .6, .02, .056, -.44, .62, 0);
+  }
+  // 현관문 + 문패
+  E.b(C.mold, .08, 2.1, .07, DX - .5, 1.05, frontZ - .025); E.b(C.mold, .08, 2.1, .07, DX + .5, 1.05, frontZ - .025); E.b(C.mold, 1.08, .08, .07, DX, 2.1, frontZ - .025);
+  E.b(C.brown, .92, 2.04, .05, DX, 1.02, frontZ - .02);
+  [[1.48, .62], [.6, .74]].forEach(([y, hgt]) => { E.b(C.mold, .62, .025, .02, DX, y + hgt / 2, frontZ - .048); E.b(C.mold, .62, .025, .02, DX, y - hgt / 2, frontZ - .048); E.b(C.mold, .025, hgt, .02, DX - .31, y, frontZ - .048); E.b(C.mold, .025, hgt, .02, DX + .31, y, frontZ - .048); });
+  E.b(C.gold, .14, .03, .04, DX - .34, 1.0, frontZ - .065);
+  const plate = new THREE.Mesh(new THREE.PlaneGeometry(.42, .12), new THREE.MeshStandardMaterial({ map: textPlate(opt.unit || '@' + r.id, { w: 384, h: 110 }), roughness: .5 }));
+  plate.position.set(DX, 1.66, frontZ - .048); plate.rotation.y = PI; plate.userData.ownMat = true; plate.userData.ownGeo = true; wallsG.add(plate);
+  // 시계 · 달력 (앞벽 안쪽)
+  const cS = 256, clockTex = canvasTex(cS, cS, (x) => drawClock(x, cS, new Date()));
+  let clockMin = new Date().getMinutes();
+  const CX = Math.max(frontX0 + .6, DX - 1.6);
+  E.c(C.dark, .25, .05, CX, 2.0, frontZ - .02, HP, 0, 0, 24);
+  const clock = new THREE.Mesh(new THREE.CircleGeometry(.23, 32), new THREE.MeshStandardMaterial({ map: clockTex, roughness: .4 }));
+  clock.position.set(CX, 2.0, frontZ - .05); clock.rotation.y = PI; clock.userData.ownMat = true; clock.userData.ownGeo = true; wallsG.add(clock);
+  const cal = new THREE.Mesh(new THREE.PlaneGeometry(.34, .425), new THREE.MeshStandardMaterial({ map: calendarTex(opt.dayNo || 1), roughness: .7 }));
+  cal.position.set(CX - .7, 1.42, frontZ - .03); cal.rotation.y = PI; cal.userData.ownMat = true; cal.userData.ownGeo = true; wallsG.add(cal);
+  // 천장 (거실 · 침실) + 천장 등
+  EC.b(C.cream, mainW + .3, .08, 4.3, (XR - 2) / 2, HM + .04, 0);
+  EC.c(C.pale, .34, .05, (XR - 2) / 2 + (d.loft ? 0 : 0), HM - .01, d.loft ? .9 : 0, 0, 0, 0, 20);
+  if (d.bed) { EC.b(C.cream, 6.3, .08, BED_Z1 - PART_Z + .3, 1, H1 + .04, (PART_Z + BED_Z1) / 2); EC.c(C.pale, .3, .05, 1, H1 - .01, (PART_Z + BED_Z1) / 2, 0, 0, 0, 20); }
+
+  /* ---------- 재료 · 그림자 ---------- */
+  const castOK = o => {
+    if (big.includes(o) || o.userData.flat) return false;
+    const s = o.scale; return !(s.x > 3 || s.z > 3 || s.y < .03);
+  };
+  upgrade(root, castOK, o => (o === fMain || o === fBed ? .5 : null));
+  // 벽지 (거실 · 침실) — 가장 긴 벽 크기로 한 장 그리고, 다른 벽은 같은 그림을 잘라 써요
+  const paperMat = (hex, kind, seed, list) => {
+    const lenMax = Math.max(4.16, ...list.map(m => m.userData.wlen)), hMax = Math.max(H1, ...list.map(m => m.userData.wh));
+    const t = wallpaperTex(hex, kind, seed, Math.min(2048, Math.round(1024 * lenMax / 4.16)), Math.min(1400, Math.round(640 * hMax / 2.6)));
+    ownTex.push(t);
+    list.forEach(m => {
+      const tt = t.clone(); tt.repeat.set(m.userData.wlen / lenMax, m.userData.wh / hMax); tt.offset.set(0, clamp(m.userData.wy0 / hMax, 0, 1)); tt.needsUpdate = true; ownTex.push(tt);
+      m.material = new THREE.MeshStandardMaterial({ map: tt, roughness: .92 }); m.userData.ownMat = true; m.castShadow = false; m.receiveShadow = true;
+    });
+  };
+  paperMat(C[cu.wall] || C.cream, cu.paper, seedOf('paper'), [...wallsMain, ...ewMain]);
+  if (d.bed) paperMat(C[cu.wall2] || C.cream, cu.paper2, seedOf('paper2'), [...wallsBed, ...ewBed]);
+  // 바닥
+  const floorMat = (hex, kind, seed, w, dd) => {
+    const t = floorTex(hex, seed, kind, Math.min(2048, Math.round(1024 * w / 4)), Math.min(2048, Math.round(1024 * dd / 4))); ownTex.push(t);
+    return new THREE.MeshStandardMaterial({ map: t, roughness: .42 });
+  };
+  fMain.material = floorMat(C[cu.floorc] || C.brown, cu.floor, seedOf('floor'), mainW, 4); fMain.userData.ownMat = true;
+  house.children.forEach(o => { if (o.userData.loftFloor) { o.material = floorMat(C[cu.floorc] || C.brown, cu.floor, seedOf('floor') + 3, mainW, 2); o.userData.ownMat = true; o.castShadow = true; } });
+  if (fBed) { fBed.material = floorMat(C[cu.floorc2] || C.lilac, cu.floor2, seedOf('floor2'), 6, BED_Z1 - PART_Z); fBed.userData.ownMat = true; }
+  if (fBal) { fBal.material = floorMat(C.brown, 'wood', seedOf('deck'), BAL_X1 - BAL_X0, 4); fBal.userData.ownMat = true; }
+
+  /* ---------- 빛 ---------- */
+  const lights = new THREE.Group(); root.add(lights);
+  const lamp0 = lamps[0];
+  const lampP = lamp0 ? V(lamp0.position.x * .9 + (XR - 2) / 2 * .1, floorAt(cu.items[lamp0.userData.hi].s) + 1.34, lamp0.position.z * .9) : V((XR - 2) / 2, 2.0, 0);
+  const lamp = new THREE.PointLight(lampHex, 0, 10, 2); lamp.position.copy(lampP);
+  lamp.castShadow = true; lamp.shadow.mapSize.set(512, 512); lamp.shadow.radius = 4; lamp.shadow.bias = -.004; lamp.shadow.normalBias = .03;
+  lamp.shadow.camera.near = .08; lamp.shadow.camera.far = 10;
+  const extraLamps = lamps.slice(1, 3).map(g => { const l = new THREE.PointLight(lampHex, 0, 6, 2); l.position.set(g.position.x, floorAt(cu.items[g.userData.hi].s) + 1.3, g.position.z); return l; });
+  const ceil = new THREE.PointLight('#ffe3a6', 0, 9, 2); ceil.position.set((XR - 2) / 2, HM - .35, d.loft ? .9 : 0);
+  const ceil2 = d.bed ? new THREE.PointLight('#ffe3a6', 0, 7, 2) : null; if (ceil2) ceil2.position.set(1, H1 - .3, (PART_Z + BED_Z1) / 2);
+  const hemi = new THREE.HemisphereLight('#9a97ad', '#6e4f43', .7);
+  const balL = d.bal ? new THREE.PointLight('#ffd98f', 1.2, 5, 2) : null; if (balL) balL.position.set(4.8, 2.1, 0);
+  const loftL = d.loft ? new THREE.PointLight('#ffd98f', 0, 6, 2) : null; if (loftL) loftL.position.set((XR - 2) / 2 - .6, LOFT_TOP + 1.25, -1.15);   // 다락 (천장 낮은 곳 · 따뜻한 빛)
+  // 창문으로 들어오는 노을빛 (첫 창문 · 창틀 그림자)
+  const w0 = wins[0], winPos = V(), winN = V(0, 0, 1);
+  house.updateMatrixWorld(true); root.updateMatrixWorld(true);
+  w0.view.getWorldPosition(winPos); winN.set(0, 0, 1).transformDirection(w0.view.matrixWorld);
+  const sun = new THREE.SpotLight('#f4ae6e', 0, 14, 24 * deg, .35, 1.4);
+  const up = V(0, 1, 0);
+  sun.position.copy(winPos).addScaledVector(winN, -1.6).addScaledVector(up, 1.0);
+  sun.target.position.copy(winPos).addScaledVector(winN, 2.48).addScaledVector(up, -1.55);
+  sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.radius = 3; sun.shadow.bias = -.0008; sun.shadow.normalBias = .02;
+  sun.shadow.camera.near = .5; sun.shadow.camera.far = 14;
+  lights.add(lamp, ceil, hemi, sun, sun.target, ...extraLamps);
+  if (ceil2) lights.add(ceil2);
+  if (balL) lights.add(balL);
+  if (loftL) lights.add(loftL);
+  lights.updateMatrixWorld(true);
+  sun.shadow.updateMatrices(sun);
+  const wl = (x, y) => w0.view.localToWorld(V(x, y, 0));
+  const wc = [wl(-.5, -.4), wl(.5, -.4), wl(.5, .4), wl(-.5, .4)];
+  sun.map = windowMask(sun, wc, [[wl(0, -.42), wl(0, .42), 7], [wl(-.52, 0), wl(.52, 0), 7]]);
+  const nearC = wc.map(p => p.clone().addScaledVector(winN, .05));
+  const farC = nearC.map(p => p.clone().add(p.clone().sub(sun.position).normalize().multiplyScalar(3.1)));
+  const shaft = makeShaft(nearC, farC, C.peach); root.add(shaft);
+  const dustPts = [];
+  for (let i = 0; i < 60; i++) dustPts.push(V(-1.7 + Math.random() * (XR + 1.5), .3 + Math.random() * 2, -1.7 + Math.random() * 3.4));
+  const dust = makeDust(dustPts, { color: C.pale, size: .028, alpha: .85 }); root.add(dust);
+  [shaft, dust].forEach(o => { o.castShadow = false; o.receiveShadow = false; o.userData.noPick = true; });
+  root.add(contactShadow(Math.max(9.5, XMAX + 6), -.53));
+
+  // 꼬마전구 (거실 뒷벽·왼벽 위)
+  const fy = (d.loft ? LOFT_Y : HM) - .16, fz = -1.94;
+  const fairyCols = cu.fairyc !== 'mix' && C[cu.fairyc] ? [C[cu.fairyc], C[cu.fairyc], C.pale] : null;
+  const fairy = !cu.fairy ? { group: new THREE.Group(), tick(){}, dispose(){} }
+    : fairyLights([{ a: V(-1.92, fy, fz), b: V(XR - .08, fy, fz) }, { a: V(fz, fy, -1.92), b: V(fz, fy, d.bed ? PART_Z - .1 : 1.92) }], { swags: d.lv >= 2 ? 3 : 2, sag: .2, per: 7, seed: seedOf('fairy'), colors: fairyCols });
+  root.add(fairy.group);
+
+  /* ---------- 공간 보기 (밖에서 · 꾸미기 탭) ---------- */
+  const boxOf = s => {
+    if (s === 'loft') return new THREE.Box3(V(-2.1, LOFT_Y - .3, -2.1), V(XR + .1, HM, LOFT_Z + .3));
+    if (s === 'bed') return new THREE.Box3(V(-2.1, -.5, PART_Z), V(4.1, H1, BED_Z1));
+    if (s === 'bal') return new THREE.Box3(V(GLASS_X - .2, -.5, -2.1), V(BAL_X1 + .1, 2.6, 2.1));
+    if (s === 'main') return new THREE.Box3(V(-2.1, -.5, -2.1), V(XR + .1, d.loft ? LOFT_TOP : HM, 2.1));
+    return new THREE.Box3(V(-2.2, -.5, -2.2), V(XMAX + .1, HM, ZF + .1));
+  };
+  const SPACE_CAM = { all: { az: PI / 4, el: (d.lv >= 4 ? 38 : 31) * deg }, main: { az: PI / 4, el: 31 * deg }, loft: { az: PI / 4 + 8 * deg, el: 40 * deg }, bed: { az: PI / 4, el: 36 * deg }, bal: { az: PI / 4 + 12 * deg, el: 30 * deg } };
+  let focusOn = 'all';
+
+  /* ---------- 걷기 (내 눈높이) ---------- */
+  const solidRects = lvl => solids.filter(q => (lvl === 1) === (q.p.s === 'loft')).map(q => footOf(q.p, q.info));
+  const walkRects = lvl => {
+    const R = RAD, out = [];
+    if (lvl === 1) { out.push([-2 + R, XR - R, -2 + R, LOFT_Z - R]); return out; }
+    out.push([-2 + R, XR - R, -2 + R, 2 - R]);
+    if (d.bed) { out.push([-2 + R, 4 - R, PART_Z + T / 2 + R, BED_Z1 - R]); out.push([DOOR_B.x0 + R, DOOR_B.x1 - R, 1.2, PART_Z + 1]); }
+    if (d.bal) { out.push([BAL_X0 + R, BAL_X1 - .08 - R, -2 + R, 2 - .06 - R]); out.push([3.4, BAL_X0 + .6, DOOR_G.z0 + R, DOOR_G.z1 - R]); }
+    return out;
+  };
+  // 놀러 온 사람이 설 빈자리 (사람마다 다른 자리 · 가구 밖 · 거실 바닥)
+  function spotFor(seed){
+    const c = [];
+    for (let x = -1.5; x <= XR - .4; x += .35) for (let z = -1.3; z <= 1.7; z += .35) if (walker.free(x, z, 0)) c.push([x, z]);
+    if (!c.length) return { x: 0, y: 0, z: 1, ra: PI / 4 };
+    const [x, z] = c[seed % c.length];
+    return { x, y: 0, z, ra: Math.atan2(XR / 2 - x, 1.5 - z) + ((seed >>> 4) % 7 - 3) * .2 };   // 방 앞쪽(보는 사람 쪽)을 봐요
+  }
+  const walker = {
+    lvl: 0, anim: null, rects: [walkRects(0), walkRects(1)], solid: [solidRects(0), solidRects(1)],
+    eyeAt(x, z, lvl){ return lvl ? LOFT_EYE : x > BAL_X0 - .05 && d.bal ? EYE + BAL_Y : EYE; },
+    free(x, z, lvl){
+      if (!this.rects[lvl].some(([x0, x1, z0, z1]) => x >= x0 && x <= x1 && z >= z0 && z <= z1)) return false;
+      if (this.solid[lvl].some(f => inFoot(f, x, z, RAD))) return false;
+      if (lvl === 0 && d.loft && x > LAD.x0 - RAD && x < LAD.x1 + RAD && z > LOFT_Z - .05 && z < LAD.zb + .05) return false;   // 사다리 몸통
+      return true;
+    },
+    reset(pos){ this.lvl = pos.y > LOFT_Y + .3 ? 1 : 0; this.anim = null; },
+    // 첫 자리: 거실 앞 오른쪽 구석 (방이 대각선으로 다 보여요 · 가구 속이면 가까운 빈자리)
+    start(){
+      const want = [XR - .45, 1.6];
+      let best = null;
+      for (let x = -1.6; x <= XR - .3; x += .2) for (let z = -.2; z <= 1.75; z += .2) {
+        if (!this.free(x, z, 0)) continue;
+        const dd = Math.hypot(x - want[0], z - want[1]);
+        if (!best || dd < best.d) best = { x, z, d: dd };
+      }
+      const p = best ? V(best.x, EYE, best.z) : V(want[0], EYE, want[1]);
+      const yaw = Math.atan2(-1.0 - p.x, -1.2 - p.z);
+      return { pos: p, yaw, pitch: -12 * deg, fov: 72 };
+    },
+    climb(look, up){
+      if (!d.loft) return false;
+      const to = up ? V(LAD.xc, LOFT_EYE, LOFT_Z - .5) : V(LAD.xc, EYE, LAD.zb + .45);
+      // 올라가면 다락 안쪽(왼쪽 뒤)을 · 내려오면 거실 쪽을 봐요
+      this.anim = { t: 0, dur: up ? 1.25 : 1.05, a: look.pos.clone(), b: to, mid: V(LAD.xc, up ? LOFT_EYE - .4 : EYE + .9, up ? LOFT_Z + .25 : LAD.zb - .1), y0: look.yaw, y1: up ? -2.0 : -1.75, lvl: up ? 1 : 0 };
+      sfx.play('tick');
+      return true;
+    },
+    // 한 걸음 (look = 무대의 눈높이 · f 앞 · s 오른쪽 · -1~1) → 움직였으면 true
+    step(look, f, s, dt){
+      const pos = look.pos;
+      if (this.anim) {
+        const A = this.anim; A.t = Math.min(1, A.t + dt / A.dur);
+        const e = ease(A.t), q1 = A.a.clone().lerp(A.mid, e), q2 = A.mid.clone().lerp(A.b, e);
+        pos.copy(q1.lerp(q2, e));
+        look.yaw = A.y0 + wrapPi(A.y1 - A.y0) * Math.min(1, e * 1.6);
+        if (A.t >= 1) { this.lvl = A.lvl; this.anim = null; }
+        return true;
+      }
+      if (!f && !s) return false;
+      const m = Math.hypot(f, s); if (m > 1) { f /= m; s /= m; }   // 대각선도 같은 빠르기
+      // 느린 휴대폰(한 장면이 길어도)도 같은 빠르기로 · 벽을 뚫지 않게 5cm씩 나눠서
+      const dist = 1.7 * Math.min(dt, .12), n = Math.max(1, Math.ceil(dist / .05)), sp = dist / n;
+      const fx = Math.sin(look.yaw), fz = Math.cos(look.yaw), dx = (fx * f - fz * s) * sp, dz = (fz * f + fx * s) * sp;
+      let moved = false;
+      for (let k = 0; k < n; k++) {
+        // 사다리: 아래에서 다락 쪽으로 · 다락 끝에서 앞으로
+        if (d.loft && this.lvl === 0 && dz < 0 && pos.x > LAD.x0 - .05 && pos.x < LAD.x1 + .05 && pos.z > LAD.zb && pos.z < LAD.zb + .45) return this.climb(look, true);
+        if (d.loft && this.lvl === 1 && dz > 0 && pos.x > LAD.x0 && pos.x < LAD.x1 && pos.z > LOFT_Z - RAD - .12) return this.climb(look, false);
+        if (this.free(pos.x + dx, pos.z, this.lvl)) { pos.x += dx; moved = true; }
+        if (this.free(pos.x, pos.z + dz, this.lvl)) { pos.z += dz; moved = true; }
+      }
+      const ey = this.eyeAt(pos.x, pos.z, this.lvl);
+      pos.y = lerp(pos.y, ey, Math.min(1, dt * 10));
+      return moved || Math.abs(pos.y - ey) > .002;
+    }
+  };
+  const lk = walker.start();
+
+  /* ---------- 누를 수 있는 것 ---------- */
+  const hotspots = [];
+  const anchorOf = (o, dy = .12) => { const b = new THREE.Box3().setFromObject(o), c = b.getCenter(V()); return V(c.x, b.max.y + dy, c.z); };
+  const bounce = new Map();
+  let lampOn = true, lampK = 1;
+  const curtainK = { v: 0, to: 0 };
+  if (lamp0) hotspots.push({ id: 'lamp', emoji: '💡', name: '스탠드', obj: lamp0, at: anchorOf(lamp0, .14), pad: .2,
+    tap(S){ lampOn = !lampOn; sfx.play(lampOn ? 'pop' : 'tick'); S.say(this.at, lampOn ? '💡 <b>불 켰어요</b>' : '🌙 <b>불 껐어요</b> · 창밖 빛만 남았어요'); } });
+  hotspots.push({ id: 'window', emoji: '🪟', name: '창문', obj: w0.g, at: anchorOf(w0.g, .1), pad: .1,
+    tap(S){ curtainK.to = curtainK.to ? 0 : 1; sfx.play('pop'); S.say(this.at, curtainK.to ? '🪟 <b>커튼 쳤어요</b>' : '🌇 <b>창밖 구경 중</b>'); } });
+  if (ladderG) hotspots.push({ id: 'ladder', emoji: '🪜', name: '다락', obj: ladderG, at: V(LAD.xc, LOFT_TOP + 1.05, LOFT_Z + .1), pad: .12,
+    tap(S){
+      if (S.looking() && S.state === 'look') { S.climb(walker.lvl === 0); return; }
+      sfx.play('pop'); S.say(this.at, '🪜 <b>👀 방 안으로</b> 들어가서 사다리를 올라가 봐요');
+    } });
+  cu.items.forEach((p, i) => {
+    const g = placed[i], info = g && g.userData.info;
+    if (!g || info.set === 'base') return;
+    hotspots.push({ id: 'it-' + i, emoji: info.emoji, name: info.name, obj: g, at: anchorOf(g, .1), pad: .1, label: false,
+      tap(S, now){ bounce.set(g, now); sfx.play('pop'); S.say(this.at, '<b>' + esc(info.emoji + ' ' + info.name) + '</b>'); } });
+  });
+
+  /* ---------- 꾸미는 중: 금테 · 뽁 ---------- */
+  const ring = new THREE.Mesh(new THREE.RingGeometry(.3, .36, 40), new THREE.MeshBasicMaterial({ color: C.gold, toneMapped: false, transparent: true, opacity: .95, depthWrite: false }));
+  ring.rotation.x = -HP; ring.visible = false; ring.renderOrder = 3;
+  ring.userData.noPick = true; ring.userData.ownMat = true; ring.userData.ownGeo = true;
+  root.add(ring);
+  let ringOn = -1;
+  const pops = [];   // { g, t0, s0, sparks }
+  const sparkM = mat('*' + C.gold), sparkG = new THREE.OctahedronGeometry(.035, 0);
+  function pop(i, now){
+    const g = placed[i]; if (!g) return;
+    const b = new THREE.Box3().setFromObject(g), c = b.getCenter(V());
+    const sparks = [];
+    for (let k = 0; k < 12; k++) {
+      const m = new THREE.Mesh(sparkG, sparkM); m.position.copy(c); m.userData.noPick = true;
+      const a = k / 12 * PI * 2, v = V(Math.cos(a) * (.6 + Math.random() * .5), .8 + Math.random() * .9, Math.sin(a) * (.6 + Math.random() * .5));
+      m.userData.v = v; root.add(m); sparks.push(m);
+    }
+    pops.push({ g, t0: now, s0: g.scale.x, sparks, c });
+  }
+  // 사람 캐릭터 (같은 방에 놀러 온 사람)
+  const people = new Map(), peopleG = new THREE.Group(); root.add(peopleG);
+  let tagBox = null;
+  function tagsEl(){
+    if (tagBox && tagBox.isConnected) return tagBox;
+    const host = document.getElementById('ihs'); if (!host) return null;
+    tagBox = document.createElement('div'); tagBox.className = 'ptags'; host.appendChild(tagBox);
+    people.forEach(pp => { pp.el = null; });
+    return tagBox;
+  }
+
+  const bloomCfg = { strength: .5, radius: .6, threshold: .92 };
+  const shadeLit = new Map(), shadeOff = new Map();
+  lamps.forEach(g => g.traverse(o => { if (o.isMesh && o.material && o.material.isMeshBasicMaterial && !o.material.map) { shadeLit.set(o, o.material); shadeOff.set(o, smat(lampHex)); } }));
+  let enclK = 0, lastShadowAt = 0;
+  const box = boxOf('all');
+  const set = {
+    id: 'house:' + r.key, group: root, box, target: box.getCenter(V()).add(V(0, -.2, 0)), names: false,
+    house: { lv: d.lv, dims: d }, placed, edit: !!opt.edit, autoRotate: !opt.edit,
+    az: SPACE_CAM.all.az, el: SPACE_CAM.all.el, fov: 30, azRange: 45 * deg, elMin: 10 * deg, elMax: 64 * deg, zoomIn: .35, zoomOut: 1.3, zoom: 1,
+    look: lk, bloom: bloomCfg, exposure: 1,
+    hotspots: opt.edit ? [] : hotspots,
+    walk: walker,
+    selected: () => ringOn,
+    // 공간에 가까이 (꾸미기 탭 · 'all' = 집 전체) → main.js 가 stage.refocus 로 날아가요
+    focus(s){
+      focusOn = s || 'all';
+      const b = boxOf(focusOn), cam = SPACE_CAM[focusOn] || SPACE_CAM.all;
+      set.box = b; set.target = b.getCenter(V()).add(V(0, -.15, 0)); set.az = cam.az; set.el = cam.el;
+      return focusOn;
+    },
+    focused: () => focusOn,
+    select(i){
+      ringOn = i;
+      const g = placed[i];
+      ring.visible = !!g;
+      if (g) { const b = new THREE.Box3().setFromObject(g), c = b.getCenter(V()), sz = b.getSize(V()); ring.position.set(c.x, (g.userData.info.place === 'floor' ? g.position.y : b.min.y) + .02, c.z); ring.scale.setScalar(clamp(Math.max(sz.x, sz.z) / .6 + .25, .7, 3)); }
+    },
+    // 꾸미는 중: 끌어서 옮기기 (다시 짓지 않고 자리만)
+    moveItem(i, x, z){
+      const g = placed[i], p = cu.items[i]; if (!g || !p) return;
+      p.x = x; p.z = z; placeItem(g, p, g.userData.info, i);
+      if (g.userData.ped) upgrade(g.userData.ped, () => true);
+      if (ringOn === i) set.select(i);
+    },
+    itemAt(obj){ for (let o = obj; o; o = o.parent) if (o.userData && o.userData.hi !== undefined && placed[o.userData.hi] === o) return o.userData.hi; return -1; },
+    pop,
+    spaceAt(p){   // 무대 좌표 → 공간 (꾸미기: 누른 자리)
+      if (d.bal && p.x > GLASS_X) return 'bal';
+      if (d.bed && p.z > PART_Z) return 'bed';
+      if (d.loft && p.y > LOFT_Y && p.z < LOFT_Z + .05) return 'loft';
+      return 'main';
+    },
+    // list = [{ id, animal, color, nick, v, raw, eye: { x, y, z, yaw } | null, seed }] · eye 가 없으면(밖에서 보는 중) 빈자리에 서 있어요
+    setPeople(list){
+      const seen = new Set();
+      (list || []).slice(0, 10).forEach((pp0, n) => {
+        const e = pp0.eye, ok = e && [e.x, e.y, e.z].every(Number.isFinite) && e.x > -2.2 && e.x < XMAX + .2 && e.z > -2.2 && e.z < ZF + .2;
+        let pp;
+        if (ok) { const up = d.loft && e.y > LOFT_Y + .3, fy = up ? LOFT_TOP : d.bal && e.x > BAL_X0 - .05 ? BAL_Y : 0; pp = { ...pp0, x: e.x, y: fy, z: e.z, ra: e.yaw || 0 }; }
+        else { const q = spotFor((pp0.seed >>> 0) + n * 7); pp = { ...pp0, ...q }; }
+        seen.add(pp.id);
+        let q = people.get(pp.id);
+        if (!q || q.animal !== pp.animal || q.color !== pp.color) {
+          if (q) { peopleG.remove(q.g); if (q.el) q.el.remove(); }
+          const g = buildAvatar(pp.animal, pp.color);
+          g.position.set(pp.x, pp.y, pp.z); g.rotation.y = pp.ra || 0;
+          peopleG.add(g);
+          q = { g, animal: pp.animal, color: pp.color, el: null, born: performance.now() / 1000 };
+          people.set(pp.id, q);
+        }
+        Object.assign(q, { to: V(pp.x, pp.y, pp.z), ra: pp.ra || 0, nick: pp.nick || '', v: !!pp.v, raw: pp });
+      });
+      people.forEach((q, id) => { if (!seen.has(id)) { peopleG.remove(q.g); if (q.el) q.el.remove(); people.delete(id); } });
+    },
+    tick(now, dt, cam, S){
+      // 방 안(내 눈높이)이면 앞·오른쪽 벽과 천장이 닫혀요
+      const p = cam.position, inside = p.x < XMAX && p.z < ZF && p.x > -2 && p.z > -2 && p.y < HM && p.y > -.2;
+      const want = inside && (S.state === 'look' || S.state === 'toLook');
+      const k0 = enclK;
+      enclK = want ? Math.min(1, enclK + dt / .6) : Math.max(0, enclK - dt / .4);
+      if (enclK !== k0 || encl.visible !== enclK > 0) {
+        const e = ease(enclK);
+        encl.visible = enclK > 0; wallsG.position.y = -(HM + .15) * (1 - e); ceilG.position.y = 1.4 * (1 - e);
+      }
+      lampK = lerp(lampK, lampOn ? 1 : 0, 1 - Math.exp(-dt * 9));
+      const flick = 1 + .015 * Math.sin(now * 13) + .01 * Math.sin(now * 7.3);
+      lamp.intensity = (lamp0 ? 5 : 2.5) * lampK * flick;
+      extraLamps.forEach(l => { l.intensity = 2.6 * lampK * flick; });
+      shadeLit.forEach((m, o) => { o.material = lampK > .5 ? m : shadeOff.get(o); });
+      hemi.intensity = .45 + .3 * lampK + (d.lv >= 2 ? .08 : 0);
+      ceil.intensity = (d.lv >= 3 ? 1.1 : .7) * (.35 + .65 * lampK) * ease(enclK);
+      if (ceil2) ceil2.intensity = .7 * (.35 + .65 * lampK) * ease(enclK);
+      if (loftL) loftL.intensity = (1.1 + .9 * ease(enclK)) * (.4 + .6 * lampK);
+      bloomCfg.strength = lerp(.5, .26, enclK); bloomCfg.threshold = lerp(.92, 1.05, enclK);
+      // 커튼 (모든 창문)
+      const ck = curtainK.v;
+      curtainK.v = lerp(curtainK.v, curtainK.to, 1 - Math.exp(-dt * 6));
+      if (Math.abs(curtainK.v - curtainK.to) < .002) curtainK.v = curtainK.to;
+      if (ck !== curtainK.v) {
+        const e = ease(curtainK.v);
+        wins.forEach(w => w.curtains.forEach(c => { c.position.x = c.userData.x0 * lerp(1, .394, e); c.scale.x = c.userData.sx0 * lerp(1, 1.86, e); }));
+        if (curtainK.v === curtainK.to && now - lastShadowAt > .2) { S.shadow(); lastShadowAt = now; }
+      }
+      const open = 1 - ease(curtainK.v);
+      sun.intensity = 26 * (.12 + .88 * open);
+      shaft.material.uniforms.alpha.value = .2 * open * (.75 + .25 * (1 - lampK)) * (1 - .6 * enclK);
+      dust.material.uniforms.alpha.value = (.25 + .6 * open) * (1 - .5 * enclK);
+      dust.material.uniforms.time.value = now;
+      dust.material.uniforms.scale.value = S.cam.projectionMatrix.elements[5] * S.bufH() * .5;
+      fairy.tick(now, 1);
+      wins.forEach(w => { const u = w.view.material.uniforms; u.camL.value.copy(w.view.worldToLocal(cam.position.clone())); if (u.time) u.time.value = now; });
+      ticks.forEach(g => g.userData.tick(now));
+      bounce.forEach((t0, g) => {
+        const k = (now - t0) / .55;
+        if (k >= 1) { g.scale.setScalar(g.userData.s0 || 1); bounce.delete(g); return; }
+        if (g.userData.s0 == null) g.userData.s0 = g.scale.x;
+        g.scale.setScalar(g.userData.s0 * (1 + .22 * Math.sin(PI * k) * (1 - k)));
+      });
+      // 뽁 + 반짝
+      for (let j = pops.length - 1; j >= 0; j--) {
+        const q = pops[j], k = (now - q.t0) / .7;
+        if (k >= 1) { q.g.scale.setScalar(q.s0); q.sparks.forEach(m => root.remove(m)); pops.splice(j, 1); continue; }
+        const sk = k < .35 ? ease(k / .35) * 1.18 : 1.18 - .18 * ease((k - .35) / .65);
+        q.g.scale.setScalar(q.s0 * Math.max(.05, sk));
+        q.sparks.forEach(m => { const t = k * .7; m.position.set(q.c.x + m.userData.v.x * t, q.c.y + m.userData.v.y * t - 1.6 * t * t, q.c.z + m.userData.v.z * t); m.scale.setScalar(1 - k); m.rotation.y = now * 6; });
+      }
+      if (ring.visible) ring.material.opacity = .65 + .3 * Math.sin(now * 5);
+      // 놀러 온 사람: 부드럽게 따라가요 + 이름표
+      if (people.size) {
+        const host = tagsEl();
+        people.forEach(q => {
+          q.g.position.lerp(q.to, 1 - Math.exp(-dt * 6));
+          q.g.rotation.y += wrapPi(q.ra - q.g.rotation.y) * (1 - Math.exp(-dt * 8));
+          q.g.position.y = q.to.y + Math.abs(Math.sin(now * 7)) * .03 * Math.min(1, q.g.position.distanceTo(q.to) * 8);
+          if (!host) return;
+          if (!q.el) {
+            q.el = document.createElement('button'); q.el.className = 'ptag';
+            q.el.innerHTML = '<b>' + esc(q.nick) + '</b>' + (q.v ? '<i>✅</i>' : '');
+            q.el.addEventListener('click', e => { e.stopPropagation(); if (opt.onPerson) opt.onPerson(q.raw); });
+            host.appendChild(q.el);
+          }
+          const P = q.g.position.clone(); P.y += 1.15;
+          const s = P.project(cam), W = window.innerWidth, H = window.innerHeight;
+          const vis = s.z < 1 && s.x > -1.05 && s.x < 1.05 && s.y > -1.05 && s.y < 1.05;
+          q.el.style.display = vis ? '' : 'none';
+          if (vis) q.el.style.transform = 'translate(' + ((s.x + 1) / 2 * W).toFixed(1) + 'px,' + ((1 - s.y) / 2 * H).toFixed(1) + 'px) translate(-50%,-100%)';
+        });
+      }
+      if (encl.visible) { const dd = new Date(); if (dd.getMinutes() !== clockMin) { clockMin = dd.getMinutes(); drawClock(clockTex.userData.cv.getContext('2d'), cS, dd); clockTex.needsUpdate = true; } }
+      return true;
+    },
+    warm(){ encl.visible = true; wallsG.position.y = 0; ceilG.position.y = 0; },
+    dispose(){
+      disposeSet(root); fairy.dispose(); ownTex.forEach(t => t.dispose()); sparkG.dispose();
+      people.forEach(q => { if (q.el) q.el.remove(); }); people.clear(); if (tagBox) tagBox.remove();
+    }
+  };
+  return set;
+}

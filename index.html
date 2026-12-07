@@ -161,6 +161,16 @@ body[data-mode=inside] #lampBtn{display:none}
 body[data-mode=inside] #inHint{display:block}
 body.look[data-mode=room] #lookHint{display:block}
 body.look[data-mode=room] #roomUI{display:none}
+/* 🕹️ 집 안 걷기 (js/game/walk.js · 집 무대에서 👀 방 안으로 들어갔을 때) */
+#joy{position:fixed;left:16px;bottom:calc(var(--menuH) + 46px);z-index:12;width:128px;height:128px;display:none;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+body.walk.look[data-mode=room] #joy{display:block}
+body.decor #joy{display:none!important}
+#joy .jbase{position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle at 50% 42%,rgba(44,43,102,.5),rgba(20,26,64,.8));border:2px solid rgba(255,192,97,.55);box-shadow:0 8px 22px rgba(20,26,64,.45),inset 0 0 20px rgba(255,192,97,.12)}
+#joy .ja{position:absolute;font-style:normal;font-size:12px;line-height:1;color:rgba(255,227,166,.55)}
+#joy .ja.u{left:50%;top:9px;transform:translateX(-50%)}#joy .ja.d{left:50%;bottom:9px;transform:translateX(-50%)}#joy .ja.l{left:10px;top:50%;transform:translateY(-50%)}#joy .ja.r{right:10px;top:50%;transform:translateY(-50%)}
+#joy .jknob{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;background:radial-gradient(circle at 38% 32%,#ffe3a6,#ffc061 58%,#ff7a45);border:2px solid rgba(255,227,166,.85);box-shadow:0 5px 14px rgba(20,26,64,.55);transition:transform .14s ease-out;pointer-events:none}
+#joy.on .jknob{transition:none}
+#joy.on .jbase{border-color:#ffc061}
 #ihs{position:fixed;inset:0;z-index:8;pointer-events:none;overflow:hidden;display:none}
 body[data-mode=room] #ihs,body[data-mode=inside] #ihs{display:block}
 .hs{position:absolute;left:0;top:0;display:flex;align-items:center;gap:4px;height:34px;padding:0 12px 0 8px;border-radius:999px;border:2px solid rgba(255,192,97,.8);background:rgba(20,26,64,.74);font-size:13px;font-weight:900;white-space:nowrap;pointer-events:auto;box-shadow:0 4px 14px rgba(20,26,64,.45);transition:opacity .25s}
@@ -520,6 +530,79 @@ body.decor #rmLive,body.look #rmLive{display:none!important}
 .adrow.flag{border-color:var(--orange);background:rgba(255,122,69,.1)}
 .awarn{color:var(--orange)!important}
 @media (prefers-reduced-motion:reduce){.hs.e::after,.tagcard{animation:none!important}.sheet,.topsheet,#toast{transition:none}.gring,.gring i,#gTimeP.low b{animation:none}}
+
+/* 🪙 코인 · 지갑 · 랭킹 (js/game/coins.js) */
+#coinChip{border-color:var(--gold);font-variant-numeric:tabular-nums;position:relative}
+#coinChip b{color:var(--gold)}
+#coinChip.dot::after{content:"";position:absolute;top:4px;right:6px;width:10px;height:10px;border-radius:50%;background:var(--orange);box-shadow:0 0 0 2px var(--navy)}
+.wbig{margin:6px 0 2px;text-align:center;font-size:52px;font-weight:900;color:var(--gold);font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+.wbig small{font-size:28px;margin-left:4px}
+.wbar{height:10px;margin:8px 4px 4px;border-radius:6px;background:rgba(255,255,255,.08);overflow:hidden}
+.wbar i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,var(--orange),var(--gold))}
+.wrow{margin:10px 0;padding:12px;border-radius:14px;background:rgba(255,255,255,.06);text-align:center;font-size:15px}
+.wrow.ok{background:rgba(91,143,116,.25);border:1.5px solid rgba(91,143,116,.7)}
+.wcard{margin:10px 0;padding:12px;border-radius:16px;background:rgba(255,192,97,.1);border:1.5px solid rgba(255,192,97,.45)}
+.wcard .wt{font-size:16px;font-weight:900}.wcard .wt small{color:var(--pale);font-weight:700}
+.wcard .wn{margin:4px 0 8px;font-size:13px;color:var(--pale);line-height:1.45}
+.wbtns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.small{font-size:12px!important}.center{text-align:center}
+.cline{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0 10px;padding:8px 10px;border-radius:14px;background:rgba(255,192,97,.12);border:1.5px solid rgba(255,192,97,.4);font-size:14px}
+.cline span{flex:1 1 140px}.cline b{color:var(--gold)}
+.cline .btn,.gcoin .btn,.gcoinin .btn{width:auto;min-height:40px;margin:0;padding:0 12px;font-size:13px}
+.gcoin,.gcoinin{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 10px;margin:10px 0;padding:10px 12px;border-radius:16px;background:rgba(255,192,97,.14);border:1.5px solid rgba(255,192,97,.5);text-align:center;font-size:14px}
+.gcoin.wait{color:var(--pale)}
+.gcoinin .g1{width:100%;font-size:24px;font-weight:900;color:var(--gold)}
+.gcoinin .g2{font-size:13px;color:var(--pale)}.gcoinin .g2 span{margin-left:6px}
+.gcoinin.dim{background:rgba(255,255,255,.05);border-color:rgba(255,227,166,.2)}
+.rtabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:6px 0}
+.rtabs.sm .dch{min-height:40px;font-size:13px}
+.rklist{min-height:120px;margin:6px 0}
+.rkrow{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:14px;margin:4px 0;background:rgba(255,255,255,.04)}
+.rkrow.me{background:rgba(255,122,69,.2);border:1.5px solid rgba(255,192,97,.55)}
+.rkm{width:30px;text-align:center;font-size:20px}.rkn{font-size:15px;font-weight:900;color:var(--pale)}
+.rka{width:34px;height:34px;flex:none}.rka.off{display:flex;align-items:center;justify-content:center;font-size:20px}
+.rknick{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}.rknick i{font-style:normal;font-size:.8em}.rknick em{font-size:12px;margin-left:4px}
+.rks{font-size:17px;font-weight:900;color:var(--gold);font-variant-numeric:tabular-nums}.rks small{font-size:11px;color:var(--pale);margin-left:2px}
+.rkgap{text-align:center;color:var(--pale)}
+/* 🎨 집 꾸미기 v2 (js/game/decor2.js) */
+.dcoin{margin-left:6px;padding:2px 9px;border-radius:999px;background:rgba(255,192,97,.18);font-size:13px;color:var(--gold);font-variant-numeric:tabular-nums}
+.dtop .ititle{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dspaces{display:flex;gap:4px;margin-bottom:6px;overflow-x:auto;scrollbar-width:none}
+.dspaces::-webkit-scrollbar{display:none}
+.dsp{flex:none;min-height:36px;padding:0 12px;border-radius:999px;border:1.5px solid rgba(255,227,166,.25);background:rgba(255,255,255,.04);font-size:12.5px;font-weight:900;color:var(--pale);white-space:nowrap}
+.dsp.on{border-color:var(--gold);background:rgba(255,192,97,.2);color:#fff}
+.dtabs{flex-wrap:wrap}.dspaces{flex:1 1 100%}
+.dtabrow{display:flex;gap:4px;flex:1 1 100%}
+.dpanel{height:min(50vh,420px)}
+.pp{position:relative}
+.pp em{position:absolute;top:3px;right:4px;padding:0 5px;border-radius:8px;font-size:10px;font-weight:900;line-height:16px}
+.pp em.fr{background:rgba(91,143,116,.85);color:#fff}
+.pp em.own{background:rgba(255,192,97,.9);color:var(--navy)}
+.pp em.pr{background:rgba(20,26,64,.85);color:var(--gold);border:1px solid rgba(255,192,97,.6)}
+.pp.shop i{opacity:.75}
+.dch.buy{border-style:dashed}
+.swrow.isw{flex:1 1 100%;order:4;margin-top:2px}
+.swrow.isw .sw{width:40px;height:40px}.swrow.isw .sw i{width:30px;height:30px}
+.buycard{text-align:center}
+.bemo{font-size:64px;line-height:1.1;margin-top:4px}
+.bprice{display:inline-block;margin:8px 0;padding:6px 18px;border-radius:999px;background:rgba(255,192,97,.18);border:2px solid var(--gold);font-size:22px;font-weight:900;color:var(--gold)}
+.warnline{margin:8px 0;padding:8px 10px;border-radius:12px;background:rgba(255,122,69,.15);color:#ffd2c0;font-size:14px}
+.hcards{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.hcard{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:14px;background:rgba(255,255,255,.05);border:1.5px solid rgba(255,227,166,.18)}
+.hcard>i{font-style:normal;font-size:28px}
+.hcard>div{flex:1;min-width:0}.hcard b{display:block;font-size:14.5px}.hcard small{font-size:12px;color:var(--pale)}
+.hcard.now{border-color:var(--gold);background:rgba(255,192,97,.14)}
+.hcard.lock{opacity:.7}
+.hcard .dch{min-height:40px;font-size:13px;padding:0 10px}
+.hnow{padding:4px 10px;border-radius:999px;background:var(--gold);color:var(--navy);font-size:12px;font-weight:900}
+.hlock{font-size:12.5px;color:var(--pale);white-space:nowrap}
+#dFoot .btn[disabled]{opacity:.4}
+
+/* 👥 방에 놀러 온 사람 이름표 (js/game/house.js) */
+.ptags{position:fixed;inset:0;pointer-events:none;z-index:6}
+.ptag{position:absolute;left:0;top:0;pointer-events:auto;display:inline-flex;align-items:center;gap:3px;min-height:30px;padding:0 10px;border-radius:999px;border:1.5px solid rgba(255,227,166,.55);background:rgba(20,26,64,.82);font-size:12.5px;font-weight:900;color:#fff;white-space:nowrap;box-shadow:0 4px 12px rgba(20,26,64,.45)}
+.ptag i{font-style:normal;font-size:.85em}
+body.decor .ptags{display:none}
 </style>
 <script src="config.js"></script>
 <script src="data/residents.js"></script>
@@ -533,7 +616,7 @@ body.decor #rmLive,body.look #rmLive{display:none!important}
 <canvas id="gl" aria-label="랜선아파트 3D 단지"></canvas>
 
 <header id="top"><div class="pill"><span class="nm" id="topName">랜선아파트</span> · <b id="topDay">1일차</b> · 입주민 <b id="topPop">0명</b></div><button id="acctBtn" data-act="acct" aria-label="로그인" hidden>👤 로그인</button></header>
-<div id="top2"><button id="adminBtn" class="tbtn" data-act="admin" hidden>🛠️ 관리</button><button id="onChip" class="tbtn" aria-label="지금 접속한 사람 보기" hidden><span>🟢 연결 중…</span></button></div>
+<div id="top2"><button id="coinChip" class="tbtn" aria-label="내 코인 · 지갑 열기" hidden>🪙 <b>0</b></button><button id="adminBtn" class="tbtn" data-act="admin" hidden>🛠️ 관리</button><button id="onChip" class="tbtn" aria-label="지금 접속한 사람 보기" hidden><span>🟢 연결 중…</span></button></div>
 
 <section id="home">
   <div class="htitle"><h1 id="homeName">랜선아파트</h1><p>릴스 속 그 단지에 들어왔어요</p></div>
@@ -560,6 +643,7 @@ body.decor #rmLive,body.look #rmLive{display:none!important}
 <div id="rmLive" hidden></div>
 <div id="inHint" class="ihint">물건을 눌러 보세요 · 끌어서 둘러보기 · 두 손가락 확대</div>
 <div id="lookHint" class="ihint">끌어서 고개 돌리기 · 두 손가락으로 확대</div>
+<div id="joy" aria-label="걷기 — 밀면 그쪽으로 걸어요"><div class="jbase"><i class="ja u">▲</i><i class="ja d">▼</i><i class="ja l">◀</i><i class="ja r">▶</i></div><i class="jknob"></i></div>
 <section id="roomUI">
   <div id="rmHint">끌어서 둘러보기 · 반짝이는 동그라미를 눌러 보세요</div>
   <div class="tagcard">
@@ -602,13 +686,13 @@ body.decor #rmLive,body.look #rmLive{display:none!important}
 <section id="decorUI">
   <div id="dTop" class="dtop">
     <button class="tbtn" data-act="dCancel">‹ 그만</button>
-    <div class="ititle">🎨 내 방 꾸미기</div>
+    <div id="dTitle" class="ititle">🎨 내 방 꾸미기</div>
     <button id="dSave" class="tbtn save" data-act="dSave">💾 저장</button>
   </div>
   <div id="decor" class="dpanel" role="region" aria-label="내 방 꾸미기">
     <div id="dTabs" class="dtabs"></div>
     <div id="dBody" class="dbody"></div>
-    <div class="dfoot"><button class="btn sm ghost" data-act="dReset">↺ 처음으로</button><span>댓글로 지어 준 원래 방으로 돌아가요 · 저장하면 누가 들어와도 꾸민 방으로 보여요</span></div>
+    <div id="dFoot" class="dfoot"><button class="btn sm ghost" data-act="dReset">↺ 처음으로</button><span>댓글로 지어 준 원래 방으로 돌아가요 · 저장하면 누가 들어와도 꾸민 방으로 보여요</span></div>
   </div>
 </section>
 

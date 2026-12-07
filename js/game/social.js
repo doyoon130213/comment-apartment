@@ -10,6 +10,8 @@ import * as THREE from 'three';
 import { C } from '../world/palette.js';
 import { checkChat, BLOCK_MSG, CHAT } from '../chat-rules.js';
 import { PAPERS, FLOORS, RUGS, WINS, COLORS, COLOR_NAMES, PROPS, PROP_GROUPS, PROP_IDS, MAX_PROPS, SPAN, propInfo, checkRoom, tidyRoom, sameRoom } from '../room-style.js';
+import { checkAny } from '../room-items.js';
+import { createDecor2 } from './decor2.js';
 import { HANDLE_RE, quietNow } from './net.js';
 import { NICK_MSG } from '../account-rules.js';
 import { avatarSVG } from './avatar.js';
@@ -43,7 +45,7 @@ export function confetti(n = 70){
   setTimeout(() => box.remove(), 3800);
 }
 
-export function createSocial({ net, CFG, residents, byKey, G, demoOn, hooks }){
+export function createSocial({ net, CFG, residents, byKey, G, demoOn, coins = null, hooks }){
   const igAt = String(CFG.verifyAt || CFG.instagram || '').trim().replace(/^@+/, '');
   const igURL = igAt ? 'https://www.instagram.com/' + encodeURIComponent(igAt) + '/' : '';
   const realDemo = demoOn && net.kind === 'real';   // 가짜 주민 미리 보기 + 진짜 서버 → 인증·꾸미기는 안 해요
@@ -54,6 +56,14 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, hooks }){
   const blocked = pid => !!(pid && hooks.isBlocked && hooks.isBlocked(pid));
   let verified = new Set();
   const rooms = new Map();   // 아이디 → 꾸민 방 (null = 원래 방)
+  // 🎨 집 꾸미기 v2 (코인 서버 003 이 있을 때 · js/game/decor2.js) — 없으면 아래 예전 꾸미기(v1) 그대로
+  const decor2 = coins ? createDecor2({ net, coins, hooks: {
+    stage: () => hooks.stage(), canvas: hooks.canvas,
+    remount: o => hooks.remount(o), toHouse: (r, v1) => hooks.toHouse(r, v1),
+    saved: r => rooms.get(r.key) || null, storeSaved: (r, data) => rooms.set(r.key, data),
+    refreshRoom: () => refreshRoom(), leaveModel: () => hooks.leaveModel(), confetti: () => confetti(), openGames: () => hooks.openGames()
+  } }) : null;
+  const d2on = () => !!(decor2 && decor2.active());
 
   document.body.classList.add('net');
   const unitOf = h => { const r = byKey.get(h); return r ? G.unitName(r.i) : ''; };
@@ -203,7 +213,7 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, hooks }){
   function customFor(r, ms = 1500){
     if (!r || realDemo) return Promise.resolve(null);
     if (rooms.has(r.key)) return Promise.resolve(rooms.get(r.key));
-    const p = net.room(r.key).then(d => { const c = d && checkRoom(d) ? d : null; rooms.set(r.key, c); return c; }).catch(() => null);
+    const p = net.room(r.key).then(d => { const c = d && checkAny(d) ? d : null; rooms.set(r.key, c); return c; }).catch(() => null);   // v1 = 예전 방 · v2 = 집 (js/room-items.js)
     return Promise.race([p, new Promise(res => setTimeout(() => res(null), ms))]);
   }
 
@@ -211,7 +221,7 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, hooks }){
      🎨 내 방 꾸미기
      ====================================================================== */
   let D = null;   // { r, draft, start, sel, tab, group, timer }
-  const decorActive = () => !!D;
+  const decorActive = () => !!D || d2on();
   // 원래 방 → 꾸미기 처음 모습
   function fromBase(set){
     const b = set.base || {}, o = set.orig || {};
@@ -224,15 +234,26 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, hooks }){
       floorc: ok(b.floorc, COLORS.floor, 'brown'), rug: ok(b.rug, RUGS.map(p => p[0]), 'round'), rugc: ok(b.rugc, COLORS.rug, 'orange'), bed: ok(b.bed, COLORS.fabric, 'orange'),
       curtain: ok(b.curtain, COLORS.fabric, 'coral'), fairy: true, fairyc: 'mix', lamp: 'warm', win: ok(b.win, WINS.map(p => p[0]), 'none'), winc: 'coral', props });
   }
-  function enterDecor(){
+  async function enterDecor(){
     const r = hooks.room();
     if (!r || !isMine(r)) { toast('인증한 내 방만 꾸밀 수 있어요'); return; }
     if (v2() && me.account && me.account.suspended) { toast('⏸ 이용 정지 중이라 꾸밀 수 없어요'); return; }
-    const set = hooks.stage().set;
+    if (D || d2on()) return;
     const saved = rooms.get(r.key);
+    // 🪙 코인 서버가 있으면 집 꾸미기 v2 (집 넓히기 · 상점 · 세트 아이템)
+    if (decor2 && v2() && me.account) {
+      let w = coins.state();
+      if (!w && !coins.missing()) w = await coins.refresh();
+      if (hooks.room() !== r) return;
+      if (w) { decor2.enter(r, { saved: saved || null }); return; }
+      if (saved && saved.v === 2) { toast('잠깐 연결이 안 돼요 · 다시 눌러 주세요'); return; }
+    }
+    const set = hooks.stage().set;
     const draft = saved ? clone(saved) : fromBase(set);
     D = { r, draft, start: clone(draft), sel: -1, tab: 'wall', group: 'study', timer: 0, dirtyAt: 0 };
     closeSheet(true);
+    $('dTitle').textContent = '🎨 내 방 꾸미기';
+    $('dFoot').innerHTML = '<button class="btn sm ghost" data-act="dReset">↺ 처음으로</button><span>댓글로 지어 준 원래 방으로 돌아가요 · 저장하면 누가 들어와도 꾸민 방으로 보여요</span>';
     document.body.classList.add('decor');
     renderDecor();
     requestAnimationFrame(() => remount(true));
@@ -317,6 +338,7 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, hooks }){
   // 방을 누르기: 소품 → 고르기 · 바닥(가구 위) → 고른 소품 옮기기
   const ray = new THREE.Raycaster(), tapV = new THREE.Vector2();
   function decorTap(x, y){
+    if (d2on()) return decor2.tap(x, y);
     if (!D) return false;
     const st = hooks.stage(), set = st.set;
     if (!set) return true;
@@ -359,6 +381,7 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, hooks }){
     refreshRoom();
   }
   function cancelDecor(){
+    if (d2on()) { decor2.cancel(); return; }
     if (!D) return;
     if (sameRoom(D.draft, D.start)) { exitDecor(); return; }
     showSheet('sheet', '<h2>꾸민 걸 저장할까요?</h2><p>저장하지 않고 나가면 바꾼 게 사라져요</p>' +
@@ -706,6 +729,7 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, hooks }){
 
   /* ---------- 누르기 (main.js 의 click 에서 먼저 불러요 · 맡은 버튼이면 true) ---------- */
   function click(e){
+    if (decor2 && decor2.click(e)) return true;
     if (decorClick(e)) return true;
     if (e.target.closest('#admin') && adminClick(e)) return true;
     const b = e.target.closest('[data-act]');
@@ -717,7 +741,7 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, hooks }){
       case 'vAgain': { if (vStop) { vStop(); vStop = null; } store.set('verify', null); vReq = null; clearInterval(vTimer); const r = hooks.room() || byKey.get(me.handle); showSheet('sheet', verifyStartHTML(r)); return true; }
       case 'decor': enterDecor(); return true;
       case 'dMine': { const r = byKey.get(me.handle); closeSheet(true); if (!r) return true; if (hooks.room() === r) enterDecor(); else hooks.openResident(r, () => enterDecor()); return true; }
-      case 'dSave': closeSheet(true); saveDecor(); return true;
+      case 'dSave': closeSheet(true); if (d2on()) decor2.save(); else saveDecor(); return true;
       case 'dDrop': closeSheet(true); exitDecor(); return true;
       case 'dCancel': cancelDecor(); return true;
       case 'dReset': askReset(); return true;
@@ -741,13 +765,17 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, hooks }){
   }
 
   return {
-    init, setStatus, click, tagInfo, refreshRoom, customFor, decorTap, decorActive, cancelDecor, openChat, openAdmin,
+    init, setStatus, click, tagInfo, refreshRoom, customFor, decorTap, decorActive, cancelDecor, openChat, openAdmin, enterDecor,
     isMine, me: () => me,
     // 👤 내 계정 → ✋ 내 방 연결하기 (방 밖에서도)
     startVerify(){ const r = hooks.room(); if (r && !verified.has(r.key)) openVerify(r); else openVerify(null); },
     // 🙈 안 보기가 바뀌면 수다 목록을 다시
     blockChanged(){ if (chat.open) renderList(false); },
     // 방에서 나갈 때
-    leaveRoom(){ if (D) { D = null; document.body.classList.remove('decor'); } }
+    leaveRoom(){ if (D) { D = null; document.body.classList.remove('decor'); } if (decor2) decor2.leave(); },
+    // 🧪 모델하우스 (인증 전 · 이 휴대폰에서만) — main.js 가 무대를 올린 뒤
+    openModel(r){ if (!decor2) return false; decor2.enter(r, { model: true, saved: decor2.modelDraft(r) }); return true; },
+    decor2Ready: () => !!decor2,
+    coinChanged(){ if (decor2) decor2.refresh(); }
   };
 }

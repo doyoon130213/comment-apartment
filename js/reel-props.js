@@ -930,7 +930,7 @@ function stool(K, x, z){
   K.c(C.mold, .22, .04, x, .44, z, 0, 0, 0, 14); K.c(C.brown, .05, .42, x, .21, z, 0, 0, 0, 8); K.c(C.brown, .16, .02, x, .01, z, 0, 0, 0, 12);
 }
 // 창문 장식 (꾸민 방): 별 · 하트 · 리스 — 기본 도형으로만
-function winDeco(w, kind, col){
+export function winDeco(w, kind, col){
   if (kind === 'star') {   // 커튼봉에 매단 별 다섯 개
     [[-.42, .3], [-.2, .16], [0, .26], [.2, .12], [.42, .28]].forEach(([x, y]) => {
       w.b(C.gray, .006, .58 - y, .006, x, (.58 + y) / 2 + .02, .11);

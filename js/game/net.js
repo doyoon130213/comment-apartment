@@ -12,9 +12,13 @@
        ?mock=login → 로그인한 계정 (서버에 다른 폰에서 한 게임 기록이 있는 걸로 · GAME.mockAuth(true/false) 로 로그인·로그아웃)
        ?mock=me → ✅ 인증한 주민 계정 (?id= 의 주민, 없으면 첫 주민) · &admin → 관리자까지
        ?mock=hide → 내 위치 숨기기 · ?mock=off → 온라인 표시 꺼짐 · ?mock=v1 → 002 없는 예전 서버
-       ?mock=night · ?mock=locked · ?mock=banned · ?mock=suspended → 쉬는 시간 · 잠김 · 금지 · 정지 화면 */
+       ?mock=night · ?mock=locked · ?mock=banned · ?mock=suspended → 쉬는 시간 · 잠김 · 금지 · 정지 화면
+       ?mock=rich → 코인 5,000 + 아이템 몇 개 · ?mock=house → 내 집(✅)이 5단계로 꾸며져 있어요 (house1~house5 = 그 단계) · ?mock=fast → 미니게임 시간 확인 없이 코인
+   · 🪙 코인 · 상점 · 집 넓히기 · 랭킹 = 003_coins.sql (없으면 coinStatus 가 'missing' → 코인 화면을 숨겨요) */
 import { checkChat, oneLine, CHAT } from '../chat-rules.js';
 import { checkRoom } from '../room-style.js';
+import { checkAny, missing as bagMissing, shopInfo, HOUSE, MAX_LV, demoHouse, DEMO_BAG } from '../room-items.js';
+import { COIN, coinsFor, attendCoins } from '../coin-rules.js';
 import { cleanSave, mergeSave } from '../save-data.js';
 import { ACCOUNT, acctEmail, checkNick, checkPw, nickKey, nickTrim, avatarOk, ANIMAL_IDS, AVATAR_COLORS, REPORT_REASONS } from '../account-rules.js';
 
@@ -183,8 +187,23 @@ function createReal(url, anonKey, { demoOn, emailDomain }){
       return () => { stop = true; if (ch && client) client.removeChannel(ch); };
     },
     /* ---------- 🎨 꾸민 방 ---------- */
-    async room(h){ const d = await select(c => c.from('rooms').select('data').eq('handle', hNorm(h)).maybeSingle()); return d && checkRoom(d.data) ? d.data : null; },
+    async room(h){ const d = await select(c => c.from('rooms').select('data').eq('handle', hNorm(h)).maybeSingle()); return d && checkAny(d.data) ? d.data : null; },
     saveRoom: (h, data) => rpc('save_room', { p_handle: hNorm(h), p_data: data }, W()),
+    /* ---------- 🪙 코인 · 🛍️ 상점 · 🏠 집 넓히기 · 🏆 랭킹 (003_coins.sql) ---------- */
+    // { ok, coins, total, today, cap, attend{ done, streak, next }, bag, house{ handle, lv } } · 003 이 없으면 err 'missing'
+    async coinStatus(){
+      const r = await rpc('coin_status', {}, 'acct');
+      if (r && r.err === 'net' && /coin_status|function|schema cache/i.test(r.detail || '')) return { ok: false, err: 'missing' };
+      return r;
+    },
+    attend: () => rpc('attend', {}, 'acct'),
+    runStart: g => rpc('run_start', { p_game: g }, 'acct'),
+    runFinish: (id, score) => rpc('run_finish', { p_id: id, p_score: Math.max(0, Math.round(+score || 0)) }, 'acct'),
+    buy: k => rpc('buy', { p_item: k }, 'acct'),
+    houseUp: () => rpc('house_up', {}, 'acct'),
+    saveHouse: (h, data) => rpc('save_house', { p_handle: hNorm(h), p_data: data }, 'acct'),
+    ranks: (g, week = true) => rpc('ranks', { p_game: g, p_week: !!week }, false),
+    async houseLevels(){ const r = await rpc('house_levels', {}, false); return r && !r.err ? r : {}; },
     resetRoom: h => rpc('reset_room', { p_handle: hNorm(h) }, W()),
     /* ---------- 💬 동네 수다 ---------- */
     async messages(){ const d = await select(c => c.from('chat_messages').select('id,handle,body,created_at' + (v2 ? ',nick,pid' : '')).order('id', { ascending: false }).limit(100)); return d ? d.reverse() : null; },
@@ -408,6 +427,47 @@ function createMock({ qs, residents }){
     S.bans.set(tk, { handle: tk, nick: bad.nick || null, until: iso(now0 + 23 * 3600e3), forever: false, strikes: 1, reason: '신고 3명' });
     S.words.push({ id: 1, kind: 'bad', word: '바보똥개' });
   }
+  /* ---------- 🪙 가짜 코인 (이 탭에서만) ---------- */
+  const kday = (off = 0) => new Date(Date.now() + 9 * 3600e3 + off * 86400e3).toISOString().slice(0, 10);
+  const kweek = () => { const d = new Date(Date.now() + 9 * 3600e3); d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7); return d.toISOString().slice(0, 10); };
+  const WAL = SS.get('wallets', {});
+  const saveW = () => SS.set('wallets', WAL);
+  const runs = new Map();
+  const houses = SS.get('houses', {});
+  const houseFlag = flags.has('house') ? MAX_LV : [1, 2, 3, 4, 5].find(n => flags.has('house' + n)) || 0;   // ?mock=house · house1~house5
+  const wal = a => {
+    let w = WAL[a.pid];
+    if (!w) {
+      w = WAL[a.pid] = { coins: 0, total: 0, day: kday(), today: 0, runs: 0, attend: null, streak: 0, bag: {}, scores: {} };
+      if (flags.has('rich') || houseFlag) { w.coins = 5000; w.total = 6200; w.bag = Object.fromEntries(Object.entries(DEMO_BAG)); }
+      else if (a.seed) { w.coins = 140; w.total = 260; w.bag = { gifts: 1, cactus: 1 }; w.attend = kday(-1); w.streak = 2; w.scores = { 'parcel|all': 84, ['parcel|' + kweek()]: 84, 'recycle|all': 46 }; }
+    }
+    if (w.day !== kday()) { w.day = kday(); w.today = 0; w.runs = 0; }
+    return w;
+  };
+  // 가짜 이웃 점수 (게임마다 · 날마다 같아요)
+  const fakeScore = (f, g, week) => {
+    let h = 0; for (const ch of f.pid + g + (week ? kweek() : 'all')) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    const top = { parcel: 260, recycle: 330, cats: 1300 }[g], v = Math.round(top * (.25 + (h % 1000) / 1000 * .75));
+    return week && h % 4 === 0 ? 0 : v;
+  };
+  function rankRows(g, week){
+    const rows = FAKE.filter(f => !f.flagged && !f.suspended).map(f => ({ nick: f.nick, animal: f.animal, color: f.color, pid: f.pid, v: !!f.handle, score: fakeScore(f, g, week), me: false })).filter(x => x.score > 0);
+    const a = A();
+    if (a && WAL[a.pid]) { const s = WAL[a.pid].scores[g + '|' + (week ? kweek() : 'all')]; if (s) rows.push({ nick: a.nick, animal: a.animal, color: a.color, pid: a.pid, v: !!a.handle, score: s, me: true }); }
+    rows.sort((x, y) => y.score - x.score);
+    rows.forEach((r, i) => { r.rank = i && rows[i - 1].score === r.score ? rows[i - 1].rank : i + 1; });
+    return rows;
+  }
+  // ?mock=house → 내 집(✅)은 5단계 예시 집 (house1~house5 = 그 단계) · 이웃 ✅ 주민 한 집은 3단계
+  if (!v1) {
+    const mine = myHandle();
+    if (houseFlag && mine && !houses[mine]) { houses[mine] = houseFlag; S.rooms.set(mine, demoHouse(houseFlag)); }
+    const nb = FAKE.find(f => f.handle);
+    if (nb && !houses[nb.handle]) { houses[nb.handle] = 3; S.rooms.set(nb.handle, demoHouse(3, 'lovely')); }
+    SS.get('rooms', []).forEach(([h, d]) => { if (checkAny(d)) S.rooms.set(h, d); });
+    SS.set('houses', houses);
+  }
   const listeners = new Set();
   const emit = (k, v) => listeners.forEach(l => { try { l[k] && l[k](v); } catch (e) { /* */ } });
   const setListeners = new Set();
@@ -629,7 +689,11 @@ function createMock({ qs, residents }){
           b.until = Date.now() + 3000 + Math.random() * 5000;
           // 처음 몇 초: 장면 확인용 (✅ 이웃 한 명은 자기 방 · ?mock=me 면 한 명이 내 방에 놀러 와요)
           if (b.i === 3 && b.f.handle && el < 40) { const h = homeOf(b.f.handle); if (h >= 0) { roomAt(b, h); b.until = Date.now() + 8000; return; } }
-          if (b.i === 0 && my >= 0 && el > 4 && el < 60) { roomAt(b, my); b.until = Date.now() + 25000; return; }
+          if (b.i === 0 && my >= 0 && el > 4 && el < 90) {   // 내 방에 놀러 와서 이리저리 걸어요 (집 무대 좌표)
+            roomAt(b, my);
+            if (b.p && b.p.m === 'room' && el > 10) Object.assign(b.p, { rx: r1(-1.3 + Math.random() * 2.6), ry: 1.6, rz: r1(-1.2 + Math.random() * 2.4), ra: r1((Math.random() - .5) * 6) });
+            b.until = Date.now() + (el > 10 ? 5000 : 7000); return;
+          }
           // 처음 1분 가까이: 네 명은 공원에 모여 놀아요 (사람이 모인 모습 미리 보기)
           if ([1, 2, 5, 6].includes(b.i) && el < 50 && parkP()) { const s = parkP(); b.p = { v: 1, n: b.f.nick, p: 'mock.' + b.key, m: 'look', x: r1(s.x), z: r1(s.z) }; b.until = Date.now() + 9000; return; }
           const r = Math.random();
@@ -726,6 +790,83 @@ function createMock({ qs, residents }){
       async presence(on){ if (!isAdmin()) return { ok: false, err: 'admin' }; S.presence = !!on; emitSettings(); return later(150, { ok: true }); },
       async chatScope(vo){ if (!isAdmin()) return { ok: false, err: 'admin' }; S.verifiedOnly = !!vo; emitSettings(); return later(150, { ok: true }); }
     },
+    /* ---------- 🪙 코인 · 🛍️ 상점 · 🏠 집 넓히기 · 🏆 랭킹 (가짜 · 003_coins.sql 흉내) ---------- */
+    async coinStatus(){
+      if (v1) return { ok: false, err: 'missing' };
+      const a = A(); if (!a) return { ok: false, err: 'login' };
+      if (mySusp()) return { ok: false, err: 'suspended' };
+      const w = wal(a), d = kday(), y = kday(-1), h = myHandle();
+      const st = w.attend === d || w.attend === y ? w.streak : 0;
+      return later(90, { ok: true, v: 1, coins: w.coins, total: w.total, today: w.today, cap: COIN.perDay,
+        attend: { done: w.attend === d, streak: st, next: attendCoins(w.attend === y ? w.streak + 1 : w.attend === d ? w.streak : 1) },
+        bag: { ...w.bag }, house: h ? { handle: h, lv: houses[h] || 1 } : null });
+    },
+    async attend(){
+      const a = A(); if (!a) return { ok: false, err: 'login' };
+      const w = wal(a), d = kday();
+      if (w.attend === d) return { ok: false, err: 'done', coins: w.coins, streak: w.streak };
+      w.streak = w.attend === kday(-1) ? w.streak + 1 : 1; w.attend = d;
+      const got = attendCoins(w.streak); w.coins += got; w.total += got; saveW();
+      return later(200, { ok: true, got, coins: w.coins, streak: w.streak });
+    },
+    async runStart(g){
+      const a = A(); if (!a) return { ok: false, err: 'login' };
+      if (!COIN.games[g]) return { ok: false, err: 'game' };
+      const w = wal(a);
+      if (w.runs >= COIN.runsPerDay) return { ok: false, err: 'runs' };
+      const id = 'run-' + randKey(10); runs.set(id, { g, t: Date.now(), pid: a.pid }); w.runs++; saveW();
+      return later(80, { ok: true, id });
+    },
+    async runFinish(id, score){
+      const a = A(); if (!a) return { ok: false, err: 'login' };
+      const r = runs.get(id);
+      if (!r || r.pid !== a.pid) return { ok: false, err: 'run' };
+      if (r.done) return { ok: false, err: 'done' };
+      r.done = true;
+      const g = COIN.games[r.g], sec = (Date.now() - r.t) / 1000;
+      score = Math.max(0, Math.round(+score || 0));
+      if (score > g.cap) return { ok: false, err: 'score' };
+      if (!flags.has('fast') && sec < g.minSec) return { ok: false, err: 'time' };
+      const w = wal(a), got = coinsFor(r.g, score, COIN.perDay - w.today);
+      w.coins += got; w.total += got; w.today += got;
+      const wk = kweek(), sc = w.scores, kW = r.g + '|' + wk, kA = r.g + '|all';
+      const nw = score > 0 && score > (sc[kW] || 0), na = score > 0 && score > (sc[kA] || 0);
+      if (nw) sc[kW] = score; if (na) sc[kA] = score;
+      saveW();
+      const list = rankRows(r.g, true), me = list.findIndex(x => x.me);
+      return later(220, { ok: true, got, coins: w.coins, today: w.today, cap: COIN.perDay, week: sc[kW] || null, all: sc[kA] || null, new_week: nw, new_all: na, rank: me >= 0 ? list[me].rank : null });
+    },
+    async buy(k){
+      const a = A(); if (!a) return { ok: false, err: 'login' };
+      const s = shopInfo(k); if (!s) return { ok: false, err: 'item' };
+      const w = wal(a), n = w.bag[k] || 0;
+      if (n >= s.cap) return { ok: false, err: 'cap' };
+      if (w.coins < s.price) return { ok: false, err: 'coins', coins: w.coins };
+      w.coins -= s.price; w.bag[k] = n + 1; saveW();
+      return later(260, { ok: true, coins: w.coins, item: k, n: n + 1 });
+    },
+    async houseUp(){
+      const a = A(); if (!a) return { ok: false, err: 'login' };
+      const h = myHandle(); if (!h) return { ok: false, err: 'owner' };
+      const lv = houses[h] || 1; if (lv >= MAX_LV) return { ok: false, err: 'max' };
+      const w = wal(a), pr = HOUSE[lv].price;
+      if (w.coins < pr) return { ok: false, err: 'coins', coins: w.coins, price: pr };
+      w.coins -= pr; houses[h] = lv + 1; saveW(); SS.set('houses', houses);
+      return later(400, { ok: true, lv: lv + 1, coins: w.coins, handle: h });
+    },
+    async saveHouse(h, data){
+      if (!owns(h)) return { ok: false, err: 'owner' };
+      if (!checkAny(data)) return { ok: false, err: 'shape' };
+      if (data.v === 2) {
+        if (data.lv > (houses[hNorm(h)] || 1)) return { ok: false, err: 'level' };
+        const miss = bagMissing(data, wal(A()).bag);
+        if (miss.length) return { ok: false, err: 'bag', item: miss[0] };
+      }
+      S.rooms.set(hNorm(h), JSON.parse(JSON.stringify(data))); SS.set('rooms', [...S.rooms]);
+      return later(350, { ok: true });
+    },
+    ranks: async (g, week = true) => (COIN.games[g] ? later(180, { ok: true, game: g, week: !!week, list: rankRows(g, week).slice(0, 20), me: (rankRows(g, week).find(x => x.me) || null) && (({ rank, score }) => ({ rank, score }))(rankRows(g, week).find(x => x.me)) }) : { ok: false, err: 'game' }),
+    houseLevels: async () => later(60, Object.fromEntries(Object.entries(houses).filter(([, lv]) => lv >= 2))),
     client: async () => null,
     onAuth(cb){ authL.add(cb); setTimeout(() => { if (authL.has(cb)) cb('INITIAL_SESSION', authUser()); }, 0); return () => authL.delete(cb); },
     async saveSync(data){
