@@ -39,7 +39,6 @@ const OPEN = N === 0;   // 주민 0명 → '오픈 편'(28초). 1명 이상이�
 const RC = CFG.reel || {};
 const OPENER = OPEN ? '' : ['comment', 'room', 'numbers'].includes(RC.opener) ? RC.opener : 'comment';
 const OPC = OPENER === 'comment';
-const PROMO = !OPEN && RC.gamePromo !== false;   // 2/3과 3/3 사이 '게임 맛보기' (1.6초)
 
 // 호수·층수·동 자리 규칙 (게임과 같아요): 한 동 = 최대 FMAX층 × 한 층 PER세대
 const G = makeGrid(CFG);
@@ -73,6 +72,26 @@ const hlSet = new Set(highlights);
 const startD = dayMs(CFG.startDate) || dayMs(dates[0]);
 const dayNo = Number.isFinite(startD) && Number.isFinite(dayMs(lastDate)) ? Math.max(1, Math.round((dayMs(lastDate) - startD) / 864e5) + 1) : 1;
 
+// 감투 (config.gamtuDate): 친구태그 많은 순으로 입주자대표 1명 · 동대표(동마다 1명)
+//   발표일이 이번 편 뒤 → 끝부분에 '다음 편 예고' · 발표일이 이번 편 새 주민 기간(지난 편 다음 날 ~ 이번 편 날짜) 안 → '감투 발표 편'
+//   ?gamtu=1 → 지금 명단으로 감투 발표 장면 미리 보기 · ?gamtu=0 → 감투 장면·예고 없이
+const GD = /^\d{4}-\d{2}-\d{2}$/.test(String(CFG.gamtuDate || '').trim()) ? String(CFG.gamtuDate).trim() : '';
+const qG = qs.get('gamtu');
+const prevDates = residents.filter(r => !isNew(r)).map(r => r.date).filter(Boolean).sort();
+const prevLast = prevDates.length ? prevDates[prevDates.length - 1] : '';   // 지난 편 날짜
+const GAMTU_ANN = !OPEN && (qG === '1' || qG !== '0' && !!GD && !!lastDate && GD <= lastDate && (!prevLast || GD > prevLast));
+const gDays = GD && lastDate ? Math.round((dayMs(GD) - dayMs(lastDate)) / 864e5) : NaN;   // 이번 편에서 발표일까지 며칠
+const mdOf = s => { const d = new Date(dayMs(s)); return (d.getUTCMonth() + 1) + '월 ' + d.getUTCDate() + '일'; };
+// 다음 편 예고 (끝부분 한 줄 · config.reel.next): 적으면 그 글 ([ ]는 노란 글씨, / 뒤는 작은 둘째 줄) · 'off' = 없음
+//   비우면 감투 발표일이 이번 편 뒤일 때 저절로 "다음 편: [첫 감투 발표] 👑 / 친구 태그 많은 순 → 입주자대표 · 동대표"
+const NEXT_RAW = String(RC.next == null ? '' : RC.next).trim();
+const TEASE = OPEN || qG === '0' || NEXT_RAW === 'off' ? ''
+  : NEXT_RAW ? NEXT_RAW
+  : !GAMTU_ANN && gDays >= 1 ? (gDays === 1 ? '다음 편' : mdOf(GD)) + ': [첫 감투 발표] 👑 / 친구 태그 많은 순 → 입주자대표 · 동대표' : '';
+const TEASE_GAMTU = !!TEASE && (!NEXT_RAW || NEXT_RAW.includes('감투'));   // 감투 예고면 동마다 지붕 위에 "👑 ?"
+// 2/3과 3/3 사이 '게임 맛보기' (1.6초) — 감투 발표 편에는 그 자리에 감투 발표가 나와요 (24초 안쪽으로)
+const PROMO = !OPEN && RC.gamePromo !== false && !GAMTU_ANN;
+
 // 목표 (config.milestones)
 const josa = (w, a, b) => { const ch = String(w).trim().slice(-1).charCodeAt(0); return ch >= 0xac00 && ch <= 0xd7a3 && (ch - 0xac00) % 28 ? a : b; };
 const goals = (CFG.milestones || []).filter(m => m && +m.at > 0).map(m => ({ at: +m.at, name: String(m.name || '시설'), verb: m.verb || '생겨요' })).sort((a, b) => a.at - b.at);
@@ -104,6 +123,11 @@ const NDprev = FPREV.length;
 const F0 = FLOORS.map((f, d) => d < FPREV.length ? Math.min(FPREV[d], f) : 0);
 const growers = OPEN ? [] : FLOORS.map((f, d) => d).filter(d => F0[d] !== FLOORS[d]);
 const GROW = growers.length > 0;
+// 감투 발표: 친구태그 많은 순 (같으면 먼저 입주한 사람) → 입주자대표 1명, 그다음 동마다 동대표 1명 (한 사람에 감투 하나)
+const byTags = (a, b) => b.tags - a.tags || a.i - b.i;
+const gRep = GAMTU_ANN && N ? residents.slice().sort(byTags)[0] : null;
+const gDong = gRep ? Array.from({ length: ND }, (_, d) => residents.filter(r => dongOf(r.i) === d && r !== gRep).sort(byTags)[0] || null) : [];
+const GAMTU = !!gRep;
 
 /* ================= 타임라인 =================
    이번 편 (주민 1명 이상 · 하이라이트 3명 + 단지 장면 + 게임 맛보기면 약 22~24초) — 끝이 첫 장면으로 그대로 이어져요 (루프)
@@ -138,11 +162,14 @@ const HOOK_OUT = 1.45, WIDE_AT = 2.6, FUN0 = 2.55;
 const OC = { pop: .45, dive: 1.0, diveEnd: 1.9, lamp: 1.7, out: 2.4, cut: 2.75, wide: 3.45, stat: 2.85, end: 4.0 };
 const T_CTA = FUN_ON ? 3.8 : 3.0, T3 = OPC ? OC.end : T_CTA + 2.0;   // (예전 첫 장면) 3~5초 "댓글에 직업 / 취미 → 다음 편에 내 방"
 const SLOT = 3.3, SLOT_LAST = 3.6, ROLL = 3.1, OUTRO = 1.2, RISE = .6, PROMO_LEN = 1.6;
+const GAMTU_LEN = 3.3, GA_LEN = 1.6;      // 감투 발표 = 입주자대표 (창문에 왕관) 1.6초 → 동대표 표
+const TEASE_LEN = 1.45, OUTRO_T = 1.6;    // 다음 편 예고 (명단이 걷히는 순간부터) · 예고가 있으면 마지막 인사를 조금 길게
 const GROW_LEN = GROW ? 1.8 : 0, OPEN_LEN = miles.length ? 1.9 : 0, PANO_LEN = GROW_LEN + OPEN_LEN;   // 단지 장면 = 쑥쑥 + 시설 오픈
-let tc = T3, PANO0 = -1, PROMO0 = -1;
+let tc = T3, PANO0 = -1, PROMO0 = -1, GAMTU0 = -1;
 const epSlots = OPEN ? [] : highlights.map((r, k) => {
   const last = k === nH - 1, first = k === 0;
   if (last && PANO_LEN) { PANO0 = tc; tc += PANO_LEN; }   // 단지 장면은 마지막 방 바로 앞
+  if (last && GAMTU) { GAMTU0 = tc; tc += GAMTU_LEN + .25; }   // 감투 발표 → 끝나는 순간 전경에서 마지막 방 창문으로
   if (last && PROMO) { PROMO0 = tc; tc += PROMO_LEN + .25; }   // 게임 맛보기 → 끝나는 순간 단지로 돌아와 마지막 방 창문으로 (0.25초 먼저 움직여요)
   const s0 = tc, dur = last ? SLOT_LAST : SLOT; tc += dur;
   const mv0 = s0 - (first || last ? .25 : .3), arrive = s0 + (first ? .7 : last ? .55 : .45);
@@ -150,8 +177,11 @@ const epSlots = OPEN ? [] : highlights.map((r, k) => {
   return { r, k, s0, dur, mv0, arrive, won: arrive - .12, p0, p1, tagIn: p1 - .3, q0, q1: q0 + .35 };
 });
 const ROLL0 = tc, ROLL_END = ROLL0 + ROLL;
-const DUR = OPEN ? 28 : ROLL_END + OUTRO;
+// 다음 편 예고: 명단이 거의 걷힌 순간(ROLL_END - .15)부터 1.45초 → 마지막 인사(OUT0~)
+const TZ0 = ROLL_END - .15, TZ1 = TEASE ? TZ0 + TEASE_LEN : ROLL_END, OUT0 = TZ1;
+const DUR = OPEN ? 28 : OUT0 + (TEASE ? OUTRO_T : OUTRO);
 const GROW0 = PANO0, GROW1 = PANO0 + GROW_LEN, OPEN0 = GROW1, PANO1 = PANO0 + PANO_LEN, PROMO1 = PROMO0 + PROMO_LEN;
+const GB0 = GAMTU0 + GA_LEN, GAMTU1 = GAMTU0 + GAMTU_LEN, GPOP = GAMTU0 + .62;   // 동대표 표 시작 · 감투 발표 끝 · 왕관이 창문에 쿵
 const END_FL = DUR - .3;   // 'comment' 끝: 주인공 창문으로 들어가며 빛 → 실내 무대 (마지막 프레임 = 첫 프레임 = 댓글 카드)
 const OC_CURT = .45;          // 'comment' 방이 나올 때 커튼이 반쯤 닫혀 있다가 OC.lamp에 걷혀요
 const slots = OPEN ? [{ r: EX, k: 0, s0: 6, mv0: 6, arrive: 7.5, won: O.cmtFly + .7, p0: 11, p1: 11.5, tagIn: 11.2, q0: 15.2, q1: 15.55 }] : epSlots;
@@ -239,6 +269,7 @@ function updateWindows(t){
     if (flashH[i] >= 0 && t >= flashH[i]) e = Math.max(e, Math.exp(-(t - flashH[i]) * 5) * (isNo1(residents[i]) ? 2.4 : 1.6));
     if (flashF[i] >= 0 && t >= flashF[i]) e = Math.max(e, Math.exp(-(t - flashF[i]) * 4) * 1.8);
     if (riseDone[d] >= 0 && t >= riseDone[d]) e = Math.max(e, Math.exp(-(t - riseDone[d]) * 4) * .9);
+    if (GAMTU && i === gRep.i && t >= GPOP) e = Math.max(e, Math.exp(-(t - GPOP) * 3.5) * 2.2);   // 왕관이 내려앉은 입주자대표 창문
     const level = e < .002 ? 1 : 1 + e;
     if (D.state[k] === level) continue;
     D.state[k] = level; D.dirty = true;
@@ -299,6 +330,27 @@ const funMarks = (FUN_ON ? funList : []).map(r => {
   return g;
 });
 const funC = funList.length ? funList.reduce((a, r) => a.add(winWorld(r.i)), new THREE.Vector3()).multiplyScalar(1 / funList.length) : null;
+// 감투 발표: 입주자대표 창문 금테 + 위에서 쿵 내려앉는 왕관 (기본 도형 · 팔레트 금색 · 로고 없음)
+const gMat = new THREE.MeshBasicMaterial({ toneMapped: false, color: '#ffc061' });
+const gMark = new THREE.Group(), gCrown = new THREE.Group(), gCrownIn = new THREE.Group();
+const gWin = GAMTU ? winWorld(gRep.i) : null;
+if (GAMTU) {
+  [[0, .25, .92, .06], [0, -.25, .92, .06], [.43, 0, .06, .56], [-.43, 0, .06, .56]].forEach(([x, y, w, h]) => {
+    const m = new THREE.Mesh(SH.unitBox, gMat); m.position.set(x, y, 0); m.scale.set(w, h, .04); gMark.add(m);
+  });
+  gMark.position.copy(gWin).add(new THREE.Vector3(0, 0, .1)); gMark.visible = false; scene.add(gMark);
+  const K = kit(gCrownIn);
+  K.c(C.warm2, .5, .3, 0, .15, 0, 0, 0, 0, 14);         // 띠 (밝은 금색)
+  K.c(C.orange, .52, .08, 0, .05, 0, 0, 0, 0, 14);      // 아래 테두리
+  for (let j = 0; j < 5; j++) {                         // 뾰족한 끝 5개 + 반짝이는 구슬
+    const a = (j / 5 + .1) * Math.PI * 2, x = Math.sin(a) * .44, z = Math.cos(a) * .44;
+    K.k(C.warm, .15, .38, x, .3 + .19, z, 0, 0, 0, 6);
+    K.s('*' + C.pale, .075, x, .3 + .4, z);
+  }
+  K.s('*' + C.orange, .1, 0, .16, .5);                  // 앞 보석 (반짝)
+  gCrownIn.scale.setScalar(.6);
+  gCrown.add(gCrownIn); gCrown.position.copy(gWin).add(new THREE.Vector3(0, .3, .32)); gCrown.visible = false; scene.add(gCrown);
+}
 // 목표 시설 (섬 앞 빈 터 두 자리, 정문 쪽을 봐요). 이번 편에 넘은 시설은 단지 장면에서 뿅 하고 생겨요
 const facs = facGoals.map((g, k) => {
   const f = buildFacility(g), P = plotPos(LAY, k), mi = miles.indexOf(g);
@@ -459,15 +511,24 @@ function funSt(t, wide){
 const preSt = (t, wide) => FUN_ON ? zoomSt(wide, funSt(t, wide), smr(seg(t, WIDE_AT, WIDE_AT + .7))) : wide;
 // 마지막 방으로 가기 전 시점: 단지 장면(시설 → 없으면 전경) → 없으면 바로 앞 방 → 없으면 빈 창문
 //   게임 맛보기가 있으면: 맛보기가 끝나는 순간 단지 장면(없으면 전경)으로 돌아와요
-const preLast = t => PANO_LEN ? (miles.length ? facSt(t) : panoSt(t)) : PROMO ? wideState(t) : prevSlot ? Rst(prevSlot, t) : OPC ? wideState(t) : ctaSt(t);
+//   감투 발표가 있으면: 동대표 표(전경) 뒤에서 바로 마지막 방 창문으로
+const preLast = t => GAMTU ? wideState(t) : PANO_LEN ? (miles.length ? facSt(t) : panoSt(t)) : PROMO ? wideState(t) : prevSlot ? Rst(prevSlot, t) : OPC ? wideState(t) : ctaSt(t);
 // 'comment': 창문을 지나 나온 순간 = 그 집 창문이 화면에 가득 → 뒤로 빠지며 단지 전경
 const winClose = t => focusState(winWorld(Ls.r.i), W / 2, 960, .85, azAt(t));
+// 감투 발표: 앞 장면(단지 장면 · 없으면 바로 앞 방)에서 입주자대표 창문 앞으로 → 왕관이 쿵 → 동대표 표 뒤로 전경
+const gRepSt = t => nearWin(focusState(gWin, W / 2, 830, 3.1 * (1 - .04 * seg(t, GAMTU0 + .6, GB0)), azAt(t)), gWin, dongOf(gRep.i), t, .9);   // 창문·왕관은 자막과 아래 카드 사이
+const gFrom = t => PANO_LEN ? (miles.length ? facSt(t) : panoSt(t)) : prevSlot ? Rst(prevSlot, t) : wideState(t);
+function gamtuCam(t, wide){
+  if (t < GB0) return zoomSt(gFrom(t), gRepSt(t), smr(seg(t, GAMTU0 - .05, GAMTU0 + .6)));
+  return zoomSt(gRepSt(t), wide, smr(seg(t, GB0 - .1, GB0 + .5)));
+}
 function camEp(t, wide){
-  if (OPC && t >= ROLL_END - .3) return zoomSt(wide, winClose(t), smr(seg(t, ROLL_END - .3, END_FL)));   // 끝: 주인공 창문으로 들어가요 → 빛 → 댓글 카드 (루프)
-  if (t >= ROLL_END - .3) return zoomSt(wide, hookSt(t - DUR), smr(seg(t, ROLL_END - .3, DUR - .3)));   // 끝 → 첫 장면 방으로 (루프)
-  if (t >= Ls.q0) return zoomSt(Rst(Ls, t), wide, smr(seg(t, Ls.q0, ROLL0 + .8)));   // 명단: 뒤로 물러나 전경
+  if (OPC && t >= OUT0 - .3) return zoomSt(wide, winClose(t), smr(seg(t, OUT0 - .3, END_FL)));   // 끝: 주인공 창문으로 들어가요 → 빛 → 댓글 카드 (루프)
+  if (t >= OUT0 - .3) return zoomSt(wide, hookSt(t - DUR), smr(seg(t, OUT0 - .3, DUR - .3)));   // 끝 → 첫 장면 방으로 (루프)
+  if (t >= Ls.q0) return zoomSt(Rst(Ls, t), wide, smr(seg(t, Ls.q0, ROLL0 + .8)));   // 명단: 뒤로 물러나 전경 (다음 편 예고도 전경에서)
   if (t >= Ls.mv0) return t < Ls.arrive ? zoomSt(preLast(t), Fst(Ls, t), smr(seg(t, Ls.mv0, Ls.arrive)))
     : lerpSt(Fst(Ls, t), Rst(Ls, t), smr(seg(t, Ls.p0, Ls.p1 + .3)));
+  if (GAMTU && t >= GAMTU0 - .05) return gamtuCam(t, wide);
   if (PANO_LEN && t >= P_START) {   // 단지 장면: 물러나서 동이 쑥쑥 → 목표 시설 쪽으로
     const from = prevSlot ? Rst(prevSlot, t) : OPC ? wide : ctaSt(t);
     if (!GROW) return zoomSt(from, facSt(t), smr(seg(t, P_START, OPEN0 + .6)));
@@ -503,9 +564,10 @@ function camOpen(t, wide){
 // 지금 카메라가 보고 있는 창문 (가까이 볼 때만, 이번 편) → 그 앞을 가리는 동은 잠깐 숨겨요
 function focusAt(t){
   const win = i => ({ P: winWorld(i), d: dongOf(i) });
-  if (t >= ROLL_END - .3) return OPC ? (t >= ROLL_END + .1 ? win(Ls.r.i) : null) : t >= DUR - .7 ? win(HK.r.i) : null;
+  if (t >= OUT0 - .3) return OPC ? (t >= OUT0 + .1 ? win(Ls.r.i) : null) : t >= DUR - .7 ? win(HK.r.i) : null;
   if (t >= Ls.q0) return null;
   if (t >= Ls.mv0) return win(Ls.r.i);
+  if (GAMTU && t >= GAMTU0) return t < GB0 + .55 ? win(gRep.i) : null;   // 감투 발표: 입주자대표 창문 → 동대표 표 (물러나는 동안에도 앞 동은 숨겨 둬요)
   if (PANO_LEN && t >= P_START + .3) return null;   // 단지 장면 (물러나 있어요)
   for (let k = nH - 2; k >= 0; k--) if (t >= slots[k].mv0) return win(slots[k].r.i);
   if (OPC) return win(Ls.r.i);
@@ -565,6 +627,8 @@ const el = { cap1: $('cap1'), cap2: $('cap2'), stat: $('stat'), tag: $('tag'), t
   next: $('next'), nextGoal: $('nextGoal'), nextFill: $('nextFill'), nextNum: $('nextNum'),
   ocard: $('ocard'), ocAv: $('ocAv'), ocId: $('ocId'), ocTx: $('ocTx'), otag: $('otag'), inCap: $('inCap'), linkChip: $('linkChip'), ctaS: $('ctaS'), flash: $('flash'), fade: $('fade'),
   pCap: $('pCap'), pStamp: $('pStamp'), pChat: $('pChat'), bub1: $('bub1'), bub2: $('bub2'), pPill: $('pPill'), pPillTxt: $('pPillTxt'), note3b: $('note3b'),
+  tease: $('tease'), teaseS: $('teaseS'), gCap: $('gCap'), gCapS: $('gCapS'), gCap2: $('gCap2'), gCard: $('gCard'), gUnit: $('gUnit'), gName: $('gName'), gChips: $('gChips'),
+  gBoard: $('gBoard'), gRows: $('gRows'),
   rule1: $('rule1'), rule2: $('rule2'), first: $('first'), cmt: $('cmt'), cmtTxt: $('cmtTxt'), no1: $('no1') };   // 아랫줄은 오픈 편
 const stage = $('stage');
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -626,6 +690,27 @@ function setOcard(){
   if (el.otag.offsetWidth > 830) el.otag.style.fontSize = Math.max(26, Math.floor(50 * 830 / el.otag.offsetWidth)) + 'px';
   otW = el.otag.offsetWidth; otH = el.otag.offsetHeight;
 }
+// 감투 발표 글자: 자막 · 입주자대표 카드(호수 · @아이디 · 친구 태그 수 · 직업·취미) · 동대표 표 (동마다 한 줄)
+const gRows = gDong.map((r, d) => r && { r, d }).filter(Boolean);
+const tagTxt = r => r.tags > 0 ? '👥 ' + r.tags : '선착순';
+function setGamtu(){
+  setCaption(el.gCap, '첫 [감투 발표] 👑', '', 112);
+  setCaption(el.gCapS, '친구 태그 [1등] → 입주자대표', '', 54);
+  el.gCapS.style.top = (300 + el.gCap.offsetHeight + 12) + 'px';
+  setCaption(el.gCap2, '동대표 [' + gRows.length + '명] 🏅', '', 112);
+  const r = gRep, jobE = (r.jobList && r.jobList[0]) || '', hobE = (r.hobList && r.hobList[0]) || '';
+  el.gUnit.textContent = ND > 1 ? unitName(r.i) : unitName(r.i).replace(/^\d+동 /, '');
+  el.gName.innerHTML = '<span class="id">@' + esc(r.id) + '</span><span class="nim"> 님</span>';
+  fitLine(el.gName, TEXT_W - 8, 78, 22);   // 아이디는 자르지 않고 글자를 줄여요
+  const chips = [[r.tags > 0 ? '👥' : '', r.tags > 0 ? '친구 태그 ' + r.tags + '명' : '선착순 입주'], [jobE, r.jobL], [hobE, r.hobL]].filter(c => c[1]);
+  el.gChips.innerHTML = chips.map(c => '<span class="chip">' + esc((c[0] ? c[0] + ' ' : '') + c[1]) + '</span>').join('');
+  el.gChips.querySelectorAll('.chip').forEach(n => { n.style.maxWidth = 'none'; fitLine(n, (el.gChips.clientWidth || TEXT_W - 70) - 8, 42, 22); n.style.maxWidth = ''; });
+  const fs = gRows.length <= 8 ? 56 : gRows.length <= 12 ? 42 : 34;
+  el.gRows.innerHTML = gRows.map(g => '<div class="grw"><span class="dn">' + (g.d + 1) + '동</span><span class="gid">@' + esc(g.r.id) + '</span><span class="gt">' + tagTxt(g.r) + '</span></div>').join('');
+  el.gRows.querySelectorAll('.grw').forEach(n => { n.style.fontSize = fs + 'px'; });
+  el.gRows.querySelectorAll('.gid').forEach(n => fitLine(n, 9999, fs, 20));
+  el.gBoard.style.top = (300 + el.gCap2.offsetHeight + 30) + 'px';
+}
 function setCaptions(){
   if (OPEN) {   // 오픈 편 자막
     setCaption(el.cap1, '이 아파트,', '', BIG);
@@ -656,6 +741,13 @@ function setCaptions(){
     el.pChat.style.top = '985px';
   }
   setCaption(el.note3b, '내 방은 [프로필 링크]에서 🔗', '', 54);
+  if (TEASE) {   // 다음 편 예고: 큰 한 줄 + (/ 뒤) 작은 줄
+    const [z1, z2 = ''] = TEASE.split(/\s*\/\s*/);
+    setCaption(el.tease, z1, '', 104);
+    setCaption(el.teaseS, z2, '', 54);
+    el.teaseS.style.top = (300 + el.tease.offsetHeight + 12) + 'px';
+  }
+  if (GAMTU) setGamtu();
   if (GROW) setCaption(el.grow, '하루 만에', growLine, 112, true);
   if (miles.length) setCaption(el.opened, '하루 만에', openLine, 112, true);
   setCaption(el.note2, '이 방 마음에 들면 ❤️', '', SMALL);
@@ -789,6 +881,25 @@ function funTagsAt(t, st){
     e.style.opacity = a.toFixed(3); e.style.visibility = 'visible';
   });
 }
+// 다음 편 예고 (감투): 전경 위 동마다 지붕 위에 "👑 ?"가 하나씩 톡 (누가 동대표가 될까?)
+const TP0 = ROLL_END + .12;   // 어두운 막이 걷히기 시작하면
+const teaseTags = TEASE_GAMTU ? Array.from({ length: ND }, () => {
+  const e = document.createElement('div'); e.className = 'idtag crown'; e.textContent = '👑 ?';
+  stage.insertBefore(e, el.hint); return e;
+}) : [];
+const roofTop = d => dongPos(d).add(new THREE.Vector3(0, PL + FLOORS[d] * FH + .8, 0));
+function teaseTagsAt(t, st){
+  if (!teaseTags.length) return;
+  const yMin = 300 + el.tease.offsetHeight + 12 + el.teaseS.offsetHeight + 14;   // 예고 자막 아래로만
+  teaseTags.forEach((e, d) => {
+    const t0 = TP0 + d * .08, a = easeOut(seg(t, t0, t0 + .25)) * (1 - seg(t, TZ1 - .22, TZ1 - .02));
+    if (a <= .001) { hideEl(e); return; }
+    const P = toScreen(roofTop(d), st), w = e.offsetWidth, h = e.offsetHeight;
+    const x = clamp(P.x - w / 2, 64, 894 - w), y = clamp(P.y - h - 8, yMin, 1420 - h);
+    e.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) scale(' + (.6 + .4 * backOut(seg(t, t0, t0 + .25))).toFixed(3) + ')';
+    e.style.opacity = a.toFixed(3); e.style.visibility = 'visible';
+  });
+}
 // 꽃가루: 🥇 선착순 1호 방이 열릴 때 · 목표 시설이 생길 때 (터지는 자리 = 그때 화면에 보이는 시설 지붕)
 const CONF = [];
 // life: 날아가는 시간 배율 · before: 이 글자 뒤에 깔아요 (카드 글자를 가리지 않게)
@@ -809,6 +920,11 @@ const facBursts = facs.filter(f => f.pop >= 0).map((f, k) => {
   burst(b, 3030 + k * 17, miles.length > 1 ? 40 : 56, ['#ffc061', '#ff7a45', '#ffe3a6', '#e07f63', '#a9c4ff', '#3f8f63']);
   return b;
 });
+if (GAMTU) {   // 감투 발표: 왕관이 입주자대표 창문에 쿵 내려앉을 때
+  const b = { t: GPOP + .03, x: 540, y: 1000, at: null, P: gWin.clone().add(new THREE.Vector3(0, .45, .32)) };
+  burst(b, 6060, 52, ['#ffc061', '#ffe3a6', '#ff7a45', '#ffd98f', '#e07f63', '#a9c4ff']);
+  facBursts.push(b);
+}
 function confetti(t){
   facBursts.forEach(b => { if (!b.at) { const q = toScreen(b.P, camEp(b.t, wideState(b.t))); b.x = q.x; b.y = q.y; b.at = 1; } });
   CONF.forEach(c => {
@@ -933,21 +1049,44 @@ function epText(t){
     }
   }
   const pA = promoText(t);
-  // 명단 (어두운 막 위로) → 끝에 막이 걷히며 첫 장면 방으로
-  el.veil.style.opacity = (smr(seg(t, ROLL0 - .2, ROLL0 + .25)) * (1 - smr(seg(t, ROLL_END - .1, ROLL_END + .45)))).toFixed(3);
+  // 감투 발표: 첫 감투 발표 👑 + 입주자대표 카드 → 동대표 표 (어두운 막 위로)
+  let kA = 0, kB = 0, kV = 0;
+  if (GAMTU) {
+    kA = fadeWin(t, GAMTU0 + .05, GB0 + .02, .22, .18);
+    show(el.gCap, kA, 24);
+    show(el.gCapS, fadeWin(t, GAMTU0 + .2, GB0 + .02, .22, .18), 16);
+    show(el.gCard, fadeWin(t, GPOP + .02, GB0 + .02, .25, .18), 50);
+    kB = fadeWin(t, GB0 + .02, GAMTU1, .22, .2);
+    show(el.gCap2, kB, 24);
+    const bA = fadeWin(t, GB0 + .08, GAMTU1, .2, .22);
+    if (bA <= .001) hideEl(el.gBoard);
+    else {
+      el.gBoard.style.visibility = 'visible'; el.gBoard.style.opacity = bA.toFixed(3);
+      [...el.gRows.children].forEach((n, j) => {   // 한 줄씩 쏙
+        const k = easeOut(seg(t, GB0 + .18 + j * .07, GB0 + .4 + j * .07));
+        n.style.opacity = k.toFixed(3); n.style.transform = 'translateX(' + ((1 - k) * -40).toFixed(1) + 'px)';
+      });
+    }
+    kV = .92 * smr(seg(t, GB0 - .12, GB0 + .18)) * (1 - smr(seg(t, GAMTU1 - .2, GAMTU1 + .2)));
+  }
+  // 명단 (어두운 막 위로) → 끝에 막이 걷히며 (다음 편 예고) → 첫 장면 방으로
+  el.veil.style.opacity = Math.max(kV, smr(seg(t, ROLL0 - .2, ROLL0 + .25)) * (1 - smr(seg(t, ROLL_END - .1, ROLL_END + .45)))).toFixed(3);
   const rhA = fadeWin(t, ROLL0 + .04, ROLL_END - .5, .25, .2);
   show(el.rollHead, rhA, 24);
   const rA = fadeWin(t, ROLL0 + .04, ROLL_END - .12, .25, .3);   // 명단은 마지막 자막(프로필 링크)이 나오기 전에 다 걷혀요 (겹치지 않게)
   if (rA <= .001) hideEl(el.roll);
   else { el.roll.style.visibility = 'visible'; el.roll.style.opacity = rA.toFixed(3); el.rollIn.style.transform = 'translateY(' + rollY(t).toFixed(1) + 'px)'; }
-  const s3 = fadeWin(t, ROLL_END - .48, DUR - .32, .2, .15);
+  // 다음 편 예고 (명단이 걷히는 순간부터 · 전경 위 동마다 "👑 ?")
+  const zA = TEASE ? fadeWin(t, TZ0, TZ1, .22, .18) : 0;
+  if (TEASE) { show(el.tease, zA, 24); show(el.teaseS, fadeWin(t, ROLL_END - .02, TZ1, .22, .18), 16); }   // 작은 줄은 명단이 다 걷힌 뒤 (명단 윗줄과 안 겹치게)
+  const s3 = TEASE ? fadeWin(t, OUT0 - .05, DUR - .32, .2, .15) : fadeWin(t, ROLL_END - .48, DUR - .32, .2, .15);
   show(el.note3, s3, 16);
-  show(el.note3b, fadeWin(t, ROLL_END - .05, DUR - .32, .22, .15), 16);   // 작게 "내 방은 프로필 링크에서 🔗" (명단이 걷힌 뒤)
+  show(el.note3b, fadeWin(t, TEASE ? OUT0 + .3 : ROLL_END - .05, DUR - .32, .22, .15), 16);   // 작게 "내 방은 프로필 링크에서 🔗" (명단·예고가 걷힌 뒤)
   el.flash.style.opacity = flashAt(t).toFixed(3);
   el.fade.style.opacity = dipAt(t).toFixed(3);
   // 자막 뒤 위쪽을 살짝 어둡게 (밝은 벽 위에서도 자막이 또렷하게) — 마지막 프레임 = 첫 프레임
   el.scrim.style.opacity = Math.max(.5 * a1, .45 * n1, .7 * cA, .65 * gA, .65 * oA, .45 * hA, .55 * s3, .6 * inA, OPC ? .45 * sA : 0, .55 * pA,
-    FUN_ON ? .6 * fadeWin(t, FUN0 - .05, T_CTA + .15, .25, .25) : 0).toFixed(3);
+    .6 * zA, .65 * kA, .5 * kB, FUN_ON ? .6 * fadeWin(t, FUN0 - .05, T_CTA + .15, .25, .25) : 0).toFixed(3);
   confetti(t);
 }
 
@@ -1028,6 +1167,23 @@ function renderAt(tIn){
     F.group.visible = k > 0;
     if (k > 0) { const sxz = .6 + .4 * easeOut(k); F.group.scale.set(sxz, Math.max(.01, popOut(k)), sxz); }
   });
+  // 감투 발표: 왕관이 위에서 쿵 → 살짝 튀었다가 천천히 흔들려요 · 입주자대표 창문 금테
+  if (GAMTU) {
+    const on = t >= GPOP - .32 && t < GAMTU1;
+    gCrown.visible = on;
+    if (on) {
+      const f = seg(t, GPOP - .32, GPOP), a = t - GPOP;
+      const y = f < 1 ? 1.9 * (1 - f * f) : .1 * Math.abs(Math.sin(a * 13)) * Math.exp(-a * 7);
+      gCrown.position.copy(gWin).add(new THREE.Vector3(0, .3 + y, .32));
+      const sq = a > 0 ? 1 - .18 * Math.exp(-a * 11) * Math.cos(a * 26) : 1;   // 내려앉을 때 살짝 납작
+      gCrownIn.scale.set(.6 / Math.sqrt(sq), .6 * sq, .6 / Math.sqrt(sq));
+      gCrown.rotation.set(0, .3 * Math.sin(t * 2.2) - .2, f < 1 ? .3 * (1 - f) : 0);
+    }
+    const mk = t >= GPOP ? popOut(seg(t, GPOP, GPOP + .3)) * (1 - smr(seg(t, GB0, GB0 + .25))) : 0;
+    gMark.visible = mk > .01;
+    if (gMark.visible) gMark.scale.setScalar(Math.max(.01, mk) * (1 + .05 * Math.sin((t - GPOP) * 8)));
+    gMat.color.copy(GOLD).multiplyScalar(.85 + .15 * Math.sin(t * 7));
+  }
 
   // 카메라
   const wide = wideState(t), st = OPEN ? camOpen(t, wide) : camEp(t, wide);
@@ -1064,7 +1220,7 @@ function renderAt(tIn){
   if (mode) roomAt(t, mode); else if (rs) rs.use(false, bloom);
 
   // 글자
-  if (OPEN) openText(t, st); else { epText(t); funTagsAt(t, st); }
+  if (OPEN) openText(t, st); else { epText(t); funTagsAt(t, st); teaseTagsAt(t, st); }
   let tagA = 0, tagK = -1;
   slots.forEach((s, k) => { const a = easeOut(seg(t, s.tagIn, s.tagIn + .25)) * (1 - seg(t, s.q0 - .05, s.q0 + .2)); if (a > tagA) { tagA = a; tagK = k; } });
   if (tagK >= 0) showTag(tagK);
@@ -1194,19 +1350,29 @@ const sections = OPEN ? [
   ...(miles.length ? [{ from: r2(OPEN0), to: r2(PANO1), what: miles.map(g => g.name).join('·') + ' 뿅 (꽃가루) · "하루 만에 ' + openLine.replace(/[\[\]]/g, '') + '"' +
     (nextGoal ? ' · 다음 목표 ' + nextGoal.at + '세대 ' + nextGoal.name + ' 게이지 (' + (nextGoal.at - N) + '세대 남음)' : '') }] : []),
   ...(PROMO ? [{ from: r2(PROMO0), to: r2(PROMO1), what: '게임 맛보기: ✅ 내 방 인증 → 🎨 내 방 꾸미기 (벽지·소품) → 💬 동네 수다 (🟢 ' + ONLINE + ' · 가짜 말풍선) · 자막 "내 방 직접 꾸미고 / 이웃이랑 수다 🎨"' }] : []),
+  ...(GAMTU ? [
+    { from: r2(GAMTU0), to: r2(GB0), what: '👑 첫 감투 발표: 입주자대표 ' + unitName(gRep.i) + ' (친구 태그 ' + gRep.tags + '명) 창문에 왕관이 쿵 + 꽃가루 · 자막 "첫 감투 발표 👑 / 친구 태그 1등 → 입주자대표" · 아래 입주자대표 카드',
+      unit: unitName(gRep.i), job: gRep.job || '', hobby: gRep.hobby || '' },
+    { from: r2(GB0), to: r2(GAMTU1), what: '🏅 동대표 ' + gRows.length + '명 표 (어두운 막 위) · ' + gRows.map(g => (g.d + 1) + '동 ' + unitName(g.r.i).replace(/^\d+동 /, '') + ' ' + (g.r.job || g.r.hobby || '')).join(' · ') }
+  ] : []),
   { from: r2(ROLL0), to: r2(ROLL_END), what: '오늘 입주 명단 ' + today.length + '명이 빠르게 흘러감 (' + ROLL_COLS + '열) · "빨라요! 멈춰서 찾아보세요 👀"' },
-  { from: r2(ROLL_END), to: r2(DUR), what: '"이웃 될 친구에게 보내기 ✈️" + 작게 "내 방은 프로필 링크에서 🔗" → ' +
+  ...(TEASE ? [{ from: r2(TZ0), to: r2(TZ1), what: '다음 편 예고: "' + TEASE.replace(/[\[\]]/g, '').replace(/\s*\/\s*/g, '" + 작게 "') + '"' + (TEASE_GAMTU ? ' · 전경 위 동마다 "👑 ?"' : '') }] : []),
+  { from: r2(OUT0), to: r2(DUR), what: '"이웃 될 친구에게 보내기 ✈️" + 작게 "내 방은 프로필 링크에서 🔗" → ' +
     (OPC ? unitName(Ls.r.i) + ' 창문으로 들어가 빛 → 댓글 카드 (마지막 프레임 = 첫 프레임)' : '첫 장면 방으로 돌아가요 (마지막 프레임 = 첫 프레임)') }
 ].sort((a, b) => a.from - b.from);
 window.REEL = { duration: r2(DUR), demo: DEMO_ON ? DEMO : 0, open: OPEN, opener: OPENER, gamePromo: PROMO, residents: N, newToday: newOnes.length, highlights: highlights.map(r => r.id), first: no1New ? no1.id : '',
   dongs: ND, dongsBefore: NDprev, floors: FLOORS.slice(), day: dayNo, nextGoal, nextLeft: nextGoal ? nextGoal.at - N : 0, newFrom: NEW_IDX >= 0 ? residents[NEW_IDX].id : NEW_FROM,
-  emptyUnit: unitName(emptyIdx), opened: miles.map(g => g.name), sections,
+  emptyUnit: unitName(emptyIdx), opened: miles.map(g => g.name), sections, next: TEASE,
+  gamtu: { date: GD, mode: GAMTU ? 'announce' : TEASE_GAMTU ? 'teaser' : '',
+    rep: GAMTU ? { id: gRep.id, unit: unitName(gRep.i), tags: gRep.tags } : null,
+    dongs: gRows.map(g => ({ dong: g.d + 1, id: g.r.id, unit: unitName(g.r.i), tags: g.r.tags })) },
   timeline: OPEN ? { slots: slots.map(s => ({ id: s.r.id, unit: unitName(s.r.i), roomFull: s.p1, tagIn: s.tagIn })) }
     : { hook: OPC ? [0, OC.end] : [0, HOOK_OUT], cta: OPC ? null : [T_CTA, r2(T3)],
       opener: OPC ? { card: [0, OC.pop], pop: OC.pop, dive: [OC.dive, OC.diveEnd], curtain: OC.lamp, out: [OC.out, OC.cut], wide: OC.wide, end: OC.end, loopIn: r2(END_FL) } : null,
       promo: PROMO ? [r2(PROMO0), r2(PROMO1)] : null, heroIn: () => r2(T_IN), slots: slots.map(s => ({ id: s.r.id, unit: unitName(s.r.i), seq: (s.k + 1) + '/' + nH, first: isNo1(s.r), from: r2(s.s0), roomFull: r2(s.p1), tagIn: r2(s.tagIn) })),
       pano: PANO_LEN ? { at: [r2(PANO0), r2(PANO1)], grow: GROW ? [r2(GROW0), r2(GROW1)] : null, open: miles.length ? [r2(OPEN0), r2(PANO1)] : null, pops: POP_AT.map(r2) } : null,
-      roll: [r2(ROLL0), r2(ROLL_END)], rollIds: rollList.length, rollCols: ROLL_COLS, outro: [r2(ROLL_END), r2(DUR)],
+      gamtu: GAMTU ? { rep: [r2(GAMTU0), r2(GB0)], pop: r2(GPOP), dongs: [r2(GB0), r2(GAMTU1)] } : null,
+      roll: [r2(ROLL0), r2(ROLL_END)], rollIds: rollList.length, rollCols: ROLL_COLS, tease: TEASE ? [r2(TZ0), r2(TZ1)] : null, outro: [r2(OUT0), r2(DUR)],
       fun: FUN_ON ? { at: [FUN0, T_CTA], units: funList.map(r => unitName(r.i)) } : null },
   roomRect: () => roomRect && { ...roomRect },
   info: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, t: curT, playing, lit: litCount(), windows: winsShown }) };

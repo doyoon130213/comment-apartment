@@ -99,7 +99,7 @@ async function main() {
 
   const meta = await page.evaluate(() => { const R = window.REEL;
     return { duration: R.duration, open: R.open, residents: R.residents, newToday: R.newToday, day: R.day, demo: R.demo, highlights: R.highlights, first: R.first || '',
-      slots: R.timeline.slots, emptyUnit: R.emptyUnit, nextGoal: R.nextGoal, sections: R.sections }; });
+      slots: R.timeline.slots, emptyUnit: R.emptyUnit, nextGoal: R.nextGoal, next: R.next || '', gamtu: R.gamtu || null, sections: R.sections }; });
   const summary = meta.duration + '초 · ' + (meta.open ? '오픈 편(주민 0명)' : '주민 ' + meta.residents + '명') + ' · ' + meta.day + '일차' + (meta.demo ? ' · 가짜 주민(demo=' + meta.demo + ')' : '');
 
   try {

@@ -17,7 +17,10 @@ window.APT_CONFIG = {
   ],
 
   // 감투 발표일 (YYYY-MM-DD): 친구태그 많은 순으로 입주자대표 1명 · 동대표(동마다 1명). 비워두면 "발표일은 곧 공지할게요"
-  gamtuDate: '',
+  //   릴스: 발표일 전 편은 끝부분에 "다음 편: 첫 감투 발표 👑" 예고 (하루보다 멀면 "12월 ○일: …"),
+  //   발표일이 든 편(지난 편 다음 날 ~ 이번 편 날짜)은 게임 맛보기 자리에 감투 발표 (입주자대표 창문에 왕관 → 동대표 표)
+  //   게임: 관리사무소 공지판에 "👑 감투 발표 · 12월 ○일 D-○"
+  gamtuDate: '2026-12-08',
 
   // 릴스에서 방을 공개할 주민 인스타 아이디 (최대 3명, 순서대로). 비워두면 이번 편 새 주민 중 친구태그 많은 순
   // 선착순 1호(명단 첫 줄)가 이번 편 새 주민이면 어디에 적어도 마지막(3/3)에 🥇로 나와요. 마지막(3/3) 방이 0초 첫 장면이에요
@@ -60,7 +63,9 @@ window.APT_CONFIG = {
   //     'room' = 예전처럼 마지막 주인공 방부터 (자막은 hook2) · 'numbers' = 예전처럼 방부터 + 숫자 자막(hook)
   //   hook2 = 'comment'·'room' 첫 자막 (/ 는 줄 바꿈, [ ]는 노란 글씨)
   //   gamePromo = 2/3과 3/3 사이 1.6초 '게임 맛보기' (✅ 인증 → 🎨 꾸미기 → 💬 수다) · promoOnline = 맛보기 '🟢 지금 ○명' 숫자 (비우면 '🟢 지금 접속 중')
-  reel: { floors: 20, perFloor: 5, useCustomRooms: false, opener: 'comment', hook2: '댓글 한 줄 썼더니 / [이런 방]이 생겼어요', gamePromo: true, promoOnline: '' },
+  //   next = 끝부분 '다음 편 예고' 한 줄 (명단 뒤 약 1.5초 · [ ]는 노란 글씨, / 뒤는 작은 둘째 줄) · 비우면 감투 발표일(gamtuDate) 전 편에 저절로 감투 예고 · 'off' = 예고 없음
+  //     예) next: '다음 편: [단지 축제] 오픈 🎉 / 1,000세대가 되는 날'
+  reel: { floors: 20, perFloor: 5, useCustomRooms: false, opener: 'comment', hook2: '댓글 한 줄 썼더니 / [이런 방]이 생겼어요', gamePromo: true, promoOnline: '', next: '' },
 
   // 동네 수다(채팅) · 내 방 인증 · 내 방 꾸미기 · 👤 간단 계정 · 🟢 온라인 표시 — Supabase 무료 프로젝트 (README의 'Supabase 만들기' 참고)
   //   url = Project URL (https://○○○.supabase.co), anonKey = anon public 키. 둘 다 비어 있으면 이 기능들은 숨고 게임은 지금처럼 돌아요
