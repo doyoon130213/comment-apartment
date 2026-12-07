@@ -349,6 +349,8 @@ export function buildRoomSet(r, opt = {}){
     bloom: bloomCfg, exposure: 1,
     hotspots: opt.edit ? [] : hotspots,
     selected: () => ringOn,
+    // 릴스(reel.html)가 시간 t로 직접 움직일 때 쓰는 부품 (게임은 안 써요)
+    parts: { lamp, ceil, hemi, sun, shaft, dust, fairy, encl, wallsG, ceilG, shade, shadeLit, shadeOff, view, win, curtains, walls, winPos, winN, lampTop, bloom: bloomCfg },
     tick(now, dt, cam, S){
       // 방 안으로 들어오면 벽이 바닥에서 올라오고 천장이 내려와요 (나가면 반대로)
       const p = cam.position, inRoom = p.x < 1.96 && p.z < 1.96 && p.x > -1.96 && p.z > -1.96 && p.y < 2.56 && p.y > 0;

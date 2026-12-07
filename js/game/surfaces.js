@@ -170,9 +170,9 @@ export function fairyLights(lines, { swags = 2, sag = .2, per = 7, seed = 1, col
   let last = -1;
   return {
     group: g,
-    // k: 밝기 (0~1) · 15번에 한 번쯤만 색을 바꿔요
-    tick(now, k = 1){
-      if (now - last < 1 / 20) return;
+    // k: 밝기 (0~1) · 15번에 한 번쯤만 색을 바꿔요 · force: 매번 다시 그리기 (릴스 ?t=처럼 시간으로만 그릴 때)
+    tick(now, k = 1, force = false){
+      if (!force && now - last < 1 / 20) return;
       last = now;
       for (let i = 0; i < base.length; i++) {
         const tw = .55 + .45 * (.5 + .5 * Math.sin(now * sp[i] + ph[i])) * (.8 + .2 * Math.sin(now * 3.1 * sp[i] + ph[i] * 3));
