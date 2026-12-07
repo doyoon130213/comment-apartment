@@ -11,7 +11,7 @@ const wrapPi = a => Math.atan2(Math.sin(a), Math.cos(a));
 export const EYE = .34;          // 한 층(0.6) 기준 사람 눈높이
 const RAD = .13, SPEED = 1.45, RUN = 2.4;
 
-export function createStreet({ canvas, complex, places, G, L }){
+export function createStreet({ canvas, complex, places, G, L, scene }){
   const cam = new THREE.PerspectiveCamera(80, 1, .03, 300);
   const S = { on: false, x: L.x, z: L.z, yaw: Math.PI, pitch: 8 * deg, fov: 80, f: 0, s: 0, bob: 0, t0: 0, last: 0, moved: true, turn: null };
   const num = v => typeof v === 'number' && Number.isFinite(v);
@@ -86,6 +86,8 @@ export function createStreet({ canvas, complex, places, G, L }){
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
   canvas.addEventListener('wheel', e => { if (!S.on) return; S.fov = clamp(S.fov * (1 + Math.sign(e.deltaY) * .08), 34, 96); S.moved = true; e.preventDefault(); }, { passive: false });
 
+  let coinG = null, coinGeo = null, coinMat = null, coinP = null, coinCb = null;
+  function coinSync(){ if (!coinG) return; coinG.visible = S.on; coinG.children.forEach(m => { m.visible = !(coinP && coinP(m.userData.i)); if (m.visible) m.userData.busy = false; }); }
   const api = {
     cam,
     get on(){ return S.on; },
@@ -93,9 +95,9 @@ export function createStreet({ canvas, complex, places, G, L }){
       S.on = true; S.f = S.s = 0; S.fov = baseFov(); S.turn = null;
       const q = pose || frontOf(0);
       [S.x, S.z] = nearestFree(q.x, q.z); S.yaw = q.yaw ?? Math.PI; S.pitch = q.pitch ?? 10 * deg;
-      S.last = 0; S.moved = true; place(now);
+      S.last = 0; S.moved = true; place(now); coinSync();
     },
-    exit(){ S.on = false; S.f = S.s = 0; ptrs.clear(); pinch = null; },
+    exit(){ S.on = false; if (coinG) coinG.visible = false; S.f = S.s = 0; ptrs.clear(); pinch = null; },
     frontOf,
     pose: () => ({ x: S.x, z: S.z, yaw: S.yaw, pitch: S.pitch }),
     az: () => wrapPi(S.yaw + Math.PI),   // 카메라 쪽 방향 (구름·캐릭터가 이쪽을 봐요)
@@ -116,8 +118,44 @@ export function createStreet({ canvas, complex, places, G, L }){
       });
       return best ? best.p : null;
     },
+    // 🪙 바닥 동전 (spots = [[u, v] 0~1] · picked(i) · onPick(i) → 가까이 가거나 누르면 주워요)
+    setCoins(spots, picked, onPick){
+      if (!scene) return;
+      if (!coinG) {
+        coinG = new THREE.Group(); coinG.visible = false; scene.add(coinG);
+        coinGeo = new THREE.CylinderGeometry(.07, .07, .016, 18); coinGeo.rotateX(Math.PI / 2);
+        coinMat = new THREE.MeshStandardMaterial({ color: 0xffc061, emissive: 0xff9a3c, emissiveIntensity: .55, metalness: .3, roughness: .35 });
+      }
+      coinG.clear(); coinP = picked; coinCb = onPick;
+      spots.forEach(([u, v], i) => {
+        const [x, z] = nearestFree(L.x + (u * 2 - 1) * (H - .5), L.z + (v * 2 - 1) * (H - .5));
+        const m = new THREE.Mesh(coinGeo, coinMat); m.position.set(x, .1, z); m.userData.i = i; coinG.add(m);
+      });
+      coinSync();
+    },
+    coinSync,
+    coinList: () => (coinG ? coinG.children.map(m => ({ i: m.userData.i, x: +m.position.x.toFixed(2), z: +m.position.z.toFixed(2), on: m.visible })) : []),
+    // 누른 곳에 동전이 있으면 그 번호
+    coinAt(x, y){
+      if (!coinG || !coinG.visible) return -1;
+      const r = new THREE.Raycaster(); r.setFromCamera(new THREE.Vector2(x / window.innerWidth * 2 - 1, -(y / window.innerHeight) * 2 + 1), cam);
+      const live = coinG.children.filter(m => m.visible);
+      const hit = r.intersectObjects(live, false)[0];
+      if (hit && hit.distance < 7) return hit.object.userData.i;
+      // 손가락이 조금 빗나가도: 화면에서 가까운 동전 (멀지 않은 것만)
+      let best = -1, bd = 42;
+      live.forEach(m => { const p = m.position.clone().project(cam); if (p.z > 1) return; const sx = (p.x + 1) / 2 * window.innerWidth, sy = (1 - p.y) / 2 * window.innerHeight, d = Math.hypot(sx - x, sy - y); if (d < bd && m.position.distanceTo(cam.position) < 5) { bd = d; best = m.userData.i; } });
+      return best;
+    },
     tick(now){
       if (!S.on) return false;
+      if (coinG && coinG.children.length) {   // 빙글빙글 + 가까이 가면 줍기
+        coinG.children.forEach((m, k) => {
+          if (!m.visible) return;
+          m.rotation.y = now * 2.4 + k; m.position.y = .1 + Math.sin(now * 3 + k) * .02;
+          if (Math.hypot(m.position.x - S.x, m.position.z - S.z) < .4 && coinCb && !m.userData.busy) { m.userData.busy = true; coinCb(m.userData.i); }
+        });
+      }
       const dt = S.last ? Math.min(.1, now - S.last) : 0; S.last = now;
       let act = S.moved; S.moved = false;
       if (S.turn) {
@@ -140,7 +178,7 @@ export function createStreet({ canvas, complex, places, G, L }){
         S.bob += dt * 11 * Math.min(1, m); act = true;
       }
       if (act) place(now);
-      return act;
+      return act || !!(coinG && coinG.visible && coinG.children.some(m => m.visible));
     }
   };
   return api;

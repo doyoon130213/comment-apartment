@@ -2,6 +2,7 @@
 //   schema.sql       ← 금지어 js/chat-rules.js · 꾸미기 목록 js/room-style.js
 //   002_accounts.sql ← 닉네임 규칙·캐릭터 js/account-rules.js
 //   003_coins.sql    ← 코인 규칙 js/coin-rules.js · 아이템·가격·집 단계 js/room-items.js
+//   004_economy.sql  ← 경제 규칙 js/econ-rules.js (일거리 · 장터 · 오락실)
 // 사용법: npm run sql   → 그다음 Supabase SQL 창에 바뀐 파일을 통째로 다시 붙여넣기 (순서 schema → 002 → 003 · 글·방·계정·코인 기록은 안 지워져요)
 //         npm run sql -- --check   → 바꿀 게 있는지만 확인 (테스트에서 써요)
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -11,6 +12,7 @@ import { CHAT, NORM, PAT, KIND_ORDER, EXCEPT, ruleList } from '../js/chat-rules.
 import { ROOM_KEYS, ROOM_ENUMS, PROP_IDS, MAX_PROPS, SPAN, ROOM_V } from '../js/room-style.js';
 import { ACCOUNT, ANIMAL_IDS, AVATAR_COLORS, REPORT_REASONS, NICK_WORDS, NICK_BAD } from '../js/account-rules.js';
 import { COIN } from '../js/coin-rules.js';
+import { ECON } from '../js/econ-rules.js';
 import { SHOP, HOUSE, MAX_LV, SPACE_IDS, spaceBox, ROOM2_KEYS, ROOM2_ENUMS, ROOM2_V, ROOM2_MAXLEN, ITEM_IDS, ITEM_COLORS, BASE_IDS, BASE_MAX } from '../js/room-items.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -233,10 +235,37 @@ ${enums}
 end $f$;`;
 }
 
+/* ---------- 경제 (004) ---------- */
+function econBlock(){
+  const E = ECON, A = E.arcade, M = E.market;
+  const conf = { visit_coin: E.visit.coin, visit_max: E.visit.max, like_give: E.like.give, like_get: E.like.get, like_max_give: E.like.maxGive, like_max_get: E.like.maxGet,
+    rent_base: E.rent.base, rent_per_lv: E.rent.perLv, pickup_n: E.pickup.n, pickup_coin: E.pickup.coin, sell_pct: E.sell, quests_per_day: E.questsPerDay,
+    market_min: M.min, market_max: M.max, market_fee: M.fee, market_list: M.maxList, market_days: M.days, market_buys: M.buysPerDay,
+    arcade_on: A.on ? 1 : 0, arcade_min: A.minBet, arcade_max: A.maxBet, arcade_day: A.dayBet, arcade_plays: A.dayPlays };
+  const quests = Object.fromEntries(E.quests.map(q => [q.id, { kind: q.kind, n: q.n, coin: q.coin }]));
+  const games = { coin: { pay: E.games.coin.pay }, slot: { table: E.games.slot.table, icons: E.games.slot.icons }, wheel: { slots: E.games.wheel.slots } };
+  return `-- 경제 숫자 규칙 (js/econ-rules.js ECON)
+create or replace function public.econ_conf(k text) returns int language sql immutable as $f$
+  select (${q(JSON.stringify(conf))}::jsonb ->> k)::int
+$f$;
+-- 오늘의 일거리 (순서 그대로 · 받은 일거리 비트도 이 순서)
+create or replace function public.econ_quest_ids() returns text[] language sql immutable as $f$
+  select ${tarr(E.quests.map(x => x.id))}
+$f$;
+create or replace function public.econ_quest(id text) returns jsonb language sql immutable as $f$
+  select ${q(JSON.stringify(quests))}::jsonb -> id
+$f$;
+-- 🎰 오락실 게임 (동전 배율 · 슬롯 표[1000번 중, 배%, 종류] · 룰렛 칸 배%)
+create or replace function public.econ_game(g text) returns jsonb language sql immutable as $f$
+  select ${q(JSON.stringify(games))}::jsonb -> g
+$f$;`;
+}
+
 const FILES = {
   'schema.sql': { chat: chatBlock, room: roomBlock, words: wordsBlock },
   '002_accounts.sql': { account: accountBlock },
-  '003_coins.sql': { coins: coinsBlock, items: itemsBlock, room2: room2Block }
+  '003_coins.sql': { coins: coinsBlock, items: itemsBlock, room2: room2Block },
+  '004_economy.sql': { econ: econBlock }
 };
 const check = process.argv.includes('--check');
 let bad = 0;

@@ -12,7 +12,7 @@ import { sfx } from './sfx.js';
 export const GAME_NAMES = { parcel: ['📦', '택배 배달'], recycle: ['♻️', '분리수거'], cats: ['🐈', '길고양이 찾기'] };
 const MEDAL = ['🥇', '🥈', '🥉'];
 
-// hooks: { handle() 인증한 내 아이디 | null · account() 내 계정 | null · openDecor() · openModel() · openGames() · openLogin(msg) · isBlocked(pid) }
+// hooks: { handle() 인증한 내 아이디 | null · account() 내 계정 | null · openDecor() · openModel() · openGames() · openLogin(msg) · isBlocked(pid) · econLine() 💰 경제 버튼 줄 }
 export function createCoins({ net, hooks }){
   let st = null;            // 마지막 지갑 { ok, coins, total, today, cap, attend{ done, streak, next }, bag, house{ handle, lv } }
   let ready = false;        // 코인 서버가 있어요 (003_coins.sql)
@@ -102,6 +102,7 @@ export function createCoins({ net, hooks }){
       (a.done ? '<div class="wrow ok">📅 오늘 출석했어요 · 연속 <b>' + (a.streak || 1) + '일</b></div>'
         : '<button class="btn primary big2" data-act="attend">📅 출석하고 <b>+' + (a.next || COIN.attend) + '🪙</b> 받기</button>') +
       house +
+      (hooks.econLine ? hooks.econLine() : '') +
       '<div class="wbtns"><button class="btn" data-act="coinGames">🎮 미니게임으로 벌기</button><button class="btn" data-act="ranks">🏆 랭킹</button></div>' +
       '<p class="muted small center">코인은 게임 안에서만 써요 · 진짜 돈으로 사거나 바꿀 수 없어요</p>' +
       '<button class="btn ghost" data-close>닫기</button>';

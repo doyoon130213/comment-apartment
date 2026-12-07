@@ -17,8 +17,9 @@
    · 🪙 코인 · 상점 · 집 넓히기 · 랭킹 = 003_coins.sql (없으면 coinStatus 가 'missing' → 코인 화면을 숨겨요) */
 import { checkChat, oneLine, CHAT } from '../chat-rules.js';
 import { checkRoom } from '../room-style.js';
-import { checkAny, missing as bagMissing, shopInfo, HOUSE, MAX_LV, demoHouse, DEMO_BAG } from '../room-items.js';
+import { checkAny, missing as bagMissing, shopInfo, SHOP, HOUSE, MAX_LV, demoHouse, DEMO_BAG } from '../room-items.js';
 import { COIN, coinsFor, attendCoins } from '../coin-rules.js';
+import { ECON, questsOf, marketRange, marketNet, sellPrice, rentOf } from '../econ-rules.js';
 import { cleanSave, mergeSave } from '../save-data.js';
 import { ACCOUNT, acctEmail, checkNick, checkPw, nickKey, nickTrim, avatarOk, ANIMAL_IDS, AVATAR_COLORS, REPORT_REASONS } from '../account-rules.js';
 
@@ -204,6 +205,29 @@ function createReal(url, anonKey, { demoOn, emailDomain }){
     saveHouse: (h, data) => rpc('save_house', { p_handle: hNorm(h), p_data: data }, 'acct'),
     ranks: (g, week = true) => rpc('ranks', { p_game: g, p_week: !!week }, false),
     async houseLevels(){ const r = await rpc('house_levels', {}, false); return r && !r.err ? r : {}; },
+    /* ---------- 💰 경제 · 🏪 장터 · 🎰 오락실 (004_economy.sql · 없으면 econStatus 가 'missing' → 그 화면을 숨겨요) ---------- */
+    async econStatus(){
+      const r = await rpc('econ_status', {}, 'acct');
+      if (r && r.err === 'net' && /econ_status|function|schema cache/i.test(r.detail || '')) return { ok: false, err: 'missing' };
+      return r;
+    },
+    visitRoom: h => rpc('visit_room', { p_handle: hNorm(h) }, 'acct'),
+    likeRoom: h => rpc('like_room', { p_handle: hNorm(h) }, 'acct'),
+    roomLikes: h => rpc('room_likes_of', { p_handle: hNorm(h) }, false),
+    rent: () => rpc('collect_rent', {}, 'acct'),
+    pickCoin: i => rpc('pick_coin', { p_i: i | 0 }, 'acct'),
+    questClaim: id => rpc('quest_claim', { p_id: String(id) }, 'acct'),
+    sell: k => rpc('sell_item', { p_item: k }, 'acct'),
+    market: {
+      browse: k => rpc('market_browse', { p_item: k || null }, false),
+      mine: () => rpc('market_mine', {}, 'acct'),
+      list: (k, price) => rpc('market_list', { p_item: k, p_price: Math.round(+price || 0) }, 'acct'),
+      cancel: id => rpc('market_cancel', { p_id: id }, 'acct'),
+      buy: id => rpc('market_buy', { p_id: id }, 'acct')
+    },
+    arcade: (g, bet, pick) => rpc('arcade_play', { p_game: g, p_bet: Math.round(+bet || 0), p_pick: pick || null }, 'acct'),
+    arcadeSet: () => rpc('arcade_set', {}, false),
+    adminArcade: (o = {}) => rpc('admin_arcade', { p_on: o.on ?? null, p_min: o.min ?? null, p_max: o.max ?? null, p_day: o.day ?? null, p_plays: o.plays ?? null }, 'acct'),
     resetRoom: h => rpc('reset_room', { p_handle: hNorm(h) }, W()),
     /* ---------- 💬 동네 수다 ---------- */
     async messages(){ const d = await select(c => c.from('chat_messages').select('id,handle,body,created_at' + (v2 ? ',nick,pid' : '')).order('id', { ascending: false }).limit(100)); return d ? d.reverse() : null; },
@@ -445,6 +469,45 @@ function createMock({ qs, residents }){
     if (w.day !== kday()) { w.day = kday(); w.today = 0; w.runs = 0; }
     return w;
   };
+  /* ---------- 💰 가짜 경제 (오늘 한 것은 지갑 안 w.ec · 004 econ_day 흉내) ---------- */
+  const ec = w => {
+    if (!w.ec || w.ec.day !== kday()) w.ec = { day: kday(), visits: 0, vset: [], gave: 0, got: 0, liked: [], picks: 0, rent: false, claimed: 0, bet: 0, plays: 0, buys: 0, runs: {} };
+    return w.ec;
+  };
+  const qCount = (w, kind) => {
+    const e = ec(w);
+    if (kind.startsWith('run:')) { const g = kind.slice(4); return g === 'any' ? Object.values(e.runs).reduce((s, n) => s + n, 0) : e.runs[g] || 0; }
+    if (kind === 'visit') return e.visits;
+    if (kind === 'like') return e.gave;
+    if (kind === 'pick') { let n = 0, b = e.picks; while (b) { n += b & 1; b >>= 1; } return n; }
+    if (kind === 'attend') return w.attend === kday() ? 1 : 0;
+    return 0;
+  };
+  const myLv = () => { const h = myHandle(); return h ? houses[h] || 1 : 0; };
+  const usedIn = (k) => {
+    const h = myHandle(), d = h && S.rooms.get(h);
+    if (!d || d.v !== 2) return 0;
+    if (k.includes(':')) { const [kind, val] = k.split(':'); return (kind === 'paper' && (d.paper === val || d.paper2 === val)) || (kind === 'floor' && (d.floor === val || d.floor2 === val)) || ((kind === 'rug' || kind === 'view') && d[kind] === val) ? 1 : 0; }
+    return (d.items || []).filter(p => p.k === k).length;
+  };
+  const bagFree = (w, k) => Math.max(0, (w.bag[k] || 0) - usedIn(k));
+  const LIKES = SS.get('likes', {});
+  const likeBase = h => { let x = 0; for (const ch of h) x = (x * 31 + ch.charCodeAt(0)) >>> 0; return x % 23; };
+  const arc = SS.get('arcade', null) || { on: !flags.has('arcadeoff'), min: ECON.arcade.minBet, max: ECON.arcade.maxBet, day: ECON.arcade.dayBet, plays: ECON.arcade.dayPlays };
+  const arcLog = [];
+  // 장터: 가짜 이웃이 올려 둔 물건 (처음 한 번)
+  const MK = SS.get('market', null) || (() => {
+    const paid = SHOP.filter(s => s.price > 0), out = [];
+    FAKE.slice(0, 8).forEach((f, i) => {
+      for (let j = 0; j < 1 + (i % 2); j++) {
+        const s = paid[(i * 7 + j * 13 + 3) % paid.length], [lo, hi] = marketRange(s.price);
+        out.push({ id: 500 + out.length, seller: f.pid, owner: f.pid, item: s.key, price: Math.round(lo + (hi - lo) * (((i * 37 + j * 11) % 10) / 10)), at: now0 - (i + 1) * 3600e3, ends: now0 + (2 * 86400e3 - i * 3600e3) });
+      }
+    });
+    return out;
+  })();
+  let mkId = MK.reduce((m, x) => Math.max(m, x.id), 600);
+  SS.set('market', MK);
   // 가짜 이웃 점수 (게임마다 · 날마다 같아요)
   const fakeScore = (f, g, week) => {
     let h = 0; for (const ch of f.pid + g + (week ? kweek() : 'all')) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
@@ -828,6 +891,7 @@ function createMock({ qs, residents }){
       if (score > g.cap) return { ok: false, err: 'score' };
       if (!flags.has('fast') && sec < g.minSec) return { ok: false, err: 'time' };
       const w = wal(a), got = coinsFor(r.g, score, COIN.perDay - w.today);
+      ec(w).runs[r.g] = (ec(w).runs[r.g] || 0) + 1;
       w.coins += got; w.total += got; w.today += got;
       const wk = kweek(), sc = w.scores, kW = r.g + '|' + wk, kA = r.g + '|all';
       const nw = score > 0 && score > (sc[kW] || 0), na = score > 0 && score > (sc[kA] || 0);
@@ -867,6 +931,184 @@ function createMock({ qs, residents }){
     },
     ranks: async (g, week = true) => (COIN.games[g] ? later(180, { ok: true, game: g, week: !!week, list: rankRows(g, week).slice(0, 20), me: (rankRows(g, week).find(x => x.me) || null) && (({ rank, score }) => ({ rank, score }))(rankRows(g, week).find(x => x.me)) }) : { ok: false, err: 'game' }),
     houseLevels: async () => later(60, Object.fromEntries(Object.entries(houses).filter(([, lv]) => lv >= 2))),
+    /* ---------- 💰 경제 · 🏪 장터 · 🎰 오락실 (가짜 · 004_economy.sql 흉내) ---------- */
+    async econStatus(){
+      if (v1) return { ok: false, err: 'missing' };
+      const a = A(); if (!a) return { ok: false, err: 'login', arcade: { ...arc } };
+      if (mySusp()) return { ok: false, err: 'suspended' };
+      const w = wal(a), e = ec(w), lv = myLv(), ids = ECON.quests.map(q => q.id);
+      const quests = questsOf(kday()).map(q => ({ id: q.id, n: Math.min(qCount(w, q.kind), q.n), need: q.n, coin: q.coin, claimed: !!((e.claimed >> ids.indexOf(q.id)) & 1) }));
+      return later(110, { ok: true, day: kday(), visits: { n: e.visits, max: ECON.visit.max, coin: ECON.visit.coin }, likes: { gave: e.gave, max: ECON.like.maxGive, got: e.got },
+        picks: e.picks, pick_n: ECON.pickup.n, pick_coin: ECON.pickup.coin, rent: { done: e.rent, coin: rentOf(lv) }, quests,
+        arcade: { ...arc, used: e.bet, plays_used: e.plays }, market: { buys: e.buys, max: ECON.market.buysPerDay } });
+    },
+    async visitRoom(h){
+      const a = A(); if (!a) return { ok: false, err: 'login' };
+      h = hNorm(h); if (!/^[a-z0-9._]{1,30}$/.test(h)) return { ok: false, err: 'handle' };
+      if (myHandle() === h) return { ok: false, err: 'mine' };
+      const w = wal(a), e = ec(w);
+      if (e.visits >= ECON.visit.max) return { ok: false, err: 'max' };
+      if (e.vset.includes(h)) return { ok: false, err: 'done' };
+      e.vset.push(h); e.visits++; w.coins += ECON.visit.coin; w.total += ECON.visit.coin; saveW();
+      return later(120, { ok: true, got: ECON.visit.coin, coins: w.coins, n: e.visits });
+    },
+    async likeRoom(h){
+      const a = A(); if (!a) return { ok: false, err: 'login' };
+      h = hNorm(h); if (!/^[a-z0-9._]{1,30}$/.test(h)) return { ok: false, err: 'handle' };
+      if (myHandle() === h) return { ok: false, err: 'mine' };
+      const w = wal(a), e = ec(w);
+      if (e.liked.includes(h)) return { ok: false, err: 'done' };
+      e.liked.push(h); LIKES[h] = (LIKES[h] || 0) + 1; SS.set('likes', LIKES);
+      let got = 0;
+      if (e.gave < ECON.like.maxGive) { e.gave++; got = ECON.like.give; w.coins += got; w.total += got; }
+      saveW();
+      return later(160, { ok: true, got, coins: w.coins, likes: likeBase(h) + (LIKES[h] || 0) });
+    },
+    async roomLikes(h){
+      h = hNorm(h); const a = A();
+      return later(70, { ok: true, likes: likeBase(h) + (LIKES[h] || 0), mine: !!(a && ec(wal(a)).liked.includes(h)) });
+    },
+    async rent(){
+      const a = A(); if (!a) return { ok: false, err: 'login' };
+      const w = wal(a), e = ec(w);
+      if (e.rent) return { ok: false, err: 'done' };
+      const lv = myLv(), got = rentOf(lv);
+      e.rent = true; w.coins += got; w.total += got; saveW();
+      return later(200, { ok: true, got, coins: w.coins, lv });
+    },
+    async pickCoin(i){
+      const a = A(); if (!a) return { ok: false, err: 'login' };
+      i = i | 0; if (i < 0 || i >= ECON.pickup.n) return { ok: false, err: 'coin' };
+      const w = wal(a), e = ec(w);
+      if ((e.picks >> i) & 1) return { ok: false, err: 'done' };
+      e.picks |= 1 << i; w.coins += ECON.pickup.coin; w.total += ECON.pickup.coin; saveW();
+      return later(120, { ok: true, got: ECON.pickup.coin, coins: w.coins, picks: e.picks });
+    },
+    async questClaim(id){
+      const a = A(); if (!a) return { ok: false, err: 'login' };
+      const q = ECON.quests.find(x => x.id === id);
+      if (!q || !questsOf(kday()).some(x => x.id === id)) return { ok: false, err: 'quest' };
+      const w = wal(a), e = ec(w), i = ECON.quests.indexOf(q);
+      if ((e.claimed >> i) & 1) return { ok: false, err: 'done' };
+      if (qCount(w, q.kind) < q.n) return { ok: false, err: 'todo' };
+      e.claimed |= 1 << i; w.coins += q.coin; w.total += q.coin; saveW();
+      return later(200, { ok: true, got: q.coin, coins: w.coins });
+    },
+    async sell(k){
+      const a = A(); if (!a) return { ok: false, err: 'login' };
+      const s = shopInfo(k); if (!s) return { ok: false, err: 'item' };
+      const w = wal(a);
+      if (bagFree(w, k) < 1) return { ok: false, err: 'used' };
+      w.bag[k]--; if (w.bag[k] <= 0) delete w.bag[k];
+      const got = sellPrice(s.price); w.coins += got; w.total += got; saveW();
+      return later(200, { ok: true, got, coins: w.coins, n: w.bag[k] || 0 });
+    },
+    market: {
+      async browse(k){
+        const a = A(), now = Date.now();
+        const list = MK.filter(m => !m.sold && !m.back && m.ends > now && (!k || m.item === k)).map(m => {
+          const f = m.seller === 'me' ? (a || null) : FAKE.find(x => x.pid === m.seller);
+          if (!f || f.flagged || f.suspended) return null;
+          return { id: m.id, item: m.item, price: m.price, ends: iso(m.ends), nick: f.nick, animal: f.animal, color: f.color, pid: f.pid, v: !!f.handle, mine: !!a && m.seller === 'me' && m.owner === a.pid };
+        }).filter(Boolean).sort((x, y) => x.price - y.price).slice(0, 60);
+        return later(160, { ok: true, list });
+      },
+      async mine(){
+        const a = A(); if (!a) return { ok: false, err: 'login' };
+        const w = wal(a), now = Date.now(); let returned = 0;
+        MK.filter(m => m.owner === a.pid).forEach(m => {
+          // 화면 확인용: 올리고 40초 지나면 가짜 이웃이 사 가요
+          if (!m.sold && !m.back && now - m.at > 40e3 && m.ends > now) { m.sold = true; w.coins += marketNet(m.price); w.total += marketNet(m.price); }
+          if (!m.sold && !m.back && m.ends <= now && (w.bag[m.item] || 0) < (shopInfo(m.item) || { cap: 1 }).cap) { w.bag[m.item] = (w.bag[m.item] || 0) + 1; m.back = true; returned++; }
+        });
+        saveW(); SS.set('market', MK);
+        const mine = MK.filter(m => m.owner === a.pid).sort((x, y) => y.at - x.at).slice(0, 20);
+        return later(150, { ok: true, returned, open: mine.filter(m => !m.sold && !m.back).length,
+          list: mine.map(m => ({ id: m.id, item: m.item, price: m.price, ends: iso(m.ends), sold: !!m.sold, back: !!m.back, net: marketNet(m.price) })) });
+      },
+      async list(k, price){
+        const a = A(); if (!a) return { ok: false, err: 'login' };
+        const s = shopInfo(k); if (!s) return { ok: false, err: 'item' };
+        const [lo, hi] = marketRange(s.price); price = Math.round(+price || 0);
+        if (price < lo || price > hi) return { ok: false, err: 'price', min: lo, max: hi };
+        const w = wal(a);
+        if (MK.filter(m => m.owner === a.pid && !m.sold && !m.back).length >= ECON.market.maxList) return { ok: false, err: 'full' };
+        if (bagFree(w, k) < 1) return { ok: false, err: 'used' };
+        w.bag[k]--; if (w.bag[k] <= 0) delete w.bag[k];
+        const m = { id: ++mkId, seller: 'me', owner: a.pid, item: k, price, at: Date.now(), ends: Date.now() + ECON.market.days * 86400e3 };
+        MK.push(m); saveW(); SS.set('market', MK);
+        return later(220, { ok: true, id: m.id });
+      },
+      async cancel(id){
+        const a = A(); if (!a) return { ok: false, err: 'login' };
+        const m = MK.find(x => x.id === id && x.owner === a.pid); if (!m) return { ok: false, err: 'gone' };
+        if (m.sold || m.back) return { ok: false, err: 'sold' };
+        const w = wal(a);
+        if ((w.bag[m.item] || 0) >= (shopInfo(m.item) || { cap: 1 }).cap) return { ok: false, err: 'cap' };
+        w.bag[m.item] = (w.bag[m.item] || 0) + 1; m.back = true; saveW(); SS.set('market', MK);
+        return later(180, { ok: true });
+      },
+      async buy(id){
+        const a = A(); if (!a) return { ok: false, err: 'login' };
+        const m = MK.find(x => x.id === id);
+        if (!m || m.back || m.ends <= Date.now()) return { ok: false, err: 'gone' };
+        if (m.sold) return { ok: false, err: 'sold' };
+        if (m.owner === a.pid) return { ok: false, err: 'mine' };
+        const f = FAKE.find(x => x.pid === m.seller); if (!f || f.flagged || f.suspended) return { ok: false, err: 'gone' };
+        const w = wal(a), e = ec(w), have = w.bag[m.item] || 0;
+        if (e.buys >= ECON.market.buysPerDay) return { ok: false, err: 'max' };
+        if (have >= (shopInfo(m.item) || { cap: 1 }).cap) return { ok: false, err: 'cap' };
+        if (w.coins < m.price) return { ok: false, err: 'coins', coins: w.coins };
+        w.coins -= m.price; w.bag[m.item] = have + 1; m.sold = true; e.buys++; saveW(); SS.set('market', MK);
+        return later(260, { ok: true, coins: w.coins, item: m.item, n: have + 1 });
+      }
+    },
+    async arcade(g, bet, pick){
+      const a = A(); if (!a) return { ok: false, err: 'login' };
+      if (!arc.on) return { ok: false, err: 'off' };
+      const G = ECON.games[g]; if (!G) return { ok: false, err: 'game' };
+      bet = Math.round(+bet || 0);
+      if (bet < arc.min || bet > arc.max) return { ok: false, err: 'bet', min: arc.min, max: arc.max };
+      const w = wal(a), e = ec(w);
+      if (e.plays >= arc.plays) return { ok: false, err: 'plays' };
+      if (e.bet + bet > arc.day) return { ok: false, err: 'day', left: Math.max(0, arc.day - e.bet) };
+      if (w.coins < bet) return { ok: false, err: 'coins', coins: w.coins };
+      const r = Math.random(), ri = n => Math.floor(Math.random() * n);
+      let win = 0, result;
+      if (g === 'coin') {
+        if (pick !== 'h' && pick !== 't') return { ok: false, err: 'pick' };
+        const side = r < .5 ? 'h' : 't';
+        if (side === pick) win = Math.floor(bet * G.pay / 100);
+        result = { side, pick };
+      } else if (g === 'slot') {
+        const ic = G.icons, k = Math.floor(r * 1000); let cum = 0, kind = 'lose', pay = 0;
+        for (const [n, p, kd] of G.table) { cum += n; if (k < cum) { kind = kd; pay = p; break; } }
+        let reels;
+        if (kind === 'jack') reels = [ic[0], ic[0], ic[0]];
+        else if (kind === 'three') { const x = ic[1 + ri(ic.length - 1)]; reels = [x, x, x]; }
+        else if (kind === 'two') { const x = ic[ri(ic.length)]; let y; do y = ic[ri(ic.length)]; while (y === x); reels = [x, x, x]; reels[ri(3)] = y; }
+        else { const x = ic[ri(ic.length)]; let y, z; do y = ic[ri(ic.length)]; while (y === x); do z = ic[ri(ic.length)]; while (z === x || z === y); reels = [x, y, z]; }
+        win = Math.floor(bet * pay / 100); result = { reels, kind };
+      } else {
+        const k = Math.floor(r * G.slots.length); win = Math.floor(bet * G.slots[k] / 100); result = { slot: k };
+      }
+      w.coins += win - bet; w.total += Math.max(0, win - bet); e.bet += bet; e.plays++; saveW();
+      arcLog.push({ pid: a.pid, bet, win });
+      return later(120, { ok: true, game: g, bet, win, coins: w.coins, result, used: e.bet, plays: e.plays });
+    },
+    arcadeSet: async () => later(60, { ...arc }),
+    async adminArcade(o = {}){
+      if (!isAdmin()) return { ok: false, err: 'admin' };
+      const cl = (v, lo, hi) => Math.min(hi, Math.max(lo, v | 0));
+      if (o.on != null) arc.on = !!o.on;
+      if (o.min != null) arc.min = cl(o.min, 1, 1000);
+      if (o.max != null) arc.max = cl(o.max, 1, 1000);
+      if (o.day != null) arc.day = cl(o.day, 0, 100000);
+      if (o.plays != null) arc.plays = cl(o.plays, 0, 1000);
+      arc.max = Math.max(arc.max, arc.min); SS.set('arcade', arc);
+      const today = { plays: arcLog.length + 37, bet: arcLog.reduce((s, x) => s + x.bet, 0) + 640, win: arcLog.reduce((s, x) => s + x.win, 0) + 571, people: new Set(arcLog.map(x => x.pid)).size + 9 };
+      return later(200, { ok: true, set: { ...arc }, today });
+    },
     client: async () => null,
     onAuth(cb){ authL.add(cb); setTimeout(() => { if (authL.has(cb)) cb('INITIAL_SESSION', authUser()); }, 0); return () => authL.delete(cb); },
     async saveSync(data){

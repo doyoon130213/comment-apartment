@@ -564,6 +564,53 @@ body.decor #rmLive,body.look #rmLive{display:none!important}
 .rknick{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}.rknick i{font-style:normal;font-size:.8em}.rknick em{font-size:12px;margin-left:4px}
 .rks{font-size:17px;font-weight:900;color:var(--gold);font-variant-numeric:tabular-nums}.rks small{font-size:11px;color:var(--pale);margin-left:2px}
 .rkgap{text-align:center;color:var(--pale)}
+/* 💰 경제 (js/game/econ.js) — 오늘 벌기 · 장터 · 오락실 · 👍 */
+.ebtns{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin:8px 0}
+.ebtns .btn{min-height:48px;margin:0;padding:0 6px;font-size:14px;position:relative}
+.edot{position:absolute;top:6px;right:8px;width:9px;height:9px;border-radius:50%;background:var(--orange)}
+.esec{margin:14px 2px 4px;font-size:13px;font-weight:900;color:var(--gold)}
+.erow{display:flex;align-items:center;gap:10px;padding:8px 10px;margin:5px 0;border-radius:14px;background:rgba(255,255,255,.05)}
+.erow .ee{font-size:24px;width:30px;text-align:center;flex:none}
+.erow .et{flex:1;min-width:0}.erow .et b{display:block;font-size:15px}.erow .et small{display:block;font-size:12px;color:var(--pale);line-height:1.35}
+.erow .er{display:flex;align-items:center;gap:6px;flex:none}
+.erow .btn,.mkrow .btn{width:auto;min-height:40px;margin:0;padding:0 12px;font-size:13px}
+.epr{font-size:15px;font-weight:900;color:var(--gold);font-variant-numeric:tabular-nums}
+.eok{font-size:13px;font-weight:900;color:#9fd8b8}
+.mkbody{min-height:140px;margin:6px 0}
+.mkrow{display:flex;align-items:center;gap:10px;padding:8px 10px;margin:5px 0;border-radius:14px;background:rgba(255,255,255,.05)}
+.mkrow.open{background:rgba(255,192,97,.12);border:1.5px solid rgba(255,192,97,.45);align-items:flex-start}
+.mke{font-size:28px;width:34px;text-align:center;flex:none}
+.mkt{flex:1;min-width:0}.mkt b{display:block;font-size:15px}.mkt small{display:block;font-size:12px;color:var(--pale);line-height:1.4}
+.mkt small svg{display:inline-block;vertical-align:-4px;width:18px;height:18px}.mkt em{font-style:normal;color:var(--orange);font-weight:900}
+.mkr{flex:none}.mkme{font-size:12px;color:var(--pale)}
+.mkr2{display:flex;flex-direction:column;gap:4px;flex:none}
+.mkprice{display:flex;align-items:center;gap:8px;margin:6px 0 2px}.mkprice input{flex:1;accent-color:#ffc061;height:32px}
+.mkprice b{min-width:64px;text-align:right;font-size:17px;color:var(--gold);font-variant-numeric:tabular-nums}
+.mkbtns{display:flex;gap:6px;margin-top:6px}
+.astage{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:170px;margin:8px 0 4px;border-radius:20px;background:radial-gradient(circle at 50% 40%,rgba(255,192,97,.22),rgba(20,26,64,.2) 70%);border:1.5px solid rgba(255,192,97,.35)}
+.acoin{width:96px;height:96px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:54px;background:radial-gradient(circle at 35% 30%,#ffe3a6,#ffc061 55%,#e07f63);box-shadow:0 8px 22px rgba(20,26,64,.5)}
+.acoin.aroll{animation:aflip .22s linear infinite}
+@keyframes aflip{0%{transform:scaleX(1)}50%{transform:scaleX(.08)}100%{transform:scaleX(1)}}
+.apick{display:flex;gap:8px;margin-top:12px}.apick .dch{min-width:92px}
+.aslot{display:flex;gap:8px}
+.aslot .areel{width:72px;height:84px;display:flex;align-items:center;justify-content:center;font-size:46px;border-radius:14px;background:#f1e7d8;box-shadow:inset 0 -6px 0 #e0d2bf,0 6px 16px rgba(20,26,64,.5)}
+.aslot.aroll .areel{filter:blur(.6px)}
+.awheel{position:relative;width:180px;height:180px}
+.wdisc{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from -22.5deg,#e07f63 0 45deg,#6b4580 45deg 90deg,#e07f63 90deg 135deg,#6b4580 135deg 180deg,#e07f63 180deg 225deg,#6b4580 225deg 270deg,#e07f63 270deg 315deg,#6b4580 315deg 360deg);border:4px solid #ffc061;box-shadow:0 8px 22px rgba(20,26,64,.5)}
+.wseg{position:absolute;left:50%;top:0;width:0;height:50%;transform-origin:50% 100%}
+.wseg b{position:absolute;top:12px;left:-24px;width:48px;text-align:center;font-size:14px;font-weight:900;color:#fff;text-shadow:0 1px 3px rgba(20,26,64,.8)}
+.wptr{position:absolute;top:-14px;left:50%;transform:translateX(-50%);font-style:normal;font-size:24px;color:#ffc061;text-shadow:0 2px 6px rgba(20,26,64,.8)}
+.ares{text-align:center;margin:6px 0;font-size:22px;font-weight:900;color:var(--pale)}.ares.win{color:var(--gold)}.ares.dim{font-size:15px;color:var(--pale);opacity:.8}
+.abets{display:flex;justify-content:center;gap:6px;margin:6px 0 8px}.abets .dch{min-width:62px}
+.anote{margin:10px 0;padding:10px 12px;border-radius:14px;background:rgba(255,122,69,.12);border:1.5px solid rgba(255,122,69,.45);font-size:12.5px;line-height:1.5;color:var(--pale)}
+.aadmin{margin:10px 0;padding:10px 12px;border-radius:14px;background:rgba(255,255,255,.05);border:1.5px dashed rgba(255,227,166,.35);display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:13px}
+.aadmin>b{width:100%}
+.aadm{display:flex;align-items:center;gap:6px}.aadm input[type=number]{width:72px;min-height:36px;border-radius:10px;border:1.5px solid rgba(255,227,166,.35);background:rgba(20,26,64,.6);color:#fff;font:inherit;padding:0 8px}
+.aadmin .btn{width:auto;min-height:40px;margin:0;padding:0 14px}
+.likebtn{margin-left:6px;min-height:34px;padding:0 12px;border-radius:999px;border:1.5px solid rgba(255,227,166,.4);background:rgba(255,255,255,.06);color:#fff;font:inherit;font-size:14px;font-weight:900;font-variant-numeric:tabular-nums}
+.likebtn b{color:var(--gold)}.likebtn.on{background:rgba(255,122,69,.28);border-color:var(--orange)}
+.likebtn.pop{animation:lpop .4s ease}
+@keyframes lpop{0%{transform:scale(1)}40%{transform:scale(1.25)}100%{transform:scale(1)}}
 /* 🎨 집 꾸미기 v2 (js/game/decor2.js) */
 .dcoin{margin-left:6px;padding:2px 9px;border-radius:999px;background:rgba(255,192,97,.18);font-size:13px;color:var(--gold);font-variant-numeric:tabular-nums}
 .dtop .ititle{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -666,7 +713,7 @@ body[data-mode=street] #plabels,body[data-mode=street] #olabels{display:none}
 <section id="roomUI">
   <div id="rmHint">끌어서 둘러보기 · 반짝이는 동그라미를 눌러 보세요</div>
   <div class="tagcard">
-    <div class="trow"><span id="rmUnit" class="unit"></span><span id="rmBadge" class="badge1" hidden>1호</span><span id="rmDay" class="dayin"></span></div>
+    <div class="trow"><span id="rmUnit" class="unit"></span><span id="rmBadge" class="badge1" hidden>1호</span><span id="rmDay" class="dayin"></span><button id="rmLike" class="likebtn" data-act="like" aria-label="좋아요" hidden></button></div>
     <div id="rmName" class="rname"></div>
     <div id="rmChips" class="chips"></div>
     <div id="rmOwn" class="rown" hidden></div>

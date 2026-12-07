@@ -20,6 +20,8 @@ import { buildHouseSet, toHouse } from './house.js';
 import { createCoins } from './coins.js';
 import { createWalk } from './walk.js';
 import { createStreet } from './street.js';
+import { createEcon, pickSpots } from './econ.js';
+import { kstDay } from '../econ-rules.js';
 import { buildShopSet } from './shop.js';
 import { guardPass, gradePass, makeEnv } from './post.js';
 import { goalKind } from '../world/facility.js';
@@ -99,7 +101,7 @@ async function boot(){
   const rp = composer.passes[0];   // 단지 ↔ 실내 (방·편의점) 장면을 바꿔 그려요
   const stage = createStage({ renderer, canvas, labels: $('ihs') });
   const walk = createWalk({ stage, el: $('joy') });   // 🕹️ 집 안 걷기 (집 무대에서 👀 방 안으로)
-  const street = createStreet({ canvas, complex, places, G, L });   // 🚶 단지 걷기 (땅 위 내 눈높이)
+  const street = createStreet({ canvas, complex, places, G, L, scene });   // 🚶 단지 걷기 (땅 위 내 눈높이)
   // 실내 전용 화면 다듬기: 잘못된 픽셀 지우기(번짐 전) → 비네트·색감(번짐 뒤)
   const guard = guardPass(), grade = gradePass();
   composer.insertPass(guard, 1); composer.insertPass(grade, 3);
@@ -240,7 +242,7 @@ async function boot(){
 
   /* ---------- 모드: home(첫 화면) · explore(둘러보기) · toRoom(창문으로 가는 중) · room(방 보기) · game(미니게임) ---------- */
   let roomList = [], peopleSet = null;   // 지금 방에 놀러 온 사람 (online.js → 집 무대)
-  let mode = 'loading', roomPrev = null, roomR = null, hinted = false, social = null, cloud = null, account = null, online = null, coins = null;
+  let mode = 'loading', roomPrev = null, roomR = null, hinted = false, social = null, cloud = null, account = null, online = null, coins = null, econ = null;
   // 실내 위 줄의 🔈 (게임의 소리 버튼과 같은 소리 설정)
   function sndIcon(){ const b = $('sndBtn'); if (!b) return; b.textContent = sfx.on ? '🔊' : '🔈'; b.setAttribute('aria-label', sfx.on ? '소리 끄기' : '소리 켜기'); }
   function setMode(m){
@@ -303,7 +305,7 @@ async function boot(){
   function exitInteriorNow(){
     if (social) social.leaveRoom();
     if (stage.set && (stage.set === shopSet || stage.set === officeSet)) stage.detach(); else stage.hide();
-    roomR = null; insidePlace = null; roomPrev = null; streetBack = null; setURL(null); setLook(false);
+    roomR = null; insidePlace = null; roomPrev = null; streetBack = null; setURL(null); setLook(false); if (econ) econ.leaveRoom();
     fadeEl.style.transition = 'none'; fadeEl.style.opacity = '0';
     if (mode !== 'explore') { setMode('explore'); rig.apply(wideState(AZ0)); }
   }
@@ -315,6 +317,7 @@ async function boot(){
     setMode('room');
     fillTag(r, roomInfo(r));
     if (social) social.refreshRoom();
+    if (econ) econ.enterRoom(r, !!(social && social.me && social.me().handle === r.key));   // 👍 좋아요 · 👀 구경 코인
     if (stage.set && (stage.set === shopSet || stage.set === officeSet)) stage.detach();
     stage.show(makeRoomSet(r, roomOpt(r, custom)), roomArea(), nowS(), { intro });
     if (!r.model) setURL(r.id);
@@ -367,7 +370,7 @@ async function boot(){
     const r = roomR;
     setMode('move');
     await fade(1, .24, 'navy');
-    stage.hide(); roomR = null; setLook(false);
+    stage.hide(); roomR = null; setLook(false); if (econ) econ.leaveRoom();
     if (streetBack) {   // 걷다가 들어온 방 → 그 길로 돌아가요
       const ps = streetBack; streetBack = null;
       street.enter(ps, nowS()); setMode('street'); document.body.classList.add('walk'); walk.setTarget(street); nearPlace = undefined;
@@ -429,7 +432,8 @@ async function boot(){
   }
   function streetTap(x, y){
     if (!street.tapped()) return;
-    if (online) { /* 걷는 중엔 캐릭터 이름표가 없어요 */ }
+    const ci = street.coinAt(x, y);
+    if (ci >= 0 && econ) { econ.pick(ci); return; }   // 🪙 바닥 동전
     const ray = street.ray(x, y), hit = complex.pick(ray), ph = places.pick(ray);
     if (ph && ph.dist < 6 && (!hit || ph.dist < hit.dist)) { openNearPlace(ph.place); return; }
     if (!hit || hit.dist > 9 || hit.i < 0) { if (hit && hit.dist <= 9) toast('창문을 눌러 보세요 · 불 켜진 집은 들어가 볼 수 있어요', 1800); return; }
@@ -450,7 +454,7 @@ async function boot(){
     if (mode !== 'room') roomPrev = mode === 'explore' && !rig.flying() ? rig.state() : wideState(AZ0);
     await fade(1, .26, 'warm');
     if (social) social.leaveRoom();
-    roomR = MODEL_R; setLook(false); setMode('room');
+    roomR = MODEL_R; setLook(false); setMode('room'); if (econ) econ.leaveRoom();
     fillTag(MODEL_R, { unit: '🧪 모델하우스', first: false, day: 0, prev: null, next: null, verified: false });
     if (social) social.refreshRoom();
     if (!social.openModel(MODEL_R)) stage.show(makeRoomSet(MODEL_R, roomOpt(MODEL_R)), roomArea(), nowS(), { intro: false });
@@ -668,8 +672,10 @@ async function boot(){
   }
 
   /* ---------- 누르기 ---------- */
+  document.addEventListener('input', e => { if (econ) econ.input(e); });   // 🏪 장터 값 정하기
   document.addEventListener('click', e => {
     if (coins && coins.click(e)) return;   // 🪙 지갑 · 출석 · 랭킹
+    if (econ && econ.click(e)) return;     // 💰 오늘 벌기 · 장터 · 오락실 · 👍
     if (mode !== 'game' && ((account && account.click(e)) || (online && online.click(e)))) return;   // 👤 계정 · 🟢 접속 목록·프로필 카드
     if (social && mode !== 'game' && social.click(e)) return;   // 인증 · 꾸미기 · 동네 수다 · 관리자
     // 게임 중에 아래 메뉴를 누르면: 하는 중이면 일시정지, 아니면 게임을 끝내고 그 메뉴로
@@ -825,7 +831,7 @@ async function boot(){
     const statusAll = st => {
       if (!st || st.offline) return;
       social.setStatus(st); account.setStatus(st); online.setStatus(st); document.body.classList.toggle('acct', st.v === 2);
-      coins.refresh().then(() => social.coinChanged()).catch(() => {});   // 🪙 로그인·로그아웃·인증이 바뀌면 지갑도 새로
+      coins.refresh().then(() => { social.coinChanged(); return econ.refresh(); }).catch(() => {});   // 🪙 로그인·로그아웃·인증이 바뀌면 지갑도 새로
     };
     const openMyHouse = () => { const h = social.me && social.me().handle, r = h ? byKey.get(h) : null; if (r) { if (roomR === r && mode === 'room') social.enterDecor(); else openResident(r, () => social.enterDecor()); } else openModelHouse(); };
     coins = createCoins({ net, hooks: {
@@ -835,8 +841,28 @@ async function boot(){
       openModel: () => openModelHouse(),
       openGames: () => showSheet('sheet', gamesHTML()),
       openLogin: msg => account.openLogin(msg),
-      isBlocked: pid => online.isBlocked(pid)
+      isBlocked: pid => online.isBlocked(pid),
+      econLine: () => (econ ? econ.walletLine() : '')
     } });
+    // 💰 경제: 오늘 벌기 · 장터 · 오락실 · 👍 · 🪙 바닥 동전 (004_economy.sql)
+    econ = createEcon({ net, hooks: {
+      coins,
+      handle: () => (social.me ? social.me().handle : null),
+      isAdmin: () => qs.has('admin'),
+      openStreet: () => { closeSheet(true); enterStreet(); },
+      openGames: () => showSheet('sheet', gamesHTML()),
+      openLogin: msg => account.openLogin(msg),
+      isBlocked: pid => online.isBlocked(pid),
+      visitSomeone: () => {   // 아직 안 가 본 이웃 방 하나 (내 방 빼고 · 불 켜진 집)
+        const mine = social.me && social.me().handle, list = residents.filter(r => r.key !== mine);
+        if (!list.length) { toast('아직 이웃이 없어요'); return; }
+        closeSheet(true); openResident(list[Math.floor(Math.random() * list.length)]);
+      }
+    } });
+    let coinDay = '';
+    const placeCoins = () => { const d = kstDay(); if (d === coinDay) { street.coinSync(); return; } coinDay = d; street.setCoins(pickSpots(d), i => econ.picked(i), i => econ.pick(i).then(() => street.coinSync())); };
+    econ.onChange(() => { if (mode === 'street') placeCoins(); });
+    placeCoins();
     social = createSocial({ net, CFG, residents, byKey, G, demoOn, coins, hooks: {
       canvas,
       toHouse: (r, v1) => toHouse(r, core, (stage.set && stage.set.base) || {}, (stage.set && stage.set.orig) || {}, v1),
@@ -947,6 +973,7 @@ async function boot(){
     back: () => (mode === 'inside' ? leaveInside() : leaveRoom()),
     social: () => social,
     coins: () => coins && coins.state(),
+    econ: () => econ,
     model: () => openModelHouse(),
     online: () => online && online.info(),
     account: () => account && account.status(),
