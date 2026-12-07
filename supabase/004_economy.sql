@@ -28,14 +28,14 @@ end $f$;
 -- ▼ 자동 생성 (npm run sql): econ
 -- 경제 숫자 규칙 (js/econ-rules.js ECON)
 create or replace function public.econ_conf(k text) returns int language sql immutable as $f$
-  select ('{"visit_coin":2,"visit_max":10,"like_give":1,"like_get":5,"like_max_give":10,"like_max_get":20,"rent_base":10,"rent_per_lv":15,"pickup_n":8,"pickup_coin":4,"sell_pct":50,"quests_per_day":3,"market_min":50,"market_max":150,"market_fee":10,"market_list":5,"market_days":3,"market_buys":10,"arcade_on":1,"arcade_min":5,"arcade_max":30,"arcade_day":300,"arcade_plays":40}'::jsonb ->> k)::int
+  select ('{"visit_coin":6,"visit_max":15,"like_give":3,"like_get":12,"like_max_give":15,"like_max_get":30,"rent_base":30,"rent_per_lv":40,"pickup_n":12,"pickup_coin":10,"sell_pct":50,"quests_per_day":3,"market_min":50,"market_max":150,"market_fee":10,"market_list":5,"market_days":3,"market_buys":10,"arcade_on":1,"arcade_min":10,"arcade_max":100,"arcade_day":1000,"arcade_plays":60}'::jsonb ->> k)::int
 $f$;
 -- 오늘의 일거리 (순서 그대로 · 받은 일거리 비트도 이 순서)
 create or replace function public.econ_quest_ids() returns text[] language sql immutable as $f$
   select array['parcel', 'recycle', 'cats', 'runs3', 'visit3', 'like2', 'pick3', 'attend']::text[]
 $f$;
 create or replace function public.econ_quest(id text) returns jsonb language sql immutable as $f$
-  select '{"parcel":{"kind":"run:parcel","n":1,"coin":20},"recycle":{"kind":"run:recycle","n":1,"coin":20},"cats":{"kind":"run:cats","n":1,"coin":25},"runs3":{"kind":"run:any","n":3,"coin":30},"visit3":{"kind":"visit","n":3,"coin":20},"like2":{"kind":"like","n":2,"coin":15},"pick3":{"kind":"pick","n":3,"coin":20},"attend":{"kind":"attend","n":1,"coin":10}}'::jsonb -> id
+  select '{"parcel":{"kind":"run:parcel","n":1,"coin":50},"recycle":{"kind":"run:recycle","n":1,"coin":50},"cats":{"kind":"run:cats","n":1,"coin":60},"runs3":{"kind":"run:any","n":3,"coin":80},"visit3":{"kind":"visit","n":3,"coin":50},"like2":{"kind":"like","n":2,"coin":40},"pick3":{"kind":"pick","n":3,"coin":50},"attend":{"kind":"attend","n":1,"coin":30}}'::jsonb -> id
 $f$;
 -- 🎰 오락실 게임 (동전 배율 · 슬롯 표[1000번 중, 배%, 종류] · 룰렛 칸 배%)
 create or replace function public.econ_game(g text) returns jsonb language sql immutable as $f$
@@ -110,6 +110,9 @@ alter table public.app_settings add column if not exists arcade_plays int;
 update public.app_settings set arcade_on = coalesce(arcade_on, public.econ_conf('arcade_on') = 1), arcade_min = coalesce(arcade_min, public.econ_conf('arcade_min')),
   arcade_max = coalesce(arcade_max, public.econ_conf('arcade_max')), arcade_day = coalesce(arcade_day, public.econ_conf('arcade_day')),
   arcade_plays = coalesce(arcade_plays, public.econ_conf('arcade_plays')) where id = 1;
+-- 2026-12-07: 받는 코인을 올리면서 오락실 기본 한도도 올렸어요 → 예전 기본값(5·30·300·40) 그대로인 서버만 새 값으로 (관리자가 바꾼 값은 그대로)
+update public.app_settings set arcade_min = public.econ_conf('arcade_min'), arcade_max = public.econ_conf('arcade_max'), arcade_day = public.econ_conf('arcade_day'), arcade_plays = public.econ_conf('arcade_plays')
+  where id = 1 and arcade_min = 5 and arcade_max = 30 and arcade_day = 300 and arcade_plays = 40;
 
 alter table public.econ_day enable row level security;
 alter table public.econ_visits enable row level security;
@@ -194,7 +197,8 @@ create or replace function public.bag_free(p_uid uuid, p_item text) returns int 
 $f$;
 -- 오락실 설정 (관리자가 바꾼 값)
 create or replace function public.arcade_set() returns jsonb language sql stable security definer set search_path = public, pg_temp as $f$
-  select jsonb_build_object('on', coalesce(s.arcade_on, true), 'min', coalesce(s.arcade_min, 5), 'max', coalesce(s.arcade_max, 30), 'day', coalesce(s.arcade_day, 300), 'plays', coalesce(s.arcade_plays, 40))
+  select jsonb_build_object('on', coalesce(s.arcade_on, true), 'min', coalesce(s.arcade_min, public.econ_conf('arcade_min')), 'max', coalesce(s.arcade_max, public.econ_conf('arcade_max')),
+    'day', coalesce(s.arcade_day, public.econ_conf('arcade_day')), 'plays', coalesce(s.arcade_plays, public.econ_conf('arcade_plays')))
   from public.app_settings s where s.id = 1
 $f$;
 

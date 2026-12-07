@@ -31,11 +31,11 @@ end $f$;
 -- ▼ 자동 생성 (npm run sql): coins
 -- 코인 숫자 규칙 (js/coin-rules.js COIN)
 create or replace function public.coin_conf(k text) returns int language sql immutable as $f$
-  select ('{"per_day":300,"runs_per_day":150,"gap_sec":3,"attend":20,"streak_step":5,"streak_max":7}'::jsonb ->> k)::int
+  select ('{"per_day":900,"runs_per_day":150,"gap_sec":3,"attend":50,"streak_step":10,"streak_max":7}'::jsonb ->> k)::int
 $f$;
 -- 게임마다: per 점수 몇 점에 1코인 · max 한 판 최대 · dur 게임 시간 · cap 가장 큰 점수 · min_sec 이보다 빨리 끝나면 코인 없음 (없는 게임 = null)
 create or replace function public.coin_game(g text, k text) returns int language sql immutable as $f$
-  select ('{"parcel":{"per":10,"max":25,"dur":40,"cap":1000,"min_sec":37},"recycle":{"per":12,"max":25,"dur":45,"cap":1100,"min_sec":42},"cats":{"per":60,"max":25,"dur":90,"cap":1700,"min_sec":8}}'::jsonb -> g ->> k)::int
+  select ('{"parcel":{"per":4,"max":60,"dur":40,"cap":1000,"min_sec":37},"recycle":{"per":5,"max":60,"dur":45,"cap":1100,"min_sec":42},"cats":{"per":25,"max":60,"dur":90,"cap":1700,"min_sec":8}}'::jsonb -> g ->> k)::int
 $f$;
 -- ▲ 자동 생성 끝: coins
 

@@ -17,7 +17,8 @@ import { cleanSave, mergeSave, saveKey } from '../js/save-data.js';
 import { checkNick, acctLocal, ACCOUNT } from '../js/account-rules.js';
 import { COIN, coinsFor, attendCoins } from '../js/coin-rules.js';
 import { checkRoom2, HOUSE, priceOf } from '../js/room-items.js';
-import { ECON, questsOf, marketRange, marketNet, sellPrice, rentOf } from '../js/econ-rules.js';
+import { ECON, questsOf, marketRange, marketNet, sellPrice, rentOf, tradeCheck } from '../js/econ-rules.js';
+import { SHOP } from '../js/room-items.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SCHEMA = readFileSync(join(root, 'supabase', 'schema.sql'), 'utf8');
@@ -958,24 +959,151 @@ section('🎰 행운 오락실 — 한도 · 끄기 · 결과는 서버가');
   one('select public.admin_arcade(false)::text', U.ADM);
   ok(call(K.A, 'arcade_play', 'coin', 5, 'h').err === 'off' && one('select public.arcade_set()::text', 'anon').on === false && es(K.A).arcade.on === false, '관리자가 끄면 아무도 못 해요');
   one(`select public.admin_arcade(true, ${ECON.arcade.minBet}, ${ECON.arcade.maxBet}, ${ECON.arcade.dayBet}, ${ECON.arcade.dayPlays})::text`, U.ADM);
-  setCoins(K.N, 3);
-  ok(call(K.N, 'arcade_play', 'wheel', 5).err === 'coins', '코인이 모자라면 못 해요');
+  setCoins(K.N, ECON.arcade.minBet - 1);
+  ok(call(K.N, 'arcade_play', 'wheel', ECON.arcade.minBet).err === 'coins', '코인이 모자라면 못 해요');
+  // 예전 기본 한도(5·30·300·40) 그대로인 서버 → 004 다시 붙이면 새 기본값으로 (관리자가 바꾼 값은 아래 '다시 붙여넣기'에서 그대로인지 봐요)
+  one('select public.admin_arcade(true, 5, 30, 300, 40)::text', U.ADM);
+  psql(ECO);
+  const nw = one('select public.arcade_set()::text', 'anon');
+  ok(nw.min === ECON.arcade.minBet && nw.max === ECON.arcade.maxBet && nw.day === ECON.arcade.dayBet && nw.plays === ECON.arcade.dayPlays, '예전 기본 한도 → 새 기본 한도 (' + ECON.arcade.minBet + '~' + ECON.arcade.maxBet + ' · 하루 ' + ECON.arcade.dayBet + ')', nw);
   ok(/permission denied/.test(fails('select * from public.arcade_log', K.A)), '오락실 기록은 브라우저가 못 읽어요');
+}
+
+/* =====================================================================================================
+   5부: 005_trade.sql — 🤝 주민끼리 거래 제안 · 🎁 관리사무소 선물 (관리자 코인 주기)
+   ===================================================================================================== */
+const TRADE = readFileSync(join(root, 'supabase', '005_trade.sql'), 'utf8');
+const pidOf = uid => one(`select pid from public.profiles where uid = '${uid}'`);
+const jl = o => lit(JSON.stringify(o)) + '::jsonb';
+const offer = (who, pid, give, want) => one(`select public.trade_offer(${lit(pid)}, ${jl(give)}, ${jl(want)})::text`, who);
+const bagOf = uid => one(`select coalesce(json_object_agg(item, n), '{}')::text from public.bag where uid = '${uid}'`);
+const setBag = (uid, o) => psql(`delete from public.bag where uid = '${uid}'; ` + Object.entries(o).map(([k, n]) => `insert into public.bag (uid, item, n) values ('${uid}', ${lit(k)}, ${n});`).join(' '));
+const priceK = k => (SHOP.find(x => x.key === k) || {}).price || 0;
+
+section('005_trade.sql 올리기');
+{
+  psql(TRADE); ok(true, '005_trade.sql 올리기');
+  psql(TRADE); ok(true, '다시 붙여넣어도 오류 없음 (두 번째)');
+  ok(['trades', 'coin_gifts'].every(t => /permission denied/.test(fails(`select * from public.${t}`, K.A)) && /permission denied/.test(fails(`select * from public.${t}`, 'anon'))), '거래·선물 표는 브라우저가 직접 못 읽어요 (함수로만)');
+  ok(/permission denied/.test(fails("select public.trade_offer('x', '{}', '{}')", 'anon')) && /permission denied/.test(fails('select public.gift_claim()', 'anon')), '로그인 안 하면 거래·선물 불가');
+  ok(one(`select public.trade_bag(${lit(pidOf(K.F))})::text`, '~' + K.A).err === 'login', '익명 로그인은 거래 못 해요');
+  // 브라우저(tradeCheck) = 서버(trade_check) — 무작위 120가지
+  let seed = 7; const rnd = n => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+  const side = () => { const o = { items: {}, coins: [0, 0, 10, 50, 300, 2500][rnd(6)] }; for (let i = rnd(4); i > 0; i--) { const k = SHOP[rnd(SHOP.length)].key; o.items[k] = (o.items[k] || 0) + 1 + rnd(2); } return o; };
+  let same = 0; const bad = [];
+  for (let i = 0; i < 120; i++) {
+    const g = side(), w = side(), js = tradeCheck(g, w, priceK), sv = one(`select coalesce(public.trade_check(${jl(g)}, ${jl(w)}), 'null')`, K.A);
+    if ((js || 'null') === (sv === null ? 'null' : sv)) same++; else bad.push({ g, w, js, sv });   // one() 은 'null' 글자를 null 로 읽어요
+  }
+  ok(same === 120, '거래 규칙: 브라우저와 서버가 같은 답 (무작위 120가지)', bad[0]);
+  ok(one(`select public.trade_check(${jl({ items: { xtree: 1 }, hack: 1 })}, ${jl({ coins: 100 })})`, K.A) === 'shape' && one(`select public.trade_check(${jl({ items: { nope: 1 } })}, ${jl({ coins: 5 })})`, K.A) === 'item'
+    && one(`select public.trade_check(${jl({ items: { xtree: 1.5 } })}, ${jl({ coins: 100 })})`, K.A) === 'item' && one(`select public.trade_check(${jl({ items: { xtree: 1 }, coins: -5 })}, ${jl({ coins: 100 })})`, K.A) === 'coins',
+    '이상한 모양 · 없는 아이템 · 소수 · 음수 불가');
+}
+
+section('🤝 거래 제안 — 보내기 · 수락 · 거절 · 취소 · 한도');
+{
+  psql(`update public.profiles set flagged_at = null, suspended_until = null where uid in ('${K.A}', '${K.F}', '${K.N}')`);
+  psql(`delete from public.market where seller in ('${K.A}', '${K.F}')`);
+  setCoins(K.A, 1000); setCoins(K.F, 1000);
+  setBag(K.A, { xtree: 1 }); setBag(K.F, { gifts: 2, cocoa: 1 });
+  unslow(); saveHouse(K.F, 'carol', R2(1, []));   // 캐롤 집은 비워 두고 시작
+  const pF = pidOf(K.F), pA = pidOf(K.A);
+  const tb = one(`select public.trade_bag(${lit(pF)})::text`, K.A);
+  ok(tb.ok && tb.theirs.gifts === 2 && tb.mine.xtree === 1 && tb.coins === 1000 && tb.who.nick === '캐롤' && tb.who.v === true && !JSON.stringify(tb).includes(K.F), '상대 가방 + 내 가방 (uid 는 안 보여요)', tb);
+  ok(offer(K.A, pA, { items: { xtree: 1 } }, { items: { gifts: 1 } }).err === 'self' && offer(K.A, 'nobody', { items: { xtree: 1 } }, { coins: 100 }).err === 'who', '나 자신 · 없는 사람 불가');
+  ok(offer(K.A, pF, { items: { xtree: 1 } }, { items: { gifts: 1 } }).err === 'fair', '한쪽이 너무 많으면 불가 (120 ↔ 30)');
+  ok(offer(K.A, pF, { coins: 100 }, { coins: 100 }).err === 'noitem' && offer(K.A, pF, { items: { xtree: 1 } }, {}).err === 'empty', '코인 ↔ 코인 · 빈손 제안 불가 (코인 선물 막기)');
+  ok(offer(K.A, pF, { items: { fireplace: 1 } }, { coins: 300 }).err === 'short' && offer(K.A, pF, { items: { xtree: 1 }, coins: 1500 }, { items: { gifts: 2 }, coins: 1500 }).err === 'coins', '없는 물건 · 모자란 코인 불가');
+  const o1 = offer(K.A, pF, { items: { xtree: 1 } }, { items: { gifts: 2 }, coins: 40 });
+  ok(o1.ok && o1.id, '트리(120) ↔ 선물 상자 2개 + 40코인 (100) 제안', o1);
+  ok(offer(K.A, pF, { items: { xtree: 1 } }, { items: { gifts: 2 }, coins: 40 }).err === 'pair', '같은 사람에게는 하나씩');
+  const box = one('select public.trade_box()::text', K.F);
+  ok(box.ok && box.in.length === 1 && box.in[0].nick === '하늘고양이' && box.in[0].give.items.xtree === 1 && box.in[0].want.coins === 40 && !JSON.stringify(box).includes(K.A), '받은 제안 (닉네임·캐릭터만)', box.in[0]);
+  ok(one('select public.econ_news()::text', K.F).trades_in === 1, '알림: 받은 제안 1');
+  ok(call(K.N, 'trade_accept', +o1.id).err === 'gone' && call(K.N, 'trade_reject', +o1.id).err === 'gone', '다른 사람은 수락·거절 못 해요');
+  // 보낸 사람이 그새 물건을 없앴으면
+  setBag(K.A, {});
+  ok(call(K.F, 'trade_accept', +o1.id).err === 'their' && one(`select status || ':' || why from public.trades where id = ${+o1.id}`) === 'gone:short', '보낸 사람 물건이 없어졌으면 → 없어진 제안');
+  setBag(K.A, { xtree: 1 });
+  const o2 = offer(K.A, pF, { items: { xtree: 1 } }, { items: { gifts: 2 }, coins: 40 });
+  const ac = call(K.F, 'trade_accept', +o2.id);
+  ok(ac.ok && ac.coins === 960 && coinsOf(K.A) === 1040 && bagOf(K.F).xtree === 1 && !bagOf(K.F).gifts && bagOf(K.A).gifts === 2 && !bagOf(K.A).xtree, '수락 → 한 번에 바뀌어요 (물건 · 코인)', { ac, a: bagOf(K.A), f: bagOf(K.F) });
+  ok(call(K.F, 'trade_accept', +o2.id).err === 'done', '두 번 수락 불가');
+  const ob = one('select public.trade_box()::text', K.A);
+  ok(ob.out[0].status === 'done' && ob.out[0].new === true && one('select public.trade_box()::text', K.A).out[0].new === false, '보낸 사람: 끝난 거래가 한 번만 \'새로\' 떠요');
+  const o3 = offer(K.A, pF, { items: { gifts: 1 } }, { coins: 20 });
+  ok(o3.ok && call(K.F, 'trade_reject', +o3.id).ok && one(`select status from public.trades where id = ${+o3.id}`) === 'no', '거절');
+  const o4 = offer(K.A, pF, { items: { gifts: 1 } }, { coins: 25 });
+  setCoins(K.F, 10);
+  ok(call(K.F, 'trade_accept', +o4.id).err === 'coins' && one(`select status from public.trades where id = ${+o4.id}`) === 'open', '받는 사람 코인이 모자라면 → 수락 안 되고 제안은 그대로');
+  ok(call(K.A, 'trade_cancel', +o4.id).ok && call(K.F, 'trade_accept', +o4.id).err === 'done', '보낸 사람이 취소하면 수락 불가');
+  setCoins(K.F, 1000);
+  setBag(K.F, { gifts: 5, xtree: 1 });
+  const o5 = offer(K.A, pF, { items: { gifts: 1 } }, { coins: 20 });
+  ok(call(K.F, 'trade_accept', +o5.id).err === 'cap', '가방이 꽉 차면 (선물 상자 5개) 못 받아요');
+  call(K.A, 'trade_cancel', +o5.id);
+  // 꾸민 집에 놓인 물건은 못 내놓아요 (캐롤 = ✅ carol)
+  unslow(); ok(saveHouse(K.F, 'carol', R2(1, [it('xtree', 'main', 0, 0)])).ok, '캐롤이 트리를 집에 놓고 저장');
+  ok(offer(K.F, pA, { items: { xtree: 1 } }, { items: { gifts: 2 }, coins: 60 }).err === 'short', '꾸민 집에 놓인 물건은 못 내놓아요');
+  unslow(); saveHouse(K.F, 'carol', R2(1, []));
+  // 한도
+  psql(`insert into public.trades (from_uid, to_uid, give, want, ends) select '${K.A}', '${K.N}', '{}', '{}', now() + interval '1 day' from generate_series(1, ${ECON.trade.open})`);
+  ok(offer(K.A, pF, { items: { gifts: 1 } }, { coins: 20 }).err === 'full', '동시에 ' + ECON.trade.open + '개까지');
+  psql(`delete from public.trades where from_uid = '${K.A}' and to_uid = '${K.N}'`);
+  psql(`insert into public.trades (from_uid, to_uid, give, want, ends, status) select '${K.A}', '${K.N}', '{}', '{}', now(), 'cancel' from generate_series(1, ${ECON.trade.sendPerDay})`);
+  ok(offer(K.A, pF, { items: { gifts: 1 } }, { coins: 20 }).err === 'many', '하루 ' + ECON.trade.sendPerDay + '번 보내기까지');
+  psql(`delete from public.trades where from_uid = '${K.A}' and to_uid = '${K.N}'`);
+  const o6 = offer(K.A, pF, { items: { gifts: 1 } }, { coins: 20 });
+  psql(`insert into public.trades (from_uid, to_uid, give, want, ends, status, done_at) select '${K.F}', '${K.N}', '{}', '{}', now(), 'done', now() from generate_series(1, ${ECON.trade.perDay})`);
+  ok(call(K.F, 'trade_accept', +o6.id).err === 'max', '하루 ' + ECON.trade.perDay + '번 거래까지 (두 사람 다)');
+  psql(`delete from public.trades where from_uid = '${K.F}' and to_uid = '${K.N}'`);
+  psql(`update public.trades set ends = now() - interval '1 minute' where id = ${+o6.id}`);
+  ok(one('select public.trade_box()::text', K.F).in.length === 0 && one(`select status || ':' || why from public.trades where id = ${+o6.id}`) === 'gone:time', '24시간이 지나면 없어져요');
+  const o7 = offer(K.A, pF, { items: { gifts: 1 } }, { coins: 20 });
+  psql(`update public.profiles set flagged_at = now() where uid = '${K.A}'`);
+  ok(one('select public.trade_box()::text', K.F).in.length === 0 && call(K.F, 'trade_accept', +o7.id).err === 'gone' && offer(K.F, pA, { items: { gifts: 1 } }, { coins: 20 }).err === 'who', '신고로 숨겨진 계정과는 거래 안 돼요');
+  psql(`update public.profiles set flagged_at = null where uid = '${K.A}'`);
+  call(K.A, 'trade_cancel', +o7.id);
+}
+
+section('🎁 관리사무소 선물 — 관리자가 코인 주기');
+{
+  setCoins(K.A, 100);
+  ok(call(K.A, 'admin_give', K.F, 500, '이벤트').err === 'admin' && call(K.A, 'admin_give_all', 500, '이벤트', false).err === 'admin', '주민은 코인을 못 줘요');
+  ok(one(`select public.admin_give('${K.A}', 0, 'x')::text`, U.ADM).err === 'amount' && one(`select public.admin_give('${K.A}', ${ECON.gift.max + 1}, 'x')::text`, U.ADM).err === 'amount', '0 이하 · ' + ECON.gift.max + ' 넘게는 못 줘요');
+  const g1 = one(`select public.admin_give('${K.A}', 500, ${lit('이벤트 1등 축하해요!\n' + 'ㅋ'.repeat(50))})::text`, U.ADM);
+  const n1 = one('select public.econ_news()::text', K.A);
+  ok(g1.ok && n1.gifts.length === 1 && n1.gifts[0].amount === 500 && n1.gifts[0].reason.length <= ECON.gift.reasonMax && !n1.gifts[0].reason.includes('\n'), '한 사람에게 → 선물함에 (이유는 ' + ECON.gift.reasonMax + '자 · 줄바꿈 없음)', n1.gifts[0]);
+  ok(coinsOf(K.A) === 100, '받기 전엔 코인이 그대로');
+  const c1 = call(K.A, 'gift_claim', null);
+  ok(c1.ok && c1.got === 500 && c1.coins === 600 && coinsOf(K.A) === 600 && call(K.A, 'gift_claim', null).err === 'gone', '받기 → +500 · 두 번은 안 돼요', c1);
+  const vis = +one('select count(*) from public.profiles p where public.rank_visible(p)'), ver = +one('select count(*) from public.profiles p where public.rank_visible(p) and exists (select 1 from public.owners o where o.uid = p.uid and o.handle is not null)');
+  const all = one(`select public.admin_give_all(100, '모두에게', false)::text`, U.ADM), vo = one(`select public.admin_give_all(50, '주민만', true)::text`, U.ADM);
+  ok(all.ok && all.n === vis && vo.ok && vo.n === ver && ver < vis, '모두에게 (' + vis + '명) · ✅ 주민만 (' + ver + '명)', { all, vo });
+  const fNews = one('select public.econ_news()::text', K.F);
+  ok(fNews.gifts.length === 2 && call(K.F, 'gift_claim', +fNews.gifts[0].id).got === 100 && one('select public.econ_news()::text', K.F).gifts.length === 1, '하나씩 받기도 돼요');
+  const ag = one('select public.admin_gifts()::text', U.ADM);
+  ok(ag.ok && ag.gifts.length >= 3 && ag.gifts.some(x => x.n === vis && x.reason === '모두에게') && ag.gifts.some(x => x.n === 1 && x.nick === '하늘고양이') && ag.trades.length >= 1 && ag.trades[0].from_nick === '하늘고양이',
+    '관리자: 보낸 선물 묶음 · 최근 거래 (지켜보기)', ag.gifts[0]);
+  ok(call(K.A, 'admin_gifts').err === 'admin', '주민은 선물·거래 목록을 못 봐요');
 }
 
 section('다시 붙여넣기 (schema → 002 → 003 → 004) · 탈퇴하면 경제 기록도 같이');
 {
   const snap = () => one(`select json_build_object('e', (select count(*) from public.econ_day), 'l', (select count(*) from public.room_likes), 'm', (select count(*) from public.market),
-    'a', (select count(*) from public.arcade_log), 's', public.arcade_set(), 'w', (select json_agg(coins order by uid) from public.wallets))::text`);
+    'a', (select count(*) from public.arcade_log), 's', public.arcade_set(), 'w', (select json_agg(coins order by uid) from public.wallets),
+    't', (select count(*) from public.trades), 'g', (select count(*) from public.coin_gifts))::text`);
   one('select public.admin_arcade(true, 5, 25, 250, 30)::text', U.ADM);
   const before = snap();
-  psql(SCHEMA); psql(ACC); psql(COINS); psql(ECO);
+  psql(SCHEMA); psql(ACC); psql(COINS); psql(ECO); psql(TRADE);
   const after = snap();
-  ok(JSON.stringify(before) === JSON.stringify(after) && after.s.max === 25, 'schema → 002 → 003 → 004 다시 붙여넣어도 좋아요·장터·오락실 설정·코인 그대로', after.s);
+  ok(JSON.stringify(before) === JSON.stringify(after) && after.s.max === 25, 'schema → 002 → 003 → 004 → 005 다시 붙여넣어도 좋아요·장터·오락실 설정·코인 그대로', after.s);
   ok(one('select public.account_delete()::text', K.A).ok, '하늘고양이 탈퇴');
   const left = one(`select json_build_object('e', (select count(*) from public.econ_day where uid = '${K.A}'), 'l', (select count(*) from public.room_likes where uid = '${K.A}'),
     'v', (select count(*) from public.econ_visits where uid = '${K.A}'), 'a', (select count(*) from public.arcade_log where uid = '${K.A}'))::text`);
   ok(left.e === 0 && left.l === 0 && left.v === 0 && left.a === 0, '탈퇴 → 일거리·좋아요·구경·오락실 기록 모두 지워져요', left);
+  ok(+one(`select count(*) from public.trades where from_uid = '${K.A}' or to_uid = '${K.A}'`) === 0 && +one(`select count(*) from public.coin_gifts where uid = '${K.A}'`) === 0, '탈퇴 → 거래 제안·선물도 지워져요');
   const fdel = one('select public.account_delete()::text', K.F);
   ok(fdel.ok && +one(`select count(*) from public.market where seller = '${K.F}'`) === 0, '판 사람이 탈퇴하면 장터 물건도 지워져요');
 }

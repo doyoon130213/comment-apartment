@@ -33,7 +33,7 @@ import { createCats } from './cats.js';
 import { STAGES, stageOf, stages } from './stages.js';
 import { $, esc, clamp, toast, showSheet, closeSheet, sheetOpen, shareLink, store } from './ui.js';
 import { createNet } from './net.js';
-import { createSocial } from './social.js';
+import { createSocial, confetti } from './social.js';
 import { createCloudSave } from './save.js';
 import { createAccount } from './account.js';
 import { createOnline } from './online.js';
@@ -433,7 +433,7 @@ async function boot(){
   function streetTap(x, y){
     if (!street.tapped()) return;
     const ci = street.coinAt(x, y);
-    if (ci >= 0 && econ) { econ.pick(ci); return; }   // 🪙 바닥 동전
+    if (ci >= 0 && econ) { street.coinFly(ci); econ.pick(ci).then(() => street.coinSync()); return; }   // 🪙 바닥 동전
     const ray = street.ray(x, y), hit = complex.pick(ray), ph = places.pick(ray);
     if (ph && ph.dist < 6 && (!hit || ph.dist < hit.dist)) { openNearPlace(ph.place); return; }
     if (!hit || hit.dist > 9 || hit.i < 0) { if (hit && hit.dist <= 9) toast('창문을 눌러 보세요 · 불 켜진 집은 들어가 볼 수 있어요', 1800); return; }
@@ -842,7 +842,10 @@ async function boot(){
       openGames: () => showSheet('sheet', gamesHTML()),
       openLogin: msg => account.openLogin(msg),
       isBlocked: pid => online.isBlocked(pid),
-      econLine: () => (econ ? econ.walletLine() : '')
+      econLine: () => (econ ? econ.walletLine() : ''),
+      dot: () => !!(econ && econ.dot()),
+      canTrade: () => !!(econ && econ.tradeReady()),
+      trade: who => { if (econ) econ.openCompose(who); }
     } });
     // 💰 경제: 오늘 벌기 · 장터 · 오락실 · 👍 · 🪙 바닥 동전 (004_economy.sql)
     econ = createEcon({ net, hooks: {
@@ -853,6 +856,9 @@ async function boot(){
       openGames: () => showSheet('sheet', gamesHTML()),
       openLogin: msg => account.openLogin(msg),
       isBlocked: pid => online.isBlocked(pid),
+      people: () => (online ? online.people() : []),
+      confetti: n => confetti(n),
+      busy: () => mode === 'game' || mode === 'loading' || document.body.classList.contains('decor') || !!(social && social.decorActive && social.decorActive()),
       visitSomeone: () => {   // 아직 안 가 본 이웃 방 하나 (내 방 빼고 · 불 켜진 집)
         const mine = social.me && social.me().handle, list = residents.filter(r => r.key !== mine);
         if (!list.length) { toast('아직 이웃이 없어요'); return; }
@@ -861,7 +867,18 @@ async function boot(){
     } });
     let coinDay = '';
     const placeCoins = () => { const d = kstDay(); if (d === coinDay) { street.coinSync(); return; } coinDay = d; street.setCoins(pickSpots(d), i => econ.picked(i), i => econ.pick(i).then(() => street.coinSync())); };
-    econ.onChange(() => { if (mode === 'street') placeCoins(); });
+    // 🚶 걷는 동안 오른쪽 위에 '오늘 주운 동전'
+    let stLast = -1;
+    const stCoins = () => {
+      const el = $('stCoins'), es = econ.state(); if (!el) return;
+      if (!es) { el.hidden = true; return; }
+      let n = 0; for (let b = es.picks; b; b >>>= 1) n += b & 1;
+      el.hidden = false; el.classList.toggle('all', n >= es.pick_n);
+      el.innerHTML = n >= es.pick_n ? '🪙 오늘 동전 다 주웠어요!' : '🪙 오늘 동전 <b>' + n + '</b>/' + es.pick_n;
+      if (stLast >= 0 && n > stLast) { el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); }
+      stLast = n;
+    };
+    econ.onChange(() => { stCoins(); if (mode === 'street') placeCoins(); });
     placeCoins();
     social = createSocial({ net, CFG, residents, byKey, G, demoOn, coins, hooks: {
       canvas,
@@ -903,6 +920,8 @@ async function boot(){
       roomPeople: list => { roomList = list; peopleSet = null; },
       blockedRefresh: () => account.refreshBlocked(),
       shop: () => (shopPlace ? doorOf(shopPlace) : null),
+      canTrade: () => !!(econ && econ.tradeReady()),
+      trade: info => { if (econ) econ.openCompose(info); },
       realDemo: demoOn && net.kind === 'real'
     } });
     social.init().catch(e => console.warn(e));

@@ -19,7 +19,7 @@ import { checkChat, oneLine, CHAT } from '../chat-rules.js';
 import { checkRoom } from '../room-style.js';
 import { checkAny, missing as bagMissing, shopInfo, SHOP, HOUSE, MAX_LV, demoHouse, DEMO_BAG } from '../room-items.js';
 import { COIN, coinsFor, attendCoins } from '../coin-rules.js';
-import { ECON, questsOf, marketRange, marketNet, sellPrice, rentOf } from '../econ-rules.js';
+import { ECON, questsOf, marketRange, marketNet, sellPrice, rentOf, tradeCheck } from '../econ-rules.js';
 import { cleanSave, mergeSave } from '../save-data.js';
 import { ACCOUNT, acctEmail, checkNick, checkPw, nickKey, nickTrim, avatarOk, ANIMAL_IDS, AVATAR_COLORS, REPORT_REASONS } from '../account-rules.js';
 
@@ -228,6 +228,24 @@ function createReal(url, anonKey, { demoOn, emailDomain }){
     arcade: (g, bet, pick) => rpc('arcade_play', { p_game: g, p_bet: Math.round(+bet || 0), p_pick: pick || null }, 'acct'),
     arcadeSet: () => rpc('arcade_set', {}, false),
     adminArcade: (o = {}) => rpc('admin_arcade', { p_on: o.on ?? null, p_min: o.min ?? null, p_max: o.max ?? null, p_day: o.day ?? null, p_plays: o.plays ?? null }, 'acct'),
+    /* ---------- 🤝 거래 제안 · 🎁 관리사무소 선물 (005_trade.sql · 없으면 econNews 가 'missing' → 그 버튼을 숨겨요) ---------- */
+    async econNews(){
+      const r = await rpc('econ_news', {}, 'acct');
+      if (r && r.err === 'net' && /econ_news|function|schema cache/i.test(r.detail || '')) return { ok: false, err: 'missing' };
+      return r;
+    },
+    giftClaim: id => rpc('gift_claim', { p_id: id ?? null }, 'acct'),
+    trade: {
+      bag: pid => rpc('trade_bag', { p_pid: String(pid) }, 'acct'),
+      offer: (pid, give, want) => rpc('trade_offer', { p_pid: String(pid), p_give: give, p_want: want }, 'acct'),
+      box: () => rpc('trade_box', {}, 'acct'),
+      accept: id => rpc('trade_accept', { p_id: id }, 'acct'),
+      reject: id => rpc('trade_reject', { p_id: id }, 'acct'),
+      cancel: id => rpc('trade_cancel', { p_id: id }, 'acct')
+    },
+    adminGive: (uid, amount, reason) => rpc('admin_give', { p_uid: uid, p_amount: Math.round(+amount || 0), p_reason: reason || null }, 'acct'),
+    adminGiveAll: (amount, reason, verified) => rpc('admin_give_all', { p_amount: Math.round(+amount || 0), p_reason: reason || null, p_verified: !!verified }, 'acct'),
+    adminGifts: () => rpc('admin_gifts', {}, 'acct'),
     resetRoom: h => rpc('reset_room', { p_handle: hNorm(h) }, W()),
     /* ---------- 💬 동네 수다 ---------- */
     async messages(){ const d = await select(c => c.from('chat_messages').select('id,handle,body,created_at' + (v2 ? ',nick,pid' : '')).order('id', { ascending: false }).limit(100)); return d ? d.reverse() : null; },
@@ -508,6 +526,53 @@ function createMock({ qs, residents }){
   })();
   let mkId = MK.reduce((m, x) => Math.max(m, x.id), 600);
   SS.set('market', MK);
+  // 🤝 거래: 가짜 이웃 가방 (pid → { 열쇠: 개수 }) · 거래 목록 · 🎁 선물 (pid → [...])
+  const priceK = k => (shopInfo(k) || { price: 0 }).price;
+  const FB = SS.get('fakebags', null) || Object.fromEntries(FAKE.map((f, i) => {
+    const paid = SHOP.filter(x => x.price > 0), o = {};
+    for (let j = 0; j < 3; j++) { const x = paid[(i * 11 + j * 17 + 5) % paid.length]; o[x.key] = Math.min(x.cap, (o[x.key] || 0) + 1 + ((i + j) % 2)); }
+    return [f.pid, o];
+  }));
+  SS.set('fakebags', FB);
+  const TR = SS.get('trades', []);
+  let trId = TR.reduce((m, x) => Math.max(m, x.id), 900);
+  const saveTR = () => { SS.set('trades', TR); SS.set('fakebags', FB); };
+  const GIFTS = SS.get('gifts', {}), GLOG = SS.get('giftlog', []);
+  const saveG = () => { SS.set('gifts', GIFTS); SS.set('giftlog', GLOG); };
+  const whoOf = pid => { const f = FAKE.find(x => x.pid === pid); if (f) return f; const a = Object.values(reg).find(x => x.pid === pid); return a || null; };
+  const whoOut = f => ({ nick: f.nick, animal: f.animal, color: f.color, pid: f.pid, v: !!f.handle });
+  const visibleWho = f => !!f && !f.flagged && !f.suspended;
+  const tradeHas = (pid, side) => {   // 나(지갑) · 가짜 이웃(FB) → null · 'short' · 'coins'
+    const a = A(), mine = a && a.pid === pid, w = mine ? wal(a) : null;
+    for (const [k, n] of Object.entries(side.items || {})) if ((mine ? bagFree(w, k) : (FB[pid] || {})[k] || 0) < n) return 'short';
+    if (mine && w.coins < (side.coins | 0)) return 'coins';
+    return null;
+  };
+  const tradeFits = (pid, out, inn) => {
+    const a = A(), mine = a && a.pid === pid, bag = mine ? wal(a).bag : FB[pid] || {};
+    for (const [k, n] of Object.entries(inn.items || {})) if ((bag[k] || 0) - ((out.items || {})[k] || 0) + n > (shopInfo(k) || { cap: 1 }).cap) return 'cap';
+    return null;
+  };
+  const tradeMove = (from, to, side) => {
+    const a = A(), bagOf = pid => (a && a.pid === pid ? wal(a).bag : (FB[pid] = FB[pid] || {}));
+    const bf = bagOf(from), bt = bagOf(to);
+    for (const [k, n] of Object.entries(side.items || {})) { bf[k] = (bf[k] || 0) - n; if (bf[k] <= 0) delete bf[k]; bt[k] = (bt[k] || 0) + n; }
+    const c = side.coins | 0;
+    if (c && a) { if (a.pid === from) wal(a).coins -= c; if (a.pid === to) wal(a).coins += c; }
+  };
+  const cleanSide = s0 => ({ items: Object.fromEntries(Object.entries((s0 && s0.items) || {}).filter(([, n]) => n > 0).map(([k, n]) => [k, n | 0])), coins: (s0 && s0.coins) | 0 });
+  const doneToday = pid => TR.filter(t => t.status === 'done' && t.done_at && kday() === new Date(t.done_at + 9 * 3600e3).toISOString().slice(0, 10) && (t.from === pid || t.to === pid)).length;
+  // 화면 확인용: 처음 로그인하면 이웃 두 명이 제안을 보내 둬요 · ?mock=gift 면 관리사무소 선물 하나
+  function seedFor(a){
+    if (!a || SS.get('seeded.' + a.pid, false)) return;
+    SS.set('seeded.' + a.pid, true);
+    const f1 = FAKE[1], f3 = FAKE[3], k1 = Object.keys(FB[f1.pid])[0], k3 = Object.keys(FB[f3.pid])[0];
+    const v1 = priceK(k1), v3 = priceK(k3);
+    TR.push({ id: ++trId, from: f1.pid, to: a.pid, give: { items: { [k1]: 1 }, coins: 0 }, want: { items: {}, coins: Math.round(v1 * .8) }, status: 'open', at: Date.now() - 40 * 60e3, ends: Date.now() + 20 * 3600e3, seen: false });
+    TR.push({ id: ++trId, from: f3.pid, to: a.pid, give: { items: { [k3]: 1 }, coins: 20 }, want: { items: {}, coins: Math.round((v3 + 20) * .9) }, status: 'open', at: Date.now() - 8 * 60e3, ends: Date.now() + 23 * 3600e3, seen: false });
+    saveTR();
+    if (flags.has('gift')) { (GIFTS[a.pid] = GIFTS[a.pid] || []).push({ id: Date.now() % 1e6, amount: 300, reason: '첫 주 축하 선물 🎉', at: iso(Date.now() - 3600e3) }); saveG(); }
+  }
   // 가짜 이웃 점수 (게임마다 · 날마다 같아요)
   const fakeScore = (f, g, week) => {
     let h = 0; for (const ch of f.pid + g + (week ? kweek() : 'all')) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
@@ -1097,6 +1162,127 @@ function createMock({ qs, residents }){
       return later(120, { ok: true, game: g, bet, win, coins: w.coins, result, used: e.bet, plays: e.plays });
     },
     arcadeSet: async () => later(60, { ...arc }),
+    async econNews(){
+      if (v1) return { ok: false, err: 'missing' };
+      const a = A(); if (!a) return { ok: false, err: 'login' };
+      seedFor(a);
+      const now = Date.now();
+      return later(70, { ok: true, trades_in: TR.filter(t => t.to === a.pid && t.status === 'open' && t.ends > now && visibleWho(whoOf(t.from))).length,
+        trades_new: TR.filter(t => t.from === a.pid && !t.seen && t.status !== 'open').length, gifts: (GIFTS[a.pid] || []).slice() });
+    },
+    async giftClaim(id){
+      const a = A(); if (!a) return { ok: false, err: 'login' };
+      const L = GIFTS[a.pid] || [], take = L.filter(g => id == null || g.id === id);
+      if (!take.length) return { ok: false, err: 'gone' };
+      GIFTS[a.pid] = L.filter(g => !take.includes(g));
+      const got = take.reduce((x, g) => x + g.amount, 0), w = wal(a);
+      w.coins += got; w.total += got; saveW(); saveG();
+      return later(200, { ok: true, got, n: take.length, coins: w.coins });
+    },
+    trade: {
+      async bag(pid){
+        const a = A(); if (!a) return { ok: false, err: 'login' };
+        const f = whoOf(pid);
+        if (!visibleWho(f)) return { ok: false, err: 'who' };
+        if (f.pid === a.pid) return { ok: false, err: 'self' };
+        const w = wal(a), mine = Object.fromEntries(Object.keys(w.bag).map(k => [k, bagFree(w, k)]).filter(([, n]) => n > 0));
+        return later(140, { ok: true, who: whoOut(f), theirs: { ...(FB[pid] || {}) }, mine, coins: w.coins });
+      },
+      async offer(pid, give, want){
+        const a = A(); if (!a) return { ok: false, err: 'login' };
+        const f = whoOf(pid);
+        if (!visibleWho(f)) return { ok: false, err: 'who' };
+        if (f.pid === a.pid) return { ok: false, err: 'self' };
+        give = cleanSide(give); want = cleanSide(want);
+        const e = tradeCheck(give, want, priceK) || tradeHas(a.pid, give);
+        if (e) return { ok: false, err: e };
+        const now = Date.now(), mine = TR.filter(t => t.from === a.pid);
+        if (mine.filter(t => t.status === 'open' && t.ends > now).length >= ECON.trade.open) return { ok: false, err: 'full' };
+        if (mine.some(t => t.to === pid && t.status === 'open' && t.ends > now)) return { ok: false, err: 'pair' };
+        if (mine.filter(t => kday() === new Date(t.at + 9 * 3600e3).toISOString().slice(0, 10)).length >= ECON.trade.sendPerDay) return { ok: false, err: 'many' };
+        const t = { id: ++trId, from: a.pid, to: pid, give, want, status: 'open', at: now, ends: now + ECON.trade.hours * 3600e3, seen: false };
+        TR.push(t); saveTR();
+        return later(220, { ok: true, id: t.id });
+      },
+      async box(){
+        const a = A(); if (!a) return { ok: false, err: 'login' };
+        const now = Date.now();
+        TR.forEach(t => {
+          if (t.status === 'open' && t.ends <= now && (t.from === a.pid || t.to === a.pid)) { t.status = 'gone'; t.why = 'time'; t.done_at = now; }
+          // 화면 확인용: 내가 보낸 제안은 25초 뒤 가짜 이웃이 답해요 (가진 물건이면 수락 · 아니면 거절)
+          if (t.status === 'open' && t.from === a.pid && now - t.at > 25e3) {
+            if (tradeHas(t.to, t.want) || tradeHas(a.pid, t.give)) { t.status = 'no'; t.done_at = now; }
+            else if (tradeFits(a.pid, t.give, t.want)) { t.status = 'gone'; t.why = 'cap'; t.done_at = now; }
+            else { tradeMove(a.pid, t.to, t.give); tradeMove(t.to, a.pid, t.want); t.status = 'done'; t.done_at = now; saveW(); }
+          }
+        });
+        const inn = TR.filter(t => t.to === a.pid && t.status === 'open' && visibleWho(whoOf(t.from))).sort((x, y) => y.at - x.at)
+          .map(t => ({ ...whoOut(whoOf(t.from)), id: t.id, give: t.give, want: t.want, ends: iso(t.ends), at: iso(t.at) }));
+        const out = TR.filter(t => t.from === a.pid && whoOf(t.to)).sort((x, y) => y.at - x.at).slice(0, 15)
+          .map(t => ({ ...whoOut(whoOf(t.to)), id: t.id, give: t.give, want: t.want, ends: iso(t.ends), status: t.status, why: t.why || null, done_at: t.done_at ? iso(t.done_at) : null, new: !t.seen && t.status !== 'open' }));
+        TR.forEach(t => { if (t.from === a.pid && t.status !== 'open') t.seen = true; });
+        saveTR();
+        return later(160, { ok: true, in: inn, out, done: doneToday(a.pid), max: ECON.trade.perDay, open: TR.filter(t => t.from === a.pid && t.status === 'open').length });
+      },
+      async accept(id){
+        const a = A(); if (!a) return { ok: false, err: 'login' };
+        const t = TR.find(x => x.id === id && x.to === a.pid);
+        if (!t) return { ok: false, err: 'gone' };
+        if (t.status !== 'open') return { ok: false, err: 'done' };
+        if (t.ends <= Date.now() || !visibleWho(whoOf(t.from))) return { ok: false, err: 'gone' };
+        if (doneToday(a.pid) >= ECON.trade.perDay) return { ok: false, err: 'max' };
+        if (tradeHas(t.from, t.give)) { t.status = 'gone'; t.why = 'short'; saveTR(); return { ok: false, err: 'their' }; }
+        const e = tradeHas(a.pid, t.want); if (e) return { ok: false, err: e };
+        if (tradeFits(a.pid, t.want, t.give)) return { ok: false, err: 'cap' };
+        tradeMove(t.from, a.pid, t.give); tradeMove(a.pid, t.from, t.want);
+        t.status = 'done'; t.done_at = Date.now(); saveW(); saveTR();
+        return later(260, { ok: true, coins: wal(a).coins });
+      },
+      async reject(id){
+        const a = A(); if (!a) return { ok: false, err: 'login' };
+        const t = TR.find(x => x.id === id && x.to === a.pid && x.status === 'open');
+        if (!t) return { ok: false, err: 'gone' };
+        t.status = 'no'; t.done_at = Date.now(); saveTR();
+        return later(150, { ok: true });
+      },
+      async cancel(id){
+        const a = A(); if (!a) return { ok: false, err: 'login' };
+        const t = TR.find(x => x.id === id && x.from === a.pid && x.status === 'open');
+        if (!t) return { ok: false, err: 'gone' };
+        t.status = 'cancel'; t.done_at = Date.now(); t.seen = true; saveTR();
+        return later(150, { ok: true });
+      }
+    },
+    async adminGive(u, amount, reason){
+      if (!isAdmin()) return { ok: false, err: 'admin' };
+      amount = Math.round(+amount || 0);
+      if (amount < 1 || amount > ECON.gift.max) return { ok: false, err: 'amount', max: ECON.gift.max };
+      const r = String(u).startsWith('me-') ? reg[String(u).slice(3)] : [...FAKE, ...EXTRA].find(x => x.uid === u);
+      if (!r) return { ok: false, err: 'account' };
+      const why = String(reason || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, ECON.gift.reasonMax);
+      (GIFTS[r.pid] = GIFTS[r.pid] || []).push({ id: Date.now() % 1e9 + Math.floor(Math.random() * 1000), amount, reason: why, at: iso(Date.now()) });
+      GLOG.unshift({ batch: GLOG.length + 1, amount, reason: why, n: 1, claimed: 0, at: iso(Date.now()), nick: r.nick });
+      saveG();
+      return later(220, { ok: true, n: 1, batch: GLOG.length });
+    },
+    async adminGiveAll(amount, reason, verified){
+      if (!isAdmin()) return { ok: false, err: 'admin' };
+      amount = Math.round(+amount || 0);
+      if (amount < 1 || amount > ECON.gift.max) return { ok: false, err: 'amount', max: ECON.gift.max };
+      const why = String(reason || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, ECON.gift.reasonMax);
+      const who = [...Object.values(reg), ...FAKE].filter(x => !x.flagged && !x.suspended && (!verified || x.handle));
+      who.forEach((x, i) => (GIFTS[x.pid] = GIFTS[x.pid] || []).push({ id: Date.now() % 1e9 + i, amount, reason: why, at: iso(Date.now()) }));
+      GLOG.unshift({ batch: GLOG.length + 1, amount, reason: why, n: who.length, claimed: 0, at: iso(Date.now()), nick: null });
+      saveG();
+      return later(260, { ok: true, n: who.length, batch: GLOG.length });
+    },
+    async adminGifts(){
+      if (!isAdmin()) return { ok: false, err: 'admin' };
+      const trades = TR.filter(t => t.status === 'done').sort((x, y) => y.done_at - x.done_at).slice(0, 30)
+        .map(t => ({ id: t.id, give: t.give, want: t.want, done_at: iso(t.done_at), from_nick: (whoOf(t.from) || {}).nick, to_nick: (whoOf(t.to) || {}).nick }));
+      if (!trades.length) trades.push({ id: 1, give: { items: { sled: 1 }, coins: 0 }, want: { items: {}, coins: 70 }, done_at: iso(Date.now() - 20 * 60e3), from_nick: '별빛토끼', to_nick: '라면왕' });
+      return later(180, { ok: true, gifts: GLOG.slice(0, 20), trades, today: { trades: trades.length, gifts: GLOG.reduce((x, g) => x + g.amount * g.n, 0) } });
+    },
     async adminArcade(o = {}){
       if (!isAdmin()) return { ok: false, err: 'admin' };
       const cl = (v, lo, hi) => Math.min(hi, Math.max(lo, v | 0));

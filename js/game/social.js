@@ -15,6 +15,8 @@ import { createDecor2 } from './decor2.js';
 import { HANDLE_RE, quietNow } from './net.js';
 import { NICK_MSG } from '../account-rules.js';
 import { avatarSVG } from './avatar.js';
+import { labelOf } from './econ.js';
+import { ECON } from '../econ-rules.js';
 import { $, esc, toast, showSheet, closeSheet, sheetOpen, copyLink, store } from './ui.js';
 import { sfx } from './sfx.js';
 
@@ -580,7 +582,7 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, coins = nu
   /* ======================================================================
      🛠️ 관리자 (?admin)
      ====================================================================== */
-  const A = { tab: 'msgs', data: null, armed: null, armT: 0, acc: null, q: '', ren: null };
+  const A = { tab: 'msgs', data: null, armed: null, armT: 0, acc: null, q: '', ren: null, give: null, gifts: null, gmiss: false };
   async function openAdmin(){
     showSheet('admin', null);
     $('adTabs').innerHTML = '';
@@ -661,19 +663,61 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, coins = nu
         (a.flagged ? '<small class="aflag">🙈 신고 ' + 3 + '명 이상 → 다른 사람 화면에서 숨김 · 확인해 주세요</small>' : '') +
         (susp ? '<small class="aflag">⏸ 정지 ' + (forever ? '영구' : kstText(a.suspended_until) + '까지') + (a.suspend_reason ? ' · ' + esc(a.suspend_reason) : '') + '</small>' : '') + '</div></div>' +
         (A.ren === a.uid ? '<div class="adform two"><input id="adRen" class="linkbox" value="' + esc(a.nick) + '" maxlength="16" autocomplete="off"><button class="btn sm primary" data-adrengo="' + esc(a.uid) + '">바꾸기</button></div>' : '') +
+        (A.give === a.uid ? giveForm('adGiveGo', a.uid, esc(a.nick) + '님에게') : '') +
         '<div class="adb"><button class="dch" data-adren="' + esc(a.uid) + '">✏️ 닉네임</button>' +
+        (A.gmiss || susp ? '' : '<button class="dch gold" data-adgive="' + esc(a.uid) + '">🪙 코인 주기</button>') +
         (susp ? '<button class="dch" data-adsus="' + esc(a.uid) + '" data-h="-1">▶ 정지 풀기</button>' : '<button class="dch" data-adsus="' + esc(a.uid) + '" data-h="24">⏸ 24시간</button><button class="dch warn" data-adsus="' + esc(a.uid) + '" data-h="0">⏸ 영구</button>') +
         (a.reports || a.flagged ? '<button class="dch" data-adclr="' + esc(a.uid) + '">🚩 확인 끝</button>' : '') +
         '<button class="dch warn" data-addacc="' + esc(a.uid) + '">🗑️ 삭제</button></div></div>';
     }).join('');
   }
+  // 🪙 코인 선물 (005_trade.sql · 받는 사람은 🎁 선물함에서 받아요 · 한 번에 ECON.gift.max 까지)
+  function giveForm(act, key, who){
+    return '<div class="adgive"><b>🎁 ' + who + ' 코인 선물</b><div class="adform two"><input id="adGiveN" class="linkbox" type="number" inputmode="numeric" min="1" max="' + ECON.gift.max + '" placeholder="코인 (1~' + ECON.gift.max.toLocaleString('ko-KR') + ')" value="100">' +
+      '<input id="adGiveR" class="linkbox" maxlength="' + ECON.gift.reasonMax + '" placeholder="선물 이유 (예: 이벤트 당첨 🎉)" autocomplete="off"></div>' +
+      '<div class="adgq">' + [50, 100, 300, 1000].map(v => '<button class="dch" data-adgq="' + v + '">' + v + '</button>').join('') + '</div>' +
+      '<button class="btn sm primary" data-' + act + '="' + esc(key) + '">🎁 보내기</button></div>';
+  }
+  const sideText = s => [...Object.entries((s && s.items) || {}).map(([k, n]) => { const l = labelOf(k); return l.emoji + ' ' + l.name.replace(/^.* · /, '') + (n > 1 ? '×' + n : ''); }), ...(s && s.coins ? ['🪙' + s.coins] : [])].join(' ') || '-';
+  function coinsHTML(){
+    const G = A.gifts;
+    if (A.gmiss) return '<div class="anote">⚠️ <b>supabase/005_trade.sql</b> 을 아직 안 붙였어요 → 🤝 거래 · 🎁 코인 선물이 꺼져 있어요 (README)</div>';
+    let h = '<div class="adgive all"><b>🎁 모두에게 코인 선물</b><small>받는 사람 화면에 🎁 선물함이 떠요 · 한 번에 ' + ECON.gift.max.toLocaleString('ko-KR') + '코인까지 · 진짜 돈이 아니에요</small>' +
+      '<div class="adform two"><input id="adGiveN" class="linkbox" type="number" inputmode="numeric" min="1" max="' + ECON.gift.max + '" placeholder="코인" value="100"><input id="adGiveR" class="linkbox" maxlength="' + ECON.gift.reasonMax + '" placeholder="선물 이유 (예: 100세대 축하 🎉)" autocomplete="off"></div>' +
+      '<div class="adgq">' + [50, 100, 300, 1000].map(v => '<button class="dch" data-adgq="' + v + '">' + v + '</button>').join('') + '</div>' +
+      '<div class="adb"><button class="dch gold" data-adgall="0">🎁 로그인 계정 모두에게</button><button class="dch" data-adgall="1">✅ 인증 주민에게만</button></div>' +
+      '<small>한 명에게 줄 때는 👥 계정 탭에서 🪙 코인 주기</small></div>';
+    if (!G) return h + '<p class="cempty">불러오는 중…</p>';
+    h += '<p class="muted">오늘(한국): 끝난 거래 <b>' + (G.today ? G.today.trades : 0) + '</b>건 · 선물한 코인 <b>' + ((G.today ? G.today.gifts : 0) || 0).toLocaleString('ko-KR') + '</b></p>';
+    h += '<div class="adsec">🎁 최근 선물</div>' + ((G.gifts || []).length ? G.gifts.map(g => '<div class="adrow"><div class="adm"><b>🪙 ' + g.amount.toLocaleString('ko-KR') + '</b> × ' + (g.nick ? esc(g.nick) : g.n + '명') + ' <small>' + ago(g.at) + ' · 받음 ' + (g.claimed || 0) + '/' + g.n + '</small>' + (g.reason ? '<p>' + esc(g.reason) + '</p>' : '') + '</div></div>').join('') : '<p class="cempty">아직 보낸 선물이 없어요</p>');
+    h += '<div class="adsec">🤝 최근 끝난 거래</div>' + ((G.trades || []).length ? G.trades.map(t => '<div class="adrow"><div class="adm"><b>' + esc(t.from_nick || '?') + '</b> ⇄ <b>' + esc(t.to_nick || '?') + '</b> <small>' + ago(t.done_at) + '</small><p>' + esc(sideText(t.give)) + '  ⇄  ' + esc(sideText(t.want)) + '</p></div></div>').join('') : '<p class="cempty">아직 끝난 거래가 없어요</p>');
+    return h;
+  }
+  async function loadGifts(draw = true){
+    const r = await net.adminGifts().catch(() => null);
+    if (r && r.ok) { A.gifts = r; A.gmiss = false; }
+    else if (r && (r.err === 'missing' || (r.err === 'net' && /admin_gifts|function|schema cache/i.test(r.detail || '')))) A.gmiss = true;
+    else { A.gifts = { gifts: [], trades: [], today: null }; if (r && r.err === 'admin') toast('관리자만 볼 수 있어요'); }
+    if (draw) renderAdmin();
+  }
+  async function adGive(btn, uid){
+    const n = Math.round(+($('adGiveN') || {}).value || 0), why = (($('adGiveR') || {}).value || '').trim();
+    if (!(n >= 1 && n <= ECON.gift.max)) { toast('코인은 1~' + ECON.gift.max.toLocaleString('ko-KR') + ' 사이로 써 주세요'); return; }
+    if ((n >= 1000 || uid[0] === '*') && !arm(btn, 'give' + uid + n)) return;
+    btn.disabled = true;
+    const r = uid === '*' || uid === '*v' ? await net.adminGiveAll(n, why, uid === '*v').catch(() => null) : await net.adminGive(uid, n, why).catch(() => null);
+    btn.disabled = false;
+    if (r && r.ok) { sfx.play('ding'); toast('🎁 ' + (r.n > 1 ? r.n + '명에게 ' : '') + n.toLocaleString('ko-KR') + '코인 선물을 보냈어요 · 받는 사람 화면에 🎁 이 떠요', 3000); A.give = null; A.gifts = null; if (A.tab === 'coins') loadGifts(); else renderAdmin(); }
+    else toast(r && r.err === 'amount' ? '코인은 1~' + ((r.max || ECON.gift.max)).toLocaleString('ko-KR') + ' 사이로' : ADM_ERR[r && r.err] || '안 됐어요', 2400);
+  }
   function renderAdmin(){
     const d = A.data, n = x => (x || []).length;
-    const tabs = [...(d.v === 2 ? [['accts', '👥 계정', A.acc ? A.acc.total || 0 : d.accounts || 0, d.flagged]] : []), ['msgs', '💬 메시지', n(d.messages)], ['reps', '🚩 신고', n(d.reports)], ['bans', '⛔ 금지', n(d.bans)], ['words', '🔤 금지어', n(d.words)]];
-    if (d.v !== 2 && A.tab === 'accts') A.tab = 'msgs';
+    const tabs = [...(d.v === 2 ? [['accts', '👥 계정', A.acc ? A.acc.total || 0 : d.accounts || 0, d.flagged], ['coins', '🪙 코인', A.gifts ? n(A.gifts.gifts) : '·']] : []), ['msgs', '💬 메시지', n(d.messages)], ['reps', '🚩 신고', n(d.reports)], ['bans', '⛔ 금지', n(d.bans)], ['words', '🔤 금지어', n(d.words)]];
+    if (d.v !== 2 && (A.tab === 'accts' || A.tab === 'coins')) A.tab = 'msgs';
     $('adTabs').innerHTML = tabs.map(([k, name, c, warn]) => '<button class="dch' + (A.tab === k ? ' on' : '') + '" data-adtab="' + k + '">' + name + ' <small>' + c + '</small>' + (warn ? ' <small class="awarn">🚩' + warn + '</small>' : '') + '</button>').join('');
     let h = d.v === 2 ? '' : '<div class="anote">⚠️ <b>supabase/002_accounts.sql</b> 을 아직 안 붙였어요 → 👤 계정 · 🟢 온라인 표시가 꺼져 있어요 (README)</div>';
     if (A.tab === 'accts') { $('adBody').innerHTML = h + accountsHTML(d); bindAdminInputs(); return; }
+    if (A.tab === 'coins') { $('adBody').innerHTML = h + coinsHTML(); return; }
     h += chatLockCard(d);
     if (A.tab === 'msgs') {
       h += (d.messages || []).length ? d.messages.map(m => '<div class="adrow' + (m.hidden ? ' hid' : '') + '"><div class="adm">' + whoM(m) + ' <small>' + ago(m.created_at) + (m.reports ? ' · 🚩' + m.reports : '') + (m.hidden ? ' · 숨김' + (m.hidden_reason === 'reports' ? '(신고)' : '') : '') + '</small><p>' + esc(m.body) + '</p></div>' +
@@ -697,7 +741,7 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, coins = nu
     const q = $('adQ'); if (q) q.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); A.q = q.value.trim(); loadAccounts(); } });
     const r = $('adRen'); if (r) { r.focus(); r.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); adRename(A.ren); } }); }
   }
-  const ADM_ERR = { admin: '관리자만 할 수 있어요', self: '나 자신에게는 할 수 없어요', missing: '없는 계정이에요', handle: '아이디 모양이 이상해요', server: '서버에서 바꾸지 못했어요' };
+  const ADM_ERR = { admin: '관리자만 할 수 있어요', self: '나 자신에게는 할 수 없어요', missing: '없는 계정이에요', account: '없는 계정이에요', handle: '아이디 모양이 이상해요', server: '서버에서 바꾸지 못했어요' };
   async function adRename(uid){
     const inp = $('adRen'); if (!inp) return;
     const r = await net.admin.rename(uid, inp.value);
@@ -706,10 +750,14 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, coins = nu
     await loadAccounts();
   }
   function adminClick(e){
-    const t = e.target.closest('[data-adtab],[data-adlock],[data-adhide],[data-addel],[data-adban],[data-adunban],[data-adunword],[data-adpres],[data-adren],[data-adrengo],[data-adsus],[data-adclr],[data-addacc]');
+    const t = e.target.closest('[data-adtab],[data-adlock],[data-adhide],[data-addel],[data-adban],[data-adunban],[data-adunword],[data-adpres],[data-adren],[data-adrengo],[data-adsus],[data-adclr],[data-addacc],[data-adgive],[data-adgivego],[data-adgall],[data-adgq]');
     if (!t) return false;
+    if (t.dataset.adgq) { const i = $('adGiveN'); if (i) i.value = t.dataset.adgq; return true; }
+    if (t.dataset.adgive) { A.give = A.give === t.dataset.adgive ? null : t.dataset.adgive; A.ren = null; renderAdmin(); const i = $('adGiveN'); if (i) i.focus(); return true; }
+    if (t.dataset.adgivego) { adGive(t, t.dataset.adgivego); return true; }
+    if (t.dataset.adgall) { adGive(t, t.dataset.adgall === '1' ? '*v' : '*'); return true; }
     const ad = net.admin, done = (p, after = loadAdmin) => p.then(r => { if (!r || !r.ok) toast(ADM_ERR[r && r.err] || (r && r.err ? '안 됐어요 (' + r.err + ')' : '연결이 잠깐 끊겼어요')); return after(); });
-    if (t.dataset.adtab) { A.tab = t.dataset.adtab; A.ren = null; if (A.tab === 'accts') loadAccounts(); else renderAdmin(); }
+    if (t.dataset.adtab) { A.tab = t.dataset.adtab; A.ren = null; A.give = null; if (A.tab === 'accts') loadAccounts(); else if (A.tab === 'coins') { renderAdmin(); loadGifts(); } else renderAdmin(); }
     else if (t.dataset.adpres) { const on = t.dataset.adpres === '1'; done(ad.presence(on).then(r => { if (r && r.ok) { toast(on ? '🟢 온라인 표시를 다시 켰어요' : '⛔ 온라인 표시를 모두 껐어요 · 아무에게도 안 보여요', 2800); pullStatus(); } return r; })); }
     else if (t.dataset.adren) { A.ren = A.ren === t.dataset.adren ? null : t.dataset.adren; renderAdmin(); bindAdminInputs(); }
     else if (t.dataset.adrengo) adRename(t.dataset.adrengo);

@@ -3,8 +3,8 @@
    · 코인은 게임 안에서만 (진짜 돈·결제·현금 바꾸기·코인 보내기 없음) · 장터는 물건만 사고팔아요 (값은 상점 값의 50~150%)
    · 오락실은 한 판·하루 한도가 있고 관리자가 ?admin 에서 바로 바꾸거나 꺼요 · 평균하면 조금씩 잃어요 (화면에도 써 둬요)
    · 004 가 없는 서버면(err 'missing') 이 화면들은 숨어요 */
-import { ECON, questsOf, marketRange, marketNet, sellPrice } from '../econ-rules.js';
-import { fmtCoin } from '../coin-rules.js';
+import { ECON, questsOf, marketRange, marketNet, sellPrice, tradeCheck, tradeValue, tradeItems } from '../econ-rules.js';
+import { fmtCoin, attendCoins } from '../coin-rules.js';
 import { itemInfo, shopInfo, PAPERS2, FLOORS2, RUGS2, VIEWS } from '../room-items.js';
 import { avatarSVG } from './avatar.js';
 import { $, esc, toast, showSheet, sheetOpen } from './ui.js';
@@ -18,6 +18,7 @@ export function labelOf(key){
   const it = itemInfo(key); return it ? { emoji: it.emoji, name: it.name } : { emoji: '🎁', name: key };
 }
 const left = iso => { const ms = new Date(iso) - Date.now(); if (ms <= 0) return '끝남'; const h = Math.floor(ms / 3600e3); return h >= 24 ? Math.floor(h / 24) + '일 ' + (h % 24) + '시간' : h >= 1 ? h + '시간' : Math.max(1, Math.round(ms / 60e3)) + '분'; };
+const ago = iso => { const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000); return s < 50 ? '방금' : s < 3600 ? Math.round(s / 60) + '분 전' : s < 86400 ? Math.floor(s / 3600) + '시간 전' : Math.floor(s / 86400) + '일 전'; };
 const bits = n => { let c = 0; while (n) { c += n & 1; n >>>= 1; } return c; };
 // 줍는 동전 자리 (날짜마다 같아요 · 모두 같은 자리)
 export function pickSpots(day, n = ECON.pickup.n){
@@ -26,7 +27,7 @@ export function pickSpots(day, n = ECON.pickup.n){
   return Array.from({ length: n }, () => [rnd(), rnd()]);
 }
 
-// hooks: { coins (createCoins) · handle() · isAdmin() · openStreet() · openGames() · openDecor() · openLogin(msg) · isBlocked(pid) · visitSomeone() }
+// hooks: { coins (createCoins) · handle() · isAdmin() · openStreet() · openGames() · openLogin(msg) · isBlocked(pid) · visitSomeone() · people() 🟢 접속한 계정 · busy() 게임·꾸미기 중 · confetti(n) }
 export function createEcon({ net, hooks }){
   const coins = hooks.coins;
   let es = null;            // 마지막 econ_status
@@ -43,9 +44,9 @@ export function createEcon({ net, hooks }){
     const r = await net.econStatus().catch(() => null);
     if (r && r.err === 'missing') { missing = true; es = null; }
     else es = r && r.ok ? r : null;
-    const chip = $('coinChip');
-    if (chip && es) chip.classList.toggle('dot', chip.classList.contains('dot') || claimable());
     emit();
+    await pullNews();
+    paintDot();
     return es;
   }
   const rerender = (sel, fn) => { const b = $('sheet'); if (sheetOpen() === 'sheet' && b.querySelector(sel)) b.querySelector('.body').innerHTML = fn(); };
@@ -53,8 +54,11 @@ export function createEcon({ net, hooks }){
   /* ---------- 지갑에 붙는 줄 (coins.js 지갑 화면 안) ---------- */
   function walletLine(){
     if (missing || !cst()) return '';
-    const dot = claimable() ? ' <i class="edot"></i>' : '';
-    return '<div class="ebtns"><button class="btn" data-act="econEarn">💼 오늘 벌기' + dot + '</button><button class="btn" data-act="market">🏪 장터</button><button class="btn" data-act="arcade">🎰 오락실</button></div>';
+    const d = claimable() ? ' <i class="edot"></i>' : '', g = gifts(), tn = news ? news.trades_in + news.trades_new : 0;
+    return (g.length ? '<button class="gbanner" data-act="gOpen">🎁 관리사무소 선물 ' + g.length + '개 <b>+' + fmtCoin(g.reduce((a, x) => a + x.amount, 0)) + '🪙</b><span>받기 ›</span></button>' : '') +
+      '<div class="ebtns' + (tmiss ? '' : ' four') + '"><button class="btn" data-act="econEarn">💼 오늘 벌기' + d + '</button><button class="btn" data-act="market">🏪 장터</button>' +
+      (tmiss ? '' : '<button class="btn" data-act="trades">🤝 거래<i id="trBadge" class="tbadge"' + (tn ? '' : ' hidden') + '>' + tn + '</i></button>') +
+      '<button class="btn" data-act="arcade">🎰 오락실</button></div>';
   }
 
   /* ---------- 💼 오늘 벌기 ---------- */
@@ -70,7 +74,13 @@ export function createEcon({ net, hooks }){
       return row(Q.emoji, esc(Q.title), '🪙 +' + q.coin, r);
     }).join('');
     const pk = bits(es.picks), v = es.visits, lk = es.likes;
-    return '<h2 class="eearn">💼 오늘 벌기</h2><p class="muted center">하루마다 새로 생겨요 · 한국 시간 밤 12시</p>' +
+    // 오늘 아직 받을 수 있는 코인 (게임 코인 남은 것까지)
+    const more = (a.done ? 0 : a.next || 0) + (es.rent.done ? 0 : es.rent.coin) + es.quests.reduce((x, q) => x + (q.claimed ? 0 : q.coin), 0) +
+      Math.max(0, es.pick_n - pk) * es.pick_coin + Math.max(0, v.max - v.n) * v.coin + Math.max(0, lk.max - lk.gave) * ECON.like.give + Math.max(0, c.cap - c.today);
+    const got = (a.done ? attendCoins(a.streak || 1) : 0) + (es.rent.done ? es.rent.coin : 0) + es.quests.reduce((x, q) => x + (q.claimed ? q.coin : 0), 0) + pk * es.pick_coin + v.n * v.coin + lk.gave * ECON.like.give + lk.got * ECON.like.get + c.today;
+    const pct = Math.round(100 * got / Math.max(1, got + more));
+    return '<h2 class="eearn">💼 오늘 벌기</h2>' +
+      '<div class="esum"><div><b>+' + fmtCoin(got) + '🪙</b> 오늘 모았어요</div><div class="wbar"><i style="width:' + pct + '%"></i></div><small>' + (more ? '아직 <b>+' + fmtCoin(more) + '🪙</b> 더 받을 수 있어요 · 한국 시간 밤 12시에 새로' : '🎉 오늘 받을 수 있는 건 다 받았어요! · 내일 또') + '</small></div>' +
       '<div class="esec">오늘 바로</div>' +
       row('📅', '출석', a.done ? '연속 ' + (a.streak || 1) + '일' : '날마다 오면 조금씩 늘어요', a.done ? done : '<button class="btn sm primary" data-act="eAttend">+' + (a.next || 0) + '🪙 받기</button>') +
       row('🏠', '월세', hooks.handle() ? '집이 넓을수록 많이 받아요' : '✅ 내 방을 연결하면 더 받아요', es.rent.done ? done : '<button class="btn sm primary" data-act="eRent">+' + es.rent.coin + '🪙 받기</button>') +
@@ -94,7 +104,7 @@ export function createEcon({ net, hooks }){
   async function act(btn, p, ok){
     if (btn) { btn.disabled = true; btn.textContent = '…'; }
     const r = await p.catch(() => null);
-    if (r && r.ok) { setCoins(r.coins); if (r.got) { sfx.play('ding'); toast(ok(r), 2400); } }
+    if (r && r.ok) { setCoins(r.coins); if (r.got) { sfx.play('coin'); burst(btn, '+' + fmtCoin(r.got)); toast(ok(r), 2400); } }
     else toast(errMsg(r), 2600);
     await refresh(); return r;
   }
@@ -138,7 +148,7 @@ export function createEcon({ net, hooks }){
     btn.classList.add('on', 'pop');
     const r = await net.likeRoom(likeH).catch(() => null);
     setTimeout(() => btn.classList.remove('pop'), 400);
-    if (r && r.ok) { sfx.play('pop'); paintLike(r.likes, true, true); setCoins(r.coins); toast(r.got ? '👍 좋아요 +' + r.got + '🪙' : '👍 좋아요! (오늘 받는 코인은 다 받았어요)', 1800); refresh(); }
+    if (r && r.ok) { sfx.play('pop'); paintLike(r.likes, true, true); setCoins(r.coins); if (r.got) burst(btn, '+' + r.got); toast(r.got ? '👍 좋아요 +' + r.got + '🪙' : '👍 좋아요! (오늘 받는 코인은 다 받았어요)', 1800); refresh(); }
     else { if (!(r && r.err === 'done')) btn.classList.remove('on'); toast(errMsg(r), 2000); }
   }
 
@@ -150,7 +160,7 @@ export function createEcon({ net, hooks }){
     if (!es || picked(i)) return false;
     es.picks |= 1 << i; emit();
     const r = await net.pickCoin(i).catch(() => null);
-    if (r && r.ok) { sfx.play('ding'); setCoins(r.coins); toast('🪙 +' + r.got + ' · 오늘 ' + bits(r.picks) + '/' + ECON.pickup.n + '개', 1600); es.picks = r.picks; emit(); return true; }
+    if (r && r.ok) { sfx.play('coin'); setCoins(r.coins); toast('🪙 +' + r.got + ' · 오늘 ' + bits(r.picks) + '/' + ECON.pickup.n + '개', 1600); es.picks = r.picks; emit(); return true; }
     if (!(r && r.err === 'done')) { es.picks &= ~(1 << i); emit(); toast(errMsg(r), 2000); }
     return false;
   }
@@ -228,6 +238,235 @@ export function createEcon({ net, hooks }){
     return r;
   }
 
+  /* ---------- 🤝 주민 거래 · 🎁 관리사무소 선물 (005_trade.sql · 없는 서버면 'missing' → 숨겨요) ----------
+     · 물건 ↔ 물건 · 물건 ↔ 코인만 (코인만 보내기 없음) · 값 차이 50%까지 · 글 쓰는 칸 없음 · 결정은 서버가 해요 */
+  const TR = ECON.trade;
+  let news = null, tmiss = false, newsAt = -1e9;
+  const giftShown = new Set();
+  const tradeOn = () => !tmiss && !missing && !!cst();
+  const gifts = () => (news && news.gifts) || [];
+  const newsDot = () => !!news && (news.trades_in > 0 || news.trades_new > 0 || gifts().length > 0);
+  const dot = () => claimable() || newsDot();
+  function paintDot(){
+    const chip = $('coinChip'), c = cst();
+    if (chip && c) chip.classList.toggle('dot', !!(c.attend && !c.attend.done) || dot());
+    const tb = $('trBadge'); if (tb) { const n = news ? news.trades_in + news.trades_new : 0; tb.hidden = !n; tb.textContent = n; }
+  }
+  async function pullNews(force){
+    if (!tradeOn()) { news = null; return null; }
+    if (!force && performance.now() - newsAt < 12e3) return news;
+    newsAt = performance.now();
+    const r = await net.econNews().catch(() => null);
+    if (r && r.err === 'missing') { tmiss = true; news = null; emit(); return null; }
+    if (!(r && r.ok)) return news;
+    const was = news; news = r;
+    if (was && r.trades_in > was.trades_in) { sfx.play('pop'); toast('🤝 새 거래 제안이 왔어요 · 🪙 → 🤝 거래', 2400); }
+    else if (r.trades_new > 0 && (!was || r.trades_new > was.trades_new)) toast('🤝 보낸 거래 제안에 답이 왔어요 · 🪙 → 🤝 거래', 2600);
+    paintDot(); maybeGift();
+    return r;
+  }
+  setInterval(() => { if (!document.hidden && tradeOn()) pullNews(true); }, 60e3);   // 1분에 한 번 (받은 제안 · 선물)
+
+  // 🎁 선물: 아무 창도 안 열려 있을 때 한 번 저절로 열어요 (게임·꾸미기 중엔 기다려요)
+  function maybeGift(){
+    const L = gifts().filter(g => !giftShown.has(g.id));
+    if (!L.length || sheetOpen() || (hooks.busy && hooks.busy())) return;
+    gifts().forEach(g => giftShown.add(g.id));
+    openGift();
+  }
+  function giftHTML(){
+    const L = gifts(), sum = L.reduce((a, g) => a + g.amount, 0);
+    if (!L.length) return '<h2>🎁 선물함</h2><p class="cempty">지금은 받을 선물이 없어요</p><button class="btn ghost" data-close>닫기</button>';
+    return '<div class="gbox"><div class="gbig">🎁</div><h2>관리사무소에서 선물이 왔어요</h2>' +
+      L.slice(0, 6).map(g => row('🪙', '+' + fmtCoin(g.amount) + ' 코인', esc(g.reason || '관리사무소 선물'), '<small class="muted">' + ago(g.at) + '</small>')).join('') +
+      (L.length > 6 ? '<p class="muted small center">… 그리고 ' + (L.length - 6) + '개 더</p>' : '') +
+      '<button class="btn primary big2" data-act="gClaim">🎁 모두 받기 <b>+' + fmtCoin(sum) + '🪙</b></button></div>' +
+      '<p class="muted small center">코인은 게임 안에서만 써요 · 진짜 돈이 아니에요</p><button class="btn ghost" data-close>나중에 받기</button>';
+  }
+  const openGift = () => showSheet('sheet', giftHTML());
+  async function claimGift(btn){
+    btn.disabled = true; btn.textContent = '받는 중…';
+    const r = await net.giftClaim(null).catch(() => null);
+    if (r && r.ok) {
+      setCoins(r.coins); sfx.play('jackpot'); burst(btn, '+' + fmtCoin(r.got)); if (hooks.confetti) hooks.confetti(40);
+      if (news) news.gifts = [];
+      $('sheet').querySelector('.body').innerHTML = '<div class="gbox"><div class="gbig pop">🪙</div><h2>+' + fmtCoin(r.got) + ' 코인 받았어요!</h2><p class="muted center">지금 ' + fmtCoin(r.coins) + '🪙</p></div><button class="btn primary" data-close>좋아요</button>';
+      coins.refresh(); paintDot();
+    } else { toast(r && r.err === 'gone' ? '이미 받은 선물이에요' : errMsg(r), 2200); if (news) news.gifts = []; await pullNews(true); openGift(); }
+  }
+
+  // 받은 제안 · 보낸 제안 · 새 제안 (사람 고르기) · 제안 만들기
+  const T = { tab: 'in', box: null, seq: 0, rk: null, who: null, bag: null, give: null, want: null };
+  const priceOf = k => (shopInfo(k) || { price: 0 }).price;
+  const sideHTML = s => {
+    const it = Object.entries((s && s.items) || {}).filter(([, n]) => n > 0).map(([k, n]) => { const lb = labelOf(k); return '<span class="tch" title="' + esc(lb.name) + '">' + lb.emoji + ' ' + esc(lb.name.replace(/^.* · /, '')) + (n > 1 ? ' ×' + n : '') + '</span>'; });
+    if (s && s.coins > 0) it.push('<span class="tch c">🪙 ' + fmtCoin(s.coins) + '</span>');
+    return it.join('') || '<span class="tch none">없음</span>';
+  };
+  const whoHTML = (x, sub) => '<div class="trh">' + avatarSVG(x.animal, x.color, 30) + '<b>' + esc(x.nick || '') + (x.v ? ' ✅' : '') + '</b><small>' + sub + '</small></div>';
+  const ST = { done: '<span class="eok">✅ 거래 완료!</span>', no: '<span class="tst">🙅 거절했어요</span>', cancel: '<span class="tst">↩️ 내가 취소했어요</span>' };
+  const WHY = { time: '⌛ 시간이 지나 끝났어요', short: '물건이 모자라 끝났어요', cap: '🎒 가방이 넘쳐 끝났어요', who: '지금은 거래할 수 없는 사람이에요' };
+  function inHTML(){
+    const L = (T.box.in || []).filter(x => !(hooks.isBlocked && hooks.isBlocked(x.pid)));
+    if (!L.length) return '<p class="cempty">받은 제안이 없어요 · ➕ 새 제안으로 먼저 보내 봐요</p>';
+    return L.map(x => '<div class="trc">' + whoHTML(x, ago(x.at) + ' · ' + left(x.ends) + ' 남음') +
+      '<div class="trx"><div class="trs"><small>내가 받아요</small>' + sideHTML(x.give) + '</div><span class="tra">⇄</span><div class="trs"><small>내가 줘요</small>' + sideHTML(x.want) + '</div></div>' +
+      '<p class="tval">상점 값으로 받는 것 ' + fmtCoin(tradeValue(x.give, priceOf)) + ' · 주는 것 ' + fmtCoin(tradeValue(x.want, priceOf)) + '</p>' +
+      '<div class="trb"><button class="btn sm primary" data-act="tAccept" data-id="' + x.id + '">🤝 바꾸기</button><button class="btn sm ghost" data-act="tReject" data-id="' + x.id + '">거절</button></div></div>').join('');
+  }
+  function outHTML(){
+    const L = T.box.out || [];
+    if (!L.length) return '<p class="cempty">보낸 제안이 없어요</p>';
+    return L.map(x => {
+      const st = x.status === 'open' ? '<span class="tst">⏳ 기다리는 중 · ' + left(x.ends) + ' 남음</span><button class="btn sm ghost" data-act="tCancel" data-id="' + x.id + '">취소</button>'
+        : ST[x.status] || '<span class="tst">' + (WHY[x.why] || '끝났어요') + '</span>';
+      return '<div class="trc' + (x.new ? ' new' : '') + '">' + whoHTML(x, x.new ? '<em>새 소식</em>' : '') +
+        '<div class="trx"><div class="trs"><small>내가 줘요</small>' + sideHTML(x.give) + '</div><span class="tra">⇄</span><div class="trs"><small>내가 받아요</small>' + sideHTML(x.want) + '</div></div>' +
+        '<div class="trb">' + st + '</div></div>';
+    }).join('');
+  }
+  function peopleList(){
+    const seen = new Set(), out = [], add = (x, src) => { if (!x || !x.pid || x.me || seen.has(x.pid) || (hooks.isBlocked && hooks.isBlocked(x.pid))) return; seen.add(x.pid); out.push({ ...x, src }); };
+    (hooks.people ? hooks.people() : []).forEach(p => add({ pid: p.id, nick: p.n, animal: p.a, color: p.c, v: !!p.h }, '🟢 지금 접속 중'));
+    if (T.box) [...(T.box.in || []), ...(T.box.out || [])].forEach(x => add(x, '🤝 거래한 적 있어요'));
+    (T.rk || []).forEach(x => add(x, '🏆 랭킹 이웃'));
+    return out.slice(0, 24);
+  }
+  function newHTML(){
+    const L = peopleList();
+    const head = '<p class="muted small center">누구와 바꿀까요? · 단지에서 캐릭터를 눌러도 돼요</p>';
+    if (!L.length) return head + '<p class="cempty">' + (T.rk ? '아직 고를 이웃이 없어요 · 조금 뒤에 다시 와 봐요' : '불러오는 중…') + '</p>';
+    return head + '<div class="trpl">' + L.map(x => '<button class="trp" data-tpid="' + esc(x.pid) + '">' + avatarSVG(x.animal, x.color, 34) + '<span><b>' + esc(x.nick || '') + (x.v ? ' ✅' : '') + '</b><small>' + x.src + '</small></span><i>🤝</i></button>').join('') + '</div>';
+  }
+  function tradeFrame(){
+    const b = T.box, nin = b ? (b.in || []).length : news ? news.trades_in : 0, nnew = b ? (b.out || []).filter(x => x.new).length : news ? news.trades_new : 0;
+    const tabs = [['in', '📥 받은 제안', nin], ['out', '📤 보낸 제안', nnew], ['new', '➕ 새 제안', 0]];
+    let body = '<p class="cempty">불러오는 중…</p>';
+    if (T.tab === 'new') body = newHTML();
+    else if (b) body = T.tab === 'in' ? inHTML() : outHTML();
+    return '<h2 class="etrade">🤝 주민 거래</h2><p class="muted center">이웃과 꾸미기 물건을 바꿔요' + (b ? ' · 오늘 거래 ' + b.done + '/' + b.max : '') + '</p>' +
+      '<div class="rtabs">' + tabs.map(([k, n, c]) => '<button class="dch' + (T.tab === k ? ' on' : '') + '" data-ttab="' + k + '">' + n + (c ? ' <i class="tbadge">' + c + '</i>' : '') + '</button>').join('') + '</div>' +
+      '<div id="trBody">' + body + '</div>' +
+      '<p class="muted small center">물건 ↔ 물건 · 물건 ↔ 코인만 돼요 (코인만 보내기는 없어요) · 값 차이는 ' + TR.fair + '%까지 · ' + TR.hours + '시간 안에 답이 없으면 끝나요 · 글은 쓸 수 없어요</p>' +
+      '<button class="btn ghost" data-close>닫기</button>';
+  }
+  const paintTrade = () => { if (sheetOpen() === 'sheet' && $('sheet').querySelector('.etrade')) $('sheet').querySelector('.body').innerHTML = tradeFrame(); };
+  async function loadTrade(){
+    const my = ++T.seq;
+    const r = await net.trade.box().catch(() => null);
+    if (my !== T.seq) return;
+    if (r && r.ok) { T.box = r; if (news) { news.trades_in = (r.in || []).length; news.trades_new = 0; } paintDot(); }
+    else if (r && r.err === 'missing') { tmiss = true; }
+    else if (!T.box) T.box = { in: [], out: [], done: 0, max: TR.perDay, open: 0 };
+    paintTrade();
+    if (T.tab === 'new' && !T.rk) loadRk();
+  }
+  async function loadRk(){
+    const all = await Promise.all(['parcel', 'recycle', 'cats'].map(g => net.ranks(g, false).catch(() => null)));
+    T.rk = all.flatMap(r => (r && r.ok ? r.list : [])); paintTrade();
+  }
+  function openTrades(tab){
+    if (!cst()) { hooks.openLogin('👤 로그인하면 이웃과 물건을 바꿀 수 있어요'); return; }
+    if (tab) T.tab = tab;
+    showSheet('sheet', tradeFrame());
+    loadTrade();
+  }
+
+  // 제안 만들기 (가방에서 고르기만 · 글자 입력 없음)
+  const emptySide = () => ({ items: {}, coins: 0 });
+  async function openCompose(who){
+    if (!cst()) { hooks.openLogin('👤 로그인하면 이웃과 물건을 바꿀 수 있어요'); return; }
+    if (tmiss) { toast('🤝 거래는 아직 준비 중이에요', 2000); return; }
+    T.who = who; T.bag = null; T.give = emptySide(); T.want = emptySide(); T.more = false;
+    showSheet('sheet', composeHTML());
+    const r = await net.trade.bag(who.pid).catch(() => null);
+    if (T.who !== who) return;
+    if (r && r.ok) { T.bag = r; T.who = { ...who, ...r.who }; paintCompose(); }
+    else { closeSheetSoft(); toast(tErr(r), 2400); }
+  }
+  const closeSheetSoft = () => { const b = $('sheet'); if (sheetOpen() === 'sheet' && b.querySelector('.tcomp')) openTrades('new'); };
+  function pickGrid(s, bag, side){
+    let keys = Object.keys(bag || {}).filter(k => bag[k] > 0 && shopInfo(k)).sort((a, b) => priceOf(b) - priceOf(a));
+    const all = keys.length, cut = s === 'g' && !T.more && all > 8;
+    if (cut) keys = keys.filter((k, i) => i < 8 || side.items[k]);
+    if (!keys.length) return '<p class="muted small">' + (s === 'g' ? '🎒 줄 수 있는 물건이 없어요 (꾸민 집에 놓인 건 빼야 해요)' : '이 이웃 가방엔 바꿀 물건이 없어요 · 코인을 주고 물건을 받는 것만 돼요') + '</p>';
+    return '<div class="trgrid">' + keys.map(k => {
+      const n = side.items[k] || 0, lb = labelOf(k);
+      return '<button class="trit' + (n ? ' on' : '') + '" data-ti="' + s + '" data-k="' + esc(k) + '"><span>' + lb.emoji + '</span><small>' + esc(lb.name.replace(/^.* · /, '')) + '</small><em>' + (n ? n + '/' + bag[k] : '🪙' + fmtCoin(priceOf(k))) + '</em></button>';
+    }).join('') + '</div>' + (cut ? '<button class="btn sm ghost trmore" data-act="tMore">🎒 내 가방 더 보기 (' + all + '개)</button>' : '');
+  }
+  const coinStep = (s, v) => '<div class="trcoin"><span>🪙 코인</span><button class="dch" data-tc="' + s + '" data-d="-50">−50</button><button class="dch" data-tc="' + s + '" data-d="-10">−10</button><b>' + fmtCoin(v) + '</b><button class="dch" data-tc="' + s + '" data-d="10">+10</button><button class="dch" data-tc="' + s + '" data-d="50">+50</button></div>';
+  const CHK = { fair: '⚖️ 값 차이가 너무 커요 · 비슷하게 맞춰 주세요', noitem: '📦 물건이 하나는 들어가야 해요 (코인끼리는 못 바꿔요)', empty: '양쪽 다 무언가를 넣어 주세요', items: '한쪽 물건은 ' + TR.maxItems + '개까지예요', coins: '코인은 한쪽에 ' + fmtCoin(TR.maxCoins) + '까지예요' };
+  function verdict(){
+    const e = tradeCheck(T.give, T.want, priceOf);
+    if (e) return { ok: false, msg: CHK[e] || '다시 골라 주세요' };
+    if (T.give.coins > (T.bag ? T.bag.coins : 0)) return { ok: false, msg: '🪙 내 코인이 모자라요' };
+    return { ok: true, msg: '👍 공정한 거래예요 · 보내도 돼요' };
+  }
+  function meterHTML(){
+    const vg = tradeValue(T.give, priceOf), vw = tradeValue(T.want, priceOf), sum = Math.max(1, vg + vw), V = verdict();
+    return '<div class="trmeter' + (V.ok ? ' ok' : '') + '"><div class="trm"><i class="g" style="width:' + Math.round(100 * vg / sum) + '%"></i><i class="w"></i><b></b></div>' +
+      '<div class="trml"><span>내가 줄 것 <b>' + fmtCoin(vg) + '</b></span><span>받을 것 <b>' + fmtCoin(vw) + '</b></span></div><p>' + V.msg + '</p></div>';
+  }
+  function composeHTML(){
+    const w = T.who || {};
+    let h = '<div class="tcomp"><div class="trwho">' + avatarSVG(w.animal, w.color, 46) + '<div><b>' + esc(w.nick || '') + (w.v ? ' ✅' : '') + '</b><small>님에게 거래 제안</small></div></div>';
+    if (!T.bag) return h + '<p class="cempty">가방을 열어 보는 중…</p></div><button class="btn ghost" data-close>닫기</button>';
+    const V = verdict();
+    h += '<div class="esec">🙏 ' + esc(w.nick || '') + '님에게 받고 싶은 것</div>' + pickGrid('w', T.bag.theirs, T.want) + coinStep('w', T.want.coins) +
+      '<div class="esec">🎁 내가 줄 것 <small>(내 코인 ' + fmtCoin(T.bag.coins) + ')</small></div>' + pickGrid('g', T.bag.mine, T.give) + coinStep('g', T.give.coins) +
+      '<p class="muted small center">눌러서 고르고 또 누르면 개수가 늘어요 · 상대가 ' + TR.hours + '시간 안에 🤝 바꾸기를 누르면 그때 바뀌어요</p>' +
+      '<div class="trfoot"><div id="trMeter">' + meterHTML() + '</div>' +
+      '<button class="btn primary big2" data-act="tSend"' + (V.ok ? '' : ' disabled') + '>📨 제안 보내기</button></div></div>' +
+      '<button class="btn ghost" data-act="trades" data-tab="new">← 다른 이웃 고르기</button>';
+    return h;
+  }
+  const paintCompose = () => { const b = $('sheet'); if (sheetOpen() === 'sheet' && b.querySelector('.tcomp')) { const y = b.scrollTop; b.querySelector('.body').innerHTML = composeHTML(); b.scrollTop = y; } };
+  function tapItem(s, k){
+    const side = s === 'g' ? T.give : T.want, bag = s === 'g' ? T.bag.mine : T.bag.theirs, n = side.items[k] || 0;
+    if (n >= (bag[k] || 0)) delete side.items[k];
+    else if (tradeItems(side) >= TR.maxItems) { toast('한쪽 물건은 ' + TR.maxItems + '개까지예요', 1600); return; }
+    else side.items[k] = n + 1;
+    sfx.play('pop'); paintCompose();
+  }
+  function stepCoin(s, d){
+    const side = s === 'g' ? T.give : T.want, cap = s === 'g' ? Math.min(TR.maxCoins, T.bag.coins) : TR.maxCoins;
+    side.coins = Math.max(0, Math.min(cap, side.coins + d));
+    paintCompose();
+  }
+  async function sendOffer(btn){
+    if (!verdict().ok) return;
+    btn.disabled = true; btn.textContent = '보내는 중…';
+    const r = await net.trade.offer(T.who.pid, T.give, T.want).catch(() => null);
+    if (r && r.ok) { sfx.play('ding'); toast('📨 ' + (T.who.nick || '') + '님에게 제안을 보냈어요 · 답이 오면 알려 줄게요', 2600); openTrades('out'); }
+    else { toast(tErr(r), 2600); btn.disabled = false; btn.textContent = '📨 제안 보내기'; }
+  }
+  async function tDo(btn, p, okMsg){
+    btn.disabled = true;
+    const r = await p.catch(() => null);
+    if (r && r.ok) { if (okMsg) { sfx.play('ding'); toast(okMsg, 2400); } if (typeof r.coins === 'number') setCoins(r.coins); coins.refresh(); }
+    else toast(tErr(r), 2600);
+    await loadTrade(); pullNews(true);
+    return r;
+  }
+  function tErr(r){
+    const e = r && r.err;
+    return { ...CHK, who: '지금은 거래할 수 없는 사람이에요', self: '나와는 거래할 수 없어요', short: '🎒 가방에 그 물건이 모자라요 (꾸민 집에 놓인 건 먼저 빼 주세요)', coins: '🪙 코인이 모자라요',
+      full: '📤 기다리는 제안이 ' + TR.open + '개예요 · 답을 기다리거나 취소해 주세요', pair: '이 이웃에게 보낸 제안이 아직 기다리는 중이에요', many: '오늘 제안을 너무 많이 보냈어요 · 내일 또!',
+      their: '상대가 그 물건을 이제 안 가지고 있어요', cap: '🎒 받으면 가방이 꽉 넘쳐요', max: '오늘 거래를 ' + TR.perDay + '번 다 했어요 · 내일 또!', gone: '이제 없는 제안이에요', done: '이미 끝난 제안이에요' }[e] || errMsg(r);
+  }
+
+  /* ---------- 작은 연출: 코인이 튀어 올라요 ---------- */
+  function burst(el, text){
+    try {
+      const r = (el || $('coinChip')).getBoundingClientRect(), b = document.createElement('div');
+      b.className = 'cburst'; b.textContent = text + '🪙';
+      b.style.left = (r.left + r.width / 2) + 'px'; b.style.top = (r.top + r.height / 2) + 'px';
+      document.body.appendChild(b); setTimeout(() => b.remove(), 1100);
+      const chip = $('coinChip'); if (chip) { chip.classList.remove('bump'); void chip.offsetWidth; chip.classList.add('bump'); }
+    } catch (e) { /* */ }
+  }
+
   /* ---------- 🎰 행운 오락실 ---------- */
   const AR = { g: 'coin', bet: 0, pick: 'h', busy: false, last: null, admin: null, fallback: null };
   const GN = ECON.games;
@@ -293,22 +532,37 @@ export function createEcon({ net, hooks }){
     if (AR.busy) return;
     AR.busy = true; AR.last = null; paintArcade();
     const t0 = performance.now(), r = await net.arcade(AR.g, AR.bet, AR.g === 'coin' ? AR.pick : null).catch(() => null);
-    const need = AR.g === 'wheel' ? 2200 : 1100;
+    const need = AR.g === 'wheel' ? 2200 : AR.g === 'slot' ? 1500 : 1100;
     // 돌아가는 동안 (슬롯은 그림이 바뀌고 · 룰렛은 멈출 칸까지)
     if (r && r.ok && AR.g === 'wheel') {
       const d = $('arWheel'), n = GN.wheel.slots.length;
       if (d) { d.style.transition = 'transform ' + (need / 1000) + 's cubic-bezier(.15,.7,.2,1)'; d.style.transform = 'rotate(' + (-(r.result.slot * 360 / n) - 360 * 4) + 'deg)'; }
     }
-    const spin = AR.g === 'slot' ? setInterval(() => { document.querySelectorAll('.aslot .areel').forEach(el => { el.textContent = GN.slot.icons[Math.floor(Math.random() * GN.slot.icons.length)]; }); }, 80) : 0;
+    // 슬롯: 왼쪽부터 하나씩 멈춰요 (멈출 그림은 서버가 이미 정했어요)
+    const stopAt = [650, 980, 1310], stopped = [false, false, false];
+    const spin = AR.g === 'slot' ? setInterval(() => {
+      const el = performance.now() - t0;
+      document.querySelectorAll('.aslot .areel').forEach((e, i) => {
+        if (stopped[i]) return;
+        if (r && r.ok && el >= stopAt[i]) { stopped[i] = true; e.textContent = r.result.reels[i]; e.classList.add('stop'); sfx.play('reel'); return; }
+        e.textContent = GN.slot.icons[Math.floor(Math.random() * GN.slot.icons.length)];
+      });
+    }, 70) : 0;
+    const ticks = AR.g === 'wheel' && r && r.ok ? setInterval(() => sfx.play('reel'), 160) : 0;   // 룰렛 딸깍딸깍
+    setTimeout(() => clearInterval(ticks), need - 500);
     await new Promise(res => setTimeout(res, Math.max(0, need - (performance.now() - t0))));
     clearInterval(spin);
     AR.busy = false;
+    clearInterval(ticks);
     if (r && r.ok) {
       AR.last = r; setCoins(r.coins);
       if (es) Object.assign(es.arcade, { used: r.used, plays_used: r.plays });
-      sfx.play(r.win > 0 ? 'ding' : 'fail');
+      const big = r.win >= r.bet * 5;
+      sfx.play(big ? 'jackpot' : r.win > r.bet ? 'coin' : r.win > 0 ? 'ding' : 'fail');
+      if (big && hooks.confetti) hooks.confetti(60);
     } else { toast(errMsg(r), 2600); if (r && (r.err === 'off' || r.err === 'bet')) await refresh(); }
     paintArcade();
+    if (r && r.ok && r.win > r.bet) { const el = document.querySelector('.ares.win'); if (el) burst(el, '+' + fmtCoin(r.win - r.bet)); }
   }
   async function saveAdmin(btn){
     const box = $('sheet'), v = k => { const el = box.querySelector('[data-adm="' + k + '"]'); return el ? (el.type === 'checkbox' ? el.checked : Math.round(+el.value)) : null; };
@@ -326,6 +580,15 @@ export function createEcon({ net, hooks }){
     return false;
   }
   function click(e){
+    const tt = e.target.closest('[data-ttab],[data-tpid],[data-ti],[data-tc]');
+    if (tt) {
+      if (tt.dataset.ttab) { T.tab = tt.dataset.ttab; paintTrade(); if (T.tab === 'new' && !T.rk) loadRk(); else loadTrade(); return true; }
+      if (tt.dataset.tpid) { const x = peopleList().find(q => q.pid === tt.dataset.tpid); if (x) openCompose(x); return true; }
+      if (!T.bag) return true;
+      if (tt.dataset.ti) tapItem(tt.dataset.ti, tt.dataset.k);
+      else stepCoin(tt.dataset.tc, +tt.dataset.d);
+      return true;
+    }
     const c = e.target.closest('[data-mtab],[data-ag],[data-bet],[data-pick]');
     if (c) {
       if (c.dataset.mtab) { M.tab = c.dataset.mtab; M.sel = null; paintMarket(); loadMarket(); return true; }
@@ -360,6 +623,17 @@ export function createEcon({ net, hooks }){
       }
       case 'mkBuy': mkDo(b, net.market.buy(+b.dataset.id || b.dataset.id), r => '🛒 ' + labelOf(r.item).name + ' 샀어요 · 🎒 가방에 넣었어요'); return true;
       case 'mkCancel': mkDo(b, net.market.cancel(+b.dataset.id || b.dataset.id), () => '📦 가방으로 돌려놓았어요'); return true;
+      case 'trades': openTrades(b.dataset.tab); return true;
+      case 'tSend': sendOffer(b); return true;
+      case 'tMore': T.more = true; paintCompose(); return true;
+      case 'tAccept': {
+        if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = '정말 바꿀까요? 한 번 더'; b.classList.add('armed'); setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = '🤝 바꾸기'; b.classList.remove('armed'); } }, 3000); return true; }
+        tDo(b, net.trade.accept(+b.dataset.id || b.dataset.id), '🤝 거래 완료! 🎒 가방을 확인해 봐요').then(r => { if (r && r.ok) { sfx.play('clear'); if (hooks.confetti) hooks.confetti(30); } }); return true;
+      }
+      case 'tReject': tDo(b, net.trade.reject(+b.dataset.id || b.dataset.id), null).then(r => { if (r && r.ok) toast('🙅 거절했어요', 1400); }); return true;
+      case 'tCancel': tDo(b, net.trade.cancel(+b.dataset.id || b.dataset.id), null).then(r => { if (r && r.ok) toast('↩️ 제안을 거뒀어요', 1400); }); return true;
+      case 'gOpen': openGift(); return true;
+      case 'gClaim': claimGift(b); return true;
       case 'arPlay': play(); return true;
       case 'arAdmin': saveAdmin(b); return true;
     }
@@ -369,7 +643,8 @@ export function createEcon({ net, hooks }){
   // 오늘의 일거리 미리 보기 (로그인 전에도 · 날짜로 정해져요)
   const todayQuests = day => questsOf(day);
   return {
-    refresh, click, input, walletLine, openEarn, openMarket, openArcade, enterRoom, leaveRoom, pick, picked, todayQuests,
+    refresh, click, input, walletLine, openEarn, openMarket, openArcade, openTrades, openCompose, openGift, enterRoom, leaveRoom, pick, picked, todayQuests, dot, burst,
+    news: () => news, tradeReady: () => tradeOn() && !!news, maybeGift,
     state: () => es, missing: () => missing, ready: can,
     onChange(f){ subs.add(f); return () => subs.delete(f); }
   };

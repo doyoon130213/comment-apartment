@@ -12,7 +12,7 @@ import { sfx } from './sfx.js';
 export const GAME_NAMES = { parcel: ['📦', '택배 배달'], recycle: ['♻️', '분리수거'], cats: ['🐈', '길고양이 찾기'] };
 const MEDAL = ['🥇', '🥈', '🥉'];
 
-// hooks: { handle() 인증한 내 아이디 | null · account() 내 계정 | null · openDecor() · openModel() · openGames() · openLogin(msg) · isBlocked(pid) · econLine() 💰 경제 버튼 줄 }
+// hooks: { handle() 인증한 내 아이디 | null · account() 내 계정 | null · openDecor() · openModel() · openGames() · openLogin(msg) · isBlocked(pid) · econLine() 💰 경제 버튼 줄 · dot() 지갑 점 · canTrade() · trade(who) 🤝 }
 export function createCoins({ net, hooks }){
   let st = null;            // 마지막 지갑 { ok, coins, total, today, cap, attend{ done, streak, next }, bag, house{ handle, lv } }
   let ready = false;        // 코인 서버가 있어요 (003_coins.sql)
@@ -22,10 +22,20 @@ export function createCoins({ net, hooks }){
   const chip = $('coinChip');
 
   const emit = () => subs.forEach(f => { try { f(st); } catch (e) { /* */ } });
+  // 칩 숫자: 늘면 0.6초 동안 차르르 올라가요 (줄면 바로)
+  let shown = null, cRaf = 0;
+  function countTo(v){
+    const b = chip.querySelector('b'); cancelAnimationFrame(cRaf);
+    if (shown == null || v <= shown || document.hidden) { shown = v; b.textContent = fmtCoin(v); return; }
+    const a = shown, t0 = performance.now(); shown = v;
+    chip.classList.remove('bump'); void chip.offsetWidth; chip.classList.add('bump');
+    const step = () => { const k = Math.min(1, (performance.now() - t0) / 600), e = 1 - Math.pow(1 - k, 3); b.textContent = fmtCoin(Math.round(a + (v - a) * e)); if (k < 1) cRaf = requestAnimationFrame(step); };
+    step();
+  }
   function paint(){
     if (!chip) return;
     chip.hidden = !st;
-    if (st) { chip.querySelector('b').textContent = fmtCoin(st.coins); chip.classList.toggle('dot', !!(st.attend && !st.attend.done)); }
+    if (st) { countTo(st.coins); chip.classList.toggle('dot', !!(st.attend && !st.attend.done) || !!(hooks.dot && hooks.dot())); }
   }
   async function refresh(){
     const r = await net.coinStatus().catch(() => null);
@@ -138,7 +148,8 @@ export function createCoins({ net, hooks }){
     const medal = x.rank <= 3 ? MEDAL[x.rank - 1] : '<span class="rkn">' + x.rank + '</span>';
     return '<div class="rkrow' + (x.me ? ' me' : '') + '"><span class="rkm">' + medal + '</span>' +
       (hid ? '<span class="rka off">🙈</span><b class="rknick muted">안 보는 사람</b>' : '<span class="rka">' + avatarSVG(x.animal, x.color, 34) + '</span><b class="rknick">' + esc(x.nick || '') + (x.v ? ' <i>✅</i>' : '') + (x.me ? ' <em>나</em>' : '') + '</b>') +
-      '<span class="rks">' + fmtCoin(x.score) + '<small>점</small></span></div>';
+      '<span class="rks">' + fmtCoin(x.score) + '<small>점</small></span>' +
+      (!x.me && !hid && x.pid && st && hooks.canTrade && hooks.canTrade() ? '<button class="rktr" data-trpid="' + esc(x.pid) + '" data-trn="' + esc(x.nick || '') + '" data-tra="' + esc(x.animal || '') + '" data-trc="' + esc(x.color || '') + '" data-trv="' + (x.v ? 1 : '') + '" aria-label="거래 제안">🤝</button>' : '') + '</div>';
   }
   async function loadRanks(){
     const my = ++R.seq;
@@ -161,6 +172,8 @@ export function createCoins({ net, hooks }){
 
   /* ---------- 누르기 (main.js click 에서 먼저 · 맡은 버튼이면 true) ---------- */
   function click(e){
+    const tr = e.target.closest('[data-trpid]');
+    if (tr) { const d = tr.dataset; hooks.trade({ pid: d.trpid, nick: d.trn, animal: d.tra, color: d.trc, v: !!d.trv }); return true; }
     const t = e.target.closest('[data-rkg],[data-rkw]');
     if (t) {
       if (t.dataset.rkg) R.g = t.dataset.rkg; else R.week = t.dataset.rkw === '1';

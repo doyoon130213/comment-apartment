@@ -261,11 +261,22 @@ create or replace function public.econ_game(g text) returns jsonb language sql i
 $f$;`;
 }
 
+/* ---------- 거래 · 선물 (005) ---------- */
+function tradeBlock(){
+  const T = ECON.trade, G = ECON.gift;
+  const conf = { max_items: T.maxItems, max_coins: T.maxCoins, fair: T.fair, open: T.open, per_day: T.perDay, send_per_day: T.sendPerDay, hours: T.hours, gift_max: G.max, gift_reason: G.reasonMax };
+  return `-- 거래·선물 숫자 규칙 (js/econ-rules.js ECON.trade · ECON.gift)
+create or replace function public.trade_conf(k text) returns int language sql immutable as $f$
+  select (${q(JSON.stringify(conf))}::jsonb ->> k)::int
+$f$;`;
+}
+
 const FILES = {
   'schema.sql': { chat: chatBlock, room: roomBlock, words: wordsBlock },
   '002_accounts.sql': { account: accountBlock },
   '003_coins.sql': { coins: coinsBlock, items: itemsBlock, room2: room2Block },
-  '004_economy.sql': { econ: econBlock }
+  '004_economy.sql': { econ: econBlock },
+  '005_trade.sql': { trade: tradeBlock }
 };
 const check = process.argv.includes('--check');
 let bad = 0;

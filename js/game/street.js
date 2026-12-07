@@ -75,7 +75,8 @@ export function createStreet({ canvas, complex, places, G, L, scene }){
     p.x = e.clientX; p.y = e.clientY; dragged += Math.abs(dx) + Math.abs(dy);
     if (ptrs.size === 1) {
       const k = .0042 * S.fov / 80;
-      S.yaw = wrapPi(S.yaw + dx * k); S.pitch = clamp(S.pitch + dy * k, -40 * deg, 70 * deg);   // 위로 70°까지 (높은 동 꼭대기)
+      // 손가락 쪽으로 고개를 돌려요 (오른쪽으로 밀면 오른쪽 · 위로 밀면 위 · 게임 시점처럼)
+      S.yaw = wrapPi(S.yaw - dx * k); S.pitch = clamp(S.pitch - dy * k, -40 * deg, 70 * deg);   // 위로 70°까지 (높은 동 꼭대기)
       S.turn = null; S.moved = true;
     } else if (ptrs.size === 2 && pinch) {
       const [a, b] = [...ptrs.values()];
@@ -87,7 +88,24 @@ export function createStreet({ canvas, complex, places, G, L, scene }){
   canvas.addEventListener('wheel', e => { if (!S.on) return; S.fov = clamp(S.fov * (1 + Math.sign(e.deltaY) * .08), 34, 96); S.moved = true; e.preventDefault(); }, { passive: false });
 
   let coinG = null, coinGeo = null, coinMat = null, coinP = null, coinCb = null;
-  function coinSync(){ if (!coinG) return; coinG.visible = S.on; coinG.children.forEach(m => { m.visible = !(coinP && coinP(m.userData.i)); if (m.visible) m.userData.busy = false; }); }
+  // 주운 동전은 위로 톡 튀어 오르며 사라져요 (t0 = 주운 시각 · 그동안은 숨기지 않고 tick 이 끝내요)
+  function coinSync(){
+    if (!coinG) return; coinG.visible = S.on;
+    coinG.children.forEach(m => {
+      const gone = !!(coinP && coinP(m.userData.i)), u = m.userData;
+      if (gone) { if (u.t0) u.gone = true; else m.visible = false; return; }
+      m.visible = true; u.busy = false; u.t0 = 0; u.gone = false; m.scale.setScalar(1);
+    });
+  }
+  let glowTex = null;
+  const glow = () => {   // 동전 밑 반짝이 (부드러운 동그라미 하나 · 모든 동전이 같이 써요)
+    if (glowTex) return glowTex;
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    r.addColorStop(0, 'rgba(255,227,166,1)'); r.addColorStop(.35, 'rgba(255,192,97,.55)'); r.addColorStop(1, 'rgba(255,192,97,0)');
+    g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+    glowTex = new THREE.CanvasTexture(c); return glowTex;
+  };
   const api = {
     cam,
     get on(){ return S.on; },
@@ -125,11 +143,14 @@ export function createStreet({ canvas, complex, places, G, L, scene }){
         coinG = new THREE.Group(); coinG.visible = false; scene.add(coinG);
         coinGeo = new THREE.CylinderGeometry(.07, .07, .016, 18); coinGeo.rotateX(Math.PI / 2);
         coinMat = new THREE.MeshStandardMaterial({ color: 0xffc061, emissive: 0xff9a3c, emissiveIntensity: .55, metalness: .3, roughness: .35 });
+        coinMat.userData.glow = new THREE.SpriteMaterial({ map: glow(), color: 0xffd98f, transparent: true, opacity: .75, depthWrite: false, blending: THREE.AdditiveBlending });
       }
       coinG.clear(); coinP = picked; coinCb = onPick;
       spots.forEach(([u, v], i) => {
         const [x, z] = nearestFree(L.x + (u * 2 - 1) * (H - .5), L.z + (v * 2 - 1) * (H - .5));
-        const m = new THREE.Mesh(coinGeo, coinMat); m.position.set(x, .1, z); m.userData.i = i; coinG.add(m);
+        const m = new THREE.Mesh(coinGeo, coinMat); m.position.set(x, .1, z); m.userData.i = i;
+        const sp = new THREE.Sprite(coinMat.userData.glow); sp.scale.setScalar(.28); sp.position.y = .04; sp.renderOrder = 2; m.add(sp);
+        coinG.add(m);
       });
       coinSync();
     },
@@ -147,14 +168,25 @@ export function createStreet({ canvas, complex, places, G, L, scene }){
       live.forEach(m => { const p = m.position.clone().project(cam); if (p.z > 1) return; const sx = (p.x + 1) / 2 * window.innerWidth, sy = (1 - p.y) / 2 * window.innerHeight, d = Math.hypot(sx - x, sy - y); if (d < bd && m.position.distanceTo(cam.position) < 5) { bd = d; best = m.userData.i; } });
       return best;
     },
+    // 손가락으로 누른 동전도 튀어 오르게
+    coinFly(i){ const m = coinG && coinG.children.find(q => q.userData.i === i); if (m && !m.userData.t0) { m.userData.busy = true; m.userData.t0 = S.now || 0; } },
     tick(now){
       if (!S.on) return false;
+      S.now = now;
       if (coinG && coinG.children.length) {   // 빙글빙글 + 가까이 가면 줍기
         coinG.children.forEach((m, k) => {
           if (!m.visible) return;
+          const u = m.userData;
+          if (u.t0) {   // 주운 동전: 0.45초 동안 빙글빙글 위로 → 작아지며 사라져요
+            const q = Math.min(1, (now - u.t0) / .45);
+            m.rotation.y = now * 14 + k; m.position.y = .1 + q * .55; m.scale.setScalar(q < .5 ? 1 + q * .8 : 1.4 * (1 - q) * 2);
+            if (q >= 1) { m.scale.setScalar(.001); if (u.gone) { m.visible = false; u.t0 = 0; } }
+            return;
+          }
           m.rotation.y = now * 2.4 + k; m.position.y = .1 + Math.sin(now * 3 + k) * .02;
-          if (Math.hypot(m.position.x - S.x, m.position.z - S.z) < .4 && coinCb && !m.userData.busy) { m.userData.busy = true; coinCb(m.userData.i); }
+          if (Math.hypot(m.position.x - S.x, m.position.z - S.z) < .4 && coinCb && !u.busy) { u.busy = true; u.t0 = now; coinCb(u.i); }
         });
+        if (coinMat) coinMat.userData.glow.opacity = .55 + Math.sin(now * 4) * .2;   // 반짝반짝
       }
       const dt = S.last ? Math.min(.1, now - S.last) : 0; S.last = now;
       let act = S.moved; S.moved = false;

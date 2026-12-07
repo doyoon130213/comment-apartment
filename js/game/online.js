@@ -482,6 +482,7 @@ export function createOnline({ net, CFG, scene, rig, complex, G, residents, byKe
       '<p class="muted">' + esc(statusText(P)) + '</p></div>' +
       (msg ? '<p class="verr">' + esc(msg) + '</p>' : '') +
       (r ? '<button class="btn primary big2" data-ovisit="' + esc(i.h) + '">🏠 방 놀러 가기</button>' : '') +
+      (acct && hooks.canTrade && hooks.canTrade() ? '<button class="btn" data-otrade="1">🤝 거래 제안</button>' : '') +
       '<div class="vrow"><button class="btn" data-oreport="1">🚩 신고</button><button class="btn" data-oblock="1">🙈 안 보기</button></div>' +
       '<p class="muted center">1:1 대화·친구 추가·따라가기는 없어요</p><button class="btn ghost" data-close>닫기</button>';
   }
@@ -515,8 +516,9 @@ export function createOnline({ net, CFG, scene, rig, complex, G, residents, byKe
     else toast('신고했어요 · 관리자가 확인할게요 🙏', 2600);
   }
   function click(e){
-    const t = e.target.closest('[data-oprof],[data-ovisit],[data-oreport],[data-oblock],[data-oreason],#onChip,[data-ounblock]');
+    const t = e.target.closest('[data-oprof],[data-ovisit],[data-oreport],[data-oblock],[data-oreason],#onChip,[data-ounblock],[data-otrade]');
     if (!t) return false;
+    if (t.dataset.otrade) { if (card && hooks.trade) hooks.trade({ pid: card.info.id, nick: card.info.n, animal: card.info.a, color: card.info.c, v: !!card.info.h }); return true; }
     if (t.id === 'onChip') { openList(); return true; }
     if (t.dataset.oprof) { openProfile(t.dataset.oprof); return true; }
     if (t.dataset.ovisit) { const r = byKey.get(t.dataset.ovisit); closeSheet(true); if (r) hooks.openResident(r); return true; }
@@ -544,6 +546,7 @@ export function createOnline({ net, CFG, scene, rig, complex, G, residents, byKe
 
   return {
     setStatus, tick, pick, click, openList, openProfile, isBlocked, blocked: blockedList, block, unblock,
+    people: () => [...people.values()].map(P => P.info),   // 🤝 거래 상대 고르기 (지금 보이는 계정)
     on: () => enabled,
     info: () => ({ enabled, joined: !!ch, total, people: [...people.values()].map(P => ({ k: P.k, n: P.info.n, m: P.m.m, unit: P.unit, x: r2(P.pos.x), z: r2(P.pos.z), s: shown.find(q => q.P === P) ? shown.find(q => q.P === P).mid : null })), sent: lastSent, key }),
     leave

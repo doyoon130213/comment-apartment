@@ -1,5 +1,5 @@
 /* 🔈 효과음 — Web Audio로 직접 만든 짧은 소리만 써요 (소리 파일 없음).
-   뽁(pop) · 딩(ding) · 실패음(fail) · 3·2·1(tick) · 시작(go) · 끝(end) · 클리어(clear) · 가게 문 딩동(chime)
+   뽁(pop) · 딩(ding) · 실패음(fail) · 3·2·1(tick) · 시작(go) · 끝(end) · 클리어(clear) · 가게 문 딩동(chime) · 코인(coin) · 슬롯 릴(reel) · 대박(jackpot)
    처음엔 꺼져 있어요. 🔈 버튼을 누르면 켜져요 (누르는 순간에 소리 장치를 만들어야 아이폰·인스타 앱에서도 나와요) */
 
 let ac = null, master = null, on = false;
@@ -37,6 +37,9 @@ const SOUNDS = {
   end(){ tone(784, 523, .35, { type: 'triangle', vol: .3 }); },
   clear(){ [523, 659, 784, 1046].forEach((f, k) => tone(f, f, .32, { type: 'triangle', vol: .28, at: k * .1 })); },
   chime(){ tone(1319, 1319, .55, { vol: .24 }); tone(2637, 2637, .25, { vol: .05 }); tone(1047, 1047, .8, { vol: .24, at: .3 }); tone(2093, 2093, .3, { vol: .05, at: .3 }); },
+  coin(){ tone(988, 988, .08, { vol: .24 }); tone(1319, 1319, .34, { vol: .26, at: .07 }); tone(2637, 2637, .2, { vol: .05, at: .07 }); },
+  reel(){ tone(520, 380, .05, { type: 'square', vol: .07 }); },
+  jackpot(){ [784, 988, 1175, 1568, 1976].forEach((f, k) => tone(f, f, .28, { type: 'triangle', vol: .26, at: k * .08 })); tone(1568, 1568, .7, { vol: .18, at: .42 }); },
   meow(){ tone(620, 900, .12, { type: 'triangle', vol: .2 }); tone(900, 520, .22, { type: 'triangle', vol: .2, at: .11 }); }
 };
 

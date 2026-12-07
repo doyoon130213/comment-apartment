@@ -333,7 +333,7 @@ export function createStage({ renderer, canvas, labels }){
     p.x = e.clientX; p.y = e.clientY;
     if (ptrs.size === 1) {
       const k = .0042 * look.fov / 70;
-      look.yaw += dx * k; look.pitch = clamp(look.pitch + dy * k, -55 * deg, 38 * deg);
+      look.yaw -= dx * k; look.pitch = clamp(look.pitch - dy * k, -55 * deg, 38 * deg);   // 손가락 쪽으로 고개 (단지 걷기와 같아요)
       if (set.lookYaw) look.yaw = clamp(look.yaw, set.lookYaw[0], set.lookYaw[1]);
     } else if (ptrs.size === 2 && pinch) {
       const [a, b] = [...ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
