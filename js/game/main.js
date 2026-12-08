@@ -644,11 +644,11 @@ async function boot(){
     const r = residents[un.i];
     const st = await lockOf(r.key);
     if (bld !== b) return;
-    if (st.locked && !st.mine && !opened.has(r.key)) { openKeypad(r, () => goHome(r, u)); return; }
-    goHome(r, u);
+    if (st.locked && !st.mine && !opened.has(r.key)) { openKeypad(r, () => enterUnit(r, u)); return; }
+    enterUnit(r, u);
   }
   // 문 열고 집 안으로 (방 무대 → 바로 내 눈높이)
-  async function goHome(r, u){
+  async function enterUnit(r, u){
     const b = bld; if (!b) return;
     closeSheet(true);
     sfx.play('pop');

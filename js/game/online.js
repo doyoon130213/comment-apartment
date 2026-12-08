@@ -471,9 +471,11 @@ export function createOnline({ net, CFG, scene, rig, complex, G, residents, byKe
   function renderChip(){
     const c = $('onChip');
     if (!c) return;
-    c.hidden = !enabled || (!synced && Date.now() - joinAt > 19e3);   // 오래 연결이 안 되면 (무료 동시 접속 한도 등) 조용히 숨겨요 · 다시 되면 나와요
+    c.hidden = !enabled;   // 꺼 둔 게 아니면 늘 보여요 (2026-12-08 사용자 요청) · 오래 연결이 안 되면 (무료 동시 접속 한도 등) '다시 연결 중'
     const n = synced ? Math.max(1, total) : 0;
-    c.innerHTML = synced ? '<span>🟢 지금 <b>' + n.toLocaleString('ko-KR') + '</b>명</span>' : '<span>🟢 연결 중…</span>';
+    const slow = !synced && Date.now() - joinAt > 19e3;
+    c.innerHTML = synced ? '<span>🟢 <span class="ow">지금 </span><b>' + n.toLocaleString('ko-KR') + '</b><span class="ow">명</span></span>'
+      : '<span>' + (slow ? '🟡' : '🟢') + ' <span class="ow">' + (slow ? '다시 연결 중…' : '연결 중…') + '</span></span>';
   }
   const unitOf = h => { const r = h && byKey.get(h); return r ? G.unitName(r.i) : ''; };
   const statusText = P => (P.room && P.info.h && byKey.get(P.info.h) && byKey.get(P.info.h).i === P.unit ? '내 방에 있어요' : MODE_TEXT[P.m.m] || MODE_TEXT.look);

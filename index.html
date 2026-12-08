@@ -336,7 +336,7 @@ body.net #menu button span{font-size:11.5px}
 .rown{margin-top:9px}
 .rown .btn{width:100%}
 #top2{position:fixed;right:10px;top:calc(var(--safeT) + 62px);z-index:21;display:flex;gap:6px;pointer-events:none}
-body[data-mode=room] #top2,body[data-mode=inside] #top2,body[data-mode=game] #top2,body[data-mode=loading] #top2,body.decor #top2{display:none!important}
+body[data-mode=loading] #top2{display:none!important}
 .vin{display:flex;align-items:center;gap:6px;height:54px;margin-top:10px;padding:0 14px;border-radius:14px;border:2px solid var(--gold);background:var(--dark)}
 .vin span{font-size:19px;color:var(--gold);font-weight:900}
 .vin input{flex:1;min-width:0;height:100%;border:0;background:none;color:#fff;font:inherit;font-size:18px;outline:none;-webkit-user-select:text;user-select:text}
@@ -525,7 +525,7 @@ body[data-mode=explore] #olabels{display:block}
 .olabel i{font-style:normal;font-size:11px}
 #rmLive{position:fixed;left:50%;top:calc(var(--safeT) + 62px);z-index:19;transform:translateX(-50%);display:none;padding:6px 14px;border-radius:999px;background:var(--panel);border:1.5px solid var(--gold);font-size:13.5px;font-weight:900;white-space:nowrap;pointer-events:none;box-shadow:0 4px 12px rgba(20,26,64,.4)}
 body[data-mode=room] #rmLive{display:block}
-body.decor #rmLive,body.look #rmLive{display:none!important}
+body.decor #rmLive{display:none!important}
 #rmLive b{color:var(--gold)}
 .mvf{font-size:12px;color:var(--gold)!important}
 .adform.two{grid-template-columns:1fr auto}
@@ -891,15 +891,23 @@ body[data-mode=home] #toast{top:auto;bottom:calc(var(--menuH) + 232px)}
 /* 🏢 동 안 (현관·복도) · 🛗 엘리베이터 · 🔐 도어락 키패드 (2026-12-08) */
 body.walk.look[data-mode=inside] #joy{display:block}
 body.bld #lookBtn,body.bld #inHint,body.bld #lampBtn{display:none!important}
-/* 🏢 동 안에서도 위쪽 코인 · 🟢 지금 ○명 · 관리 줄을 보여요 (단지에서와 같은 자리) */
-body.bld[data-mode=inside]:not(.decor) #top2,body[data-mode=room]:not(.decor) #top2{display:flex!important}
-/* 방에서는 '이 방 구경 중'을 코인·접속 줄 아래로 */
+/* 🟢 지금 ○명 · 코인 · 👤 계정 줄은 어느 화면에서나 보여요 (2026-12-08 사용자 요청 '온라인 표시 왜 꺼?')
+   단지·길·방·방 안 눈높이·꾸미기·동 안·편의점·관리사무소장실·미니게임 · 숨는 건 불러오는 중뿐 */
+body[data-mode=inside] #top2,body[data-mode=room] #top2,body.decor #top2{display:flex!important}
+/* 방에서는 '이 방 구경 중'을 코인·접속 줄 아래로 (방 안 눈높이에서도) */
 body[data-mode=room] #rmLive{top:calc(var(--safeT) + 114px)}
-/* 👤 로그인·내 계정 버튼도 동 안·방 안에서 보여요 (코인 줄 왼쪽) */
-body.bld[data-mode=inside]:not(.decor) #top,body[data-mode=room]:not(.decor) #top{display:flex!important;justify-content:flex-start;padding:calc(var(--safeT) + 62px) 10px 0}
-body.bld[data-mode=inside] #top .pill,body[data-mode=room] #top .pill{display:none}
-body.bld[data-mode=inside] #acctBtn,body[data-mode=room] #acctBtn{margin-left:0;height:44px;min-width:44px}
-body.bld[data-mode=inside] #acctBtn.me,body[data-mode=room] #acctBtn.me{width:44px}
+/* 👤 로그인·내 계정 버튼: 방·실내·꾸미기에서는 위 줄 아래 왼쪽 (코인 줄과 같은 높이) */
+body[data-mode=inside] #top,body[data-mode=room] #top{display:flex!important;justify-content:flex-start;padding:calc(var(--safeT) + 62px) 10px 0}
+body[data-mode=inside] #top .pill,body[data-mode=room] #top .pill{display:none}
+body[data-mode=inside] #acctBtn,body[data-mode=room] #acctBtn{margin-left:0;height:44px;min-width:44px}
+body[data-mode=inside] #acctBtn.me,body[data-mode=room] #acctBtn.me{width:44px}
+/* 🎨 꾸미기: 위 줄에 코인이 이미 있으니 🟢만 */
+body.decor #coinChip,body.decor #adminBtn{display:none!important}
+/* 🎮 미니게임: 점수판 줄(⏸ 🔈 ⏱ … ★) 가운데에 작게 '🟢 17' · 눌러도 게임은 그대로 */
+body[data-mode=game] #top2{top:calc(var(--safeT) + 11px);right:auto;left:calc(50% + 14px);z-index:21}
+body[data-mode=game] #coinChip,body[data-mode=game] #adminBtn{display:none!important}
+body[data-mode=game] #onChip{pointer-events:none;height:42px;min-width:0;padding:0 10px;font-size:14px}
+body[data-mode=game] #onChip .ow{display:none}
 body:not(.bld) #bdNear,body.decor #bdNear{display:none!important}
 body.bld #lookHint{display:block}
 .ride{position:fixed;inset:0;z-index:19;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;pointer-events:none;color:var(--pale);text-shadow:0 2px 12px rgba(20,26,64,.8)}
@@ -956,13 +964,13 @@ body.bld #lookHint{display:block}
   "./js/game/items3d.js": "./js/game/items3d.js?v=c217b380",
   "./js/game/items3d2.js": "./js/game/items3d2.js?v=6517d9ca",
   "./js/game/lobby.js": "./js/game/lobby.js?v=942af127",
-  "./js/game/main.js": "./js/game/main.js?v=475e2303",
+  "./js/game/main.js": "./js/game/main.js?v=a98d7c2a",
   "./js/game/minigame.js": "./js/game/minigame.js?v=694b5b3d",
   "./js/game/minimap.js": "./js/game/minimap.js?v=d676b55c",
   "./js/game/myroom.js": "./js/game/myroom.js?v=60026a64",
   "./js/game/net.js": "./js/game/net.js?v=94c3fc1c",
   "./js/game/office.js": "./js/game/office.js?v=6fb2e0c1",
-  "./js/game/online.js": "./js/game/online.js?v=ba308170",
+  "./js/game/online.js": "./js/game/online.js?v=1aaeaf8e",
   "./js/game/parcel.js": "./js/game/parcel.js?v=200556eb",
   "./js/game/places.js": "./js/game/places.js?v=717f746d",
   "./js/game/post.js": "./js/game/post.js?v=76a10726",
@@ -1135,6 +1143,6 @@ body.bld #lookHint{display:block}
   setTimeout(function(){ if (!(window.GAME && window.GAME.started)) msg(); }, location.protocol === 'file:' ? 0 : 20000);
 })();
 </script>
-<script type="module" src="js/game/main.js?v=475e2303"></script>
+<script type="module" src="js/game/main.js?v=a98d7c2a"></script>
 </body>
 </html>
