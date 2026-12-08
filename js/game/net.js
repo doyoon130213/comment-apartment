@@ -21,6 +21,7 @@ import { checkAny, missing as bagMissing, shopInfo, SHOP, HOUSE, MAX_LV, demoHou
 import { COIN, coinsFor, attendCoins } from '../coin-rules.js';
 import { ECON, questsOf, marketRange, marketNet, sellPrice, rentOf, tradeCheck } from '../econ-rules.js';
 import { cleanSave, mergeSave } from '../save-data.js';
+import { DOOR, doorCodeOk } from '../door-rules.js';
 import { ACCOUNT, acctEmail, checkNick, checkPw, nickKey, nickTrim, avatarOk, ANIMAL_IDS, AVATAR_COLORS, REPORT_REASONS } from '../account-rules.js';
 
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -248,6 +249,10 @@ function createReal(url, anonKey, { demoOn, emailDomain }){
     adminGifts: () => rpc('admin_gifts', {}, 'acct'),
     resetRoom: h => rpc('reset_room', { p_handle: hNorm(h) }, W()),
     // 🔑 관리사무소장실 꾸미기 (관리자만 · supabase/006_office.sql · null = 처음 모양)
+    // 🔐 현관 도어락 (supabase/007_doorlock.sql · 안 붙였으면 'missing' → 잠금 없는 것처럼)
+    doorState: async h => { const r = await rpc('door_state', { p_handle: h }); return r && r.detail && /door_state/.test(r.detail) ? { ok: false, err: 'missing' } : r; },
+    doorSet: async (h, code) => { const r = await rpc('door_set', { p_handle: h, p_code: code }, W()); return r && r.detail && /door_set/.test(r.detail) ? { ok: false, err: 'missing' } : r; },
+    doorOpen: async (h, code) => { const r = await rpc('door_open', { p_handle: h, p_code: code }, true); return r && r.detail && /door_open/.test(r.detail) ? { ok: false, err: 'missing' } : r; },
     saveOffice: async data => { const r = await rpc('office_save', { p_data: data }, W()); return r && r.detail && /office_save/.test(r.detail) ? { ok: false, err: 'missing' } : r; },
     /* ---------- 💬 동네 수다 ---------- */
     async messages(){ const d = await select(c => c.from('chat_messages').select('id,handle,body,created_at' + (v2 ? ',nick,pid' : '')).order('id', { ascending: false }).limit(100)); return d ? d.reverse() : null; },
@@ -438,8 +443,10 @@ function createMock({ qs, residents }){
     ban: flags.has('banned') ? { until: iso(Date.now() + 20 * 3600e3), forever: false } : null,
     suspended: flags.has('suspended') ? { until: iso(Date.now() + 20 * 3600e3), reason: '관리자' } : null,
     rooms: new Map(), reqs: [], msgs: [], reports: [], bans: new Map(), words: [], lastSend: 0, sent: 0, nextId: 1000,
-    acctReports: new Map()   // pid → Set(신고한 사람)
+    acctReports: new Map(),   // pid → Set(신고한 사람)
+    locks: new Map(), dtry: new Map()   // 🔐 도어락 (아이디 → 번호) · 틀린 횟수
   };
+  if (flags.has('door')) residents.slice(0, 12).filter(r => !me0 || r.key !== me0.key).slice(0, 6).forEach(r => S.locks.set(r.key, '2580'));
   const myHandle = () => (v1 ? S.v1Handle : (A() && A().handle) || null);
   const isAdmin = () => (v1 ? !!S.adminAcct : !!acct && S.adminAcct === acct);
   const mySusp = () => (!v1 && A() && S.suspended && new Date(S.suspended.until) > new Date() ? S.suspended : null);
@@ -662,6 +669,24 @@ function createMock({ qs, residents }){
     room: async h => later(120, S.rooms.get(hNorm(h)) || null),
     async saveRoom(h, data){ if (!owns(h)) return { ok: false, err: 'owner' }; if (!checkRoom(data)) return { ok: false, err: 'shape' }; S.rooms.set(hNorm(h), JSON.parse(JSON.stringify(data))); return later(350, { ok: true }); },
     async resetRoom(h){ if (!owns(h)) return { ok: false, err: 'owner' }; S.rooms.delete(hNorm(h)); return later(250, { ok: true }); },
+    // 🔐 도어락 (가짜) — ?mock=door 면 이웃 집 몇 곳이 잠겨 있어요 (비밀번호 2580)
+    async doorState(h){ h = hNorm(h); return later(120, { ok: true, locked: S.locks.has(h), mine: owns(h) }); },
+    async doorSet(h, code){
+      h = hNorm(h);
+      if (!owns(h)) return { ok: false, err: 'owner' };
+      if (code == null) { S.locks.delete(h); S.dtry.delete(h); return later(250, { ok: true, locked: false }); }
+      const e = doorCodeOk(code); if (e) return { ok: false, err: e };
+      S.locks.set(h, String(code)); S.dtry.delete(h); return later(300, { ok: true, locked: true });
+    },
+    async doorOpen(h, code){
+      h = hNorm(h);
+      if (!S.locks.has(h)) return later(150, { ok: true, open: true, locked: false });
+      if (owns(h)) return later(150, { ok: true, open: true, mine: true });
+      let t = S.dtry.get(h); if (!t || Date.now() - t.since > DOOR.triesMin * 60e3) { t = { n: 0, since: Date.now() }; S.dtry.set(h, t); }
+      if (t.n >= DOOR.tries) return later(200, { ok: false, err: 'wait', sec: Math.ceil((t.since + DOOR.triesMin * 60e3 - Date.now()) / 1000) });
+      if (String(code) === S.locks.get(h)) { S.dtry.delete(h); return later(350, { ok: true, open: true }); }
+      t.n++; return later(350, { ok: false, err: 'wrong', left: Math.max(0, DOOR.tries - t.n) });
+    },
     async saveOffice(data){ if (!isAdmin()) return { ok: false, err: 'admin' }; if (data == null) S.rooms.delete('lanseon.apt'); else { if (!checkRoom(data) || data.v !== 1) return { ok: false, err: 'shape' }; S.rooms.set('lanseon.apt', JSON.parse(JSON.stringify(data))); } return later(300, { ok: true }); },
     messages: async () => later(150, S.msgs.filter(m => !m.hidden).slice(-100).map(pub)),
     subscribe(l){ listeners.add(l); return () => listeners.delete(l); },
