@@ -80,8 +80,7 @@ function ok(cond, name, extra){
 const section = s => console.log('\n■ ' + s);
 
 // ---------- Supabase 흉내 + schema.sql (두 번 올려서 다시 붙여넣어도 되는지도 봐요) ----------
-psql(`
-create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
+const SUPA = `
 grant usage on schema public to anon, authenticated, service_role;
 create schema auth; grant usage on schema auth to anon, authenticated, service_role;
 create table auth.users (id uuid primary key, email text unique, is_anonymous boolean not null default false, updated_at timestamptz);
@@ -97,7 +96,8 @@ grant execute on function auth.jwt() to anon, authenticated, service_role;
 alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
 alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
 alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
-`);
+`;
+psql('create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;' + SUPA);
 section('schema.sql 올리기');
 psql(SCHEMA); ok(true, 'schema.sql 한 번 올리기');
 psql(SCHEMA); ok(true, '다시 붙여넣어도 오류 없음 (두 번째)');
@@ -1131,16 +1131,71 @@ section('🔑 관리사무소장실 꾸미기 (006_office.sql)');
   one(`select public.office_save(${jl(room)})::text`, U.ADM);
 }
 
+/* =====================================================================================================
+   7부: 007_doorlock.sql — 🔐 집 현관 도어락 (비밀번호)
+   ===================================================================================================== */
+const DOORSQL = readFileSync(join(root, 'supabase', '007_doorlock.sql'), 'utf8');
+section('🔐 집 현관 도어락 (007_doorlock.sql)');
+{
+  const { doorCodeOk, DOOR } = await import('../js/door-rules.js');
+  psql(DOORSQL); psql(DOORSQL); ok(true, '007_doorlock.sql 올리기 (두 번 붙여도 괜찮아요)');
+  const codes = ['1234', '4321', '1111', '2580', '1212', '123123', '121212', '000000', '98765', '13579', '12a4', '123', '1234567', '', '0', '2468', '135246', '9012', '0987', '7531', '445566', '3434', '343', '56789', '010101', '102938'];
+  const srv = codes.map(c => one(`select coalesce(public.door_code_ok(${lit(c)}), 'ok')`, 'anon'));
+  const mism = codes.filter((c, i) => (doorCodeOk(c) || 'ok') !== srv[i]);
+  ok(!mism.length && doorCodeOk('2580') === null && doorCodeOk('1234') === 'easy' && doorCodeOk('12a4') === 'shape', '번호 규칙: 게임 = 서버 (' + codes.length + '개 · 4~6자리 숫자 · 쉬운 번호 안 돼요)', mism);
+  ok(/permission denied/.test(fails('select * from public.door_locks', 'anon')) && /permission denied/.test(fails('select * from public.door_locks', K.F)) && /permission denied/.test(fails('select * from public.door_tries', K.N)), '도어락 표는 아무도 못 읽어요 (주인도)');
+  ok(/permission denied/.test(fails(`select public.door_set('carol', '2580')`, 'anon')) && /permission denied/.test(fails(`select public.door_open('carol', '2580')`, 'anon')), '로그인 안 하면 걸기·열기 못 해요');
+  ok(one(`select public.door_state('carol')::text`, 'anon').locked === false, '처음엔 안 잠겨 있어요');
+  ok(call(K.N, 'door_set', 'carol', '2580').err === 'owner', '남의 집에는 비밀번호를 못 걸어요');
+  ok(call(K.F, 'door_set', 'carol', '1234').err === 'easy' && call(K.F, 'door_set', 'carol', '25a0').err === 'shape', '쉬운 번호 · 이상한 모양은 거절');
+  const st = call(K.F, 'door_set', 'carol', '2580');
+  const row = one(`select json_build_object('h', hash, 's', salt)::text from public.door_locks where handle = 'carol'`);
+  ok(st.ok && st.locked && row.h.length === 64 && row.h !== '2580' && !!row.s, '주인이 걸기 → 번호는 섞어서(해시) 저장', st);
+  const sa = one(`select public.door_state('carol')::text`, 'anon'), sf = one(`select public.door_state('carol')::text`, K.F);
+  ok(sa.locked && !sa.mine && sf.locked && sf.mine && JSON.stringify(sa).indexOf('2580') < 0, '현관 상태: 잠김 · 주인인지만 (번호는 안 알려 줘요)', { sa, sf });
+  ok(call(K.F, 'door_open', 'carol', null).open === true, '주인은 번호 없이 열려요');
+  const w1 = call(K.N, 'door_open', 'carol', '1111');
+  ok(!w1.ok && w1.err === 'wrong' && w1.left === DOOR.tries - 1, '틀리면 남은 기회', w1);
+  for (let i = 0; i < DOOR.tries - 1; i++) call(K.N, 'door_open', 'carol', '000' + i);
+  const w2 = call(K.N, 'door_open', 'carol', '2580');
+  ok(w2.err === 'wait' && w2.sec > 0 && w2.sec <= DOOR.triesMin * 60, DOOR.tries + '번 틀리면 ' + DOOR.triesMin + '분 기다리기 (맞는 번호여도)', w2);
+  psql(`update public.door_tries set since = now() - interval '11 minutes' where handle = 'carol'`);
+  const o1 = call(K.N, 'door_open', 'carol', '2580');
+  ok(o1.ok && o1.open, '10분 지나면 다시 · 맞으면 열려요', o1);
+  psql(`update public.door_fails set n = ${DOOR.houseTries} where handle = 'carol'`);
+  ok(call(K.E, 'door_open', 'carol', '2580').err === 'wait', '한 집에 모두 합쳐 ' + DOOR.houseTries + '번 틀리면 한 시간 쉬기 (여러 계정으로 맞히기 막기)');
+  ok(call(K.F, 'door_open', 'carol', null).open === true, '그래도 주인은 열려요');
+  psql(`update public.door_fails set since = now() - interval '61 minutes' where handle = 'carol'`);
+  ok(call(K.E, 'door_open', 'carol', '2580').open === true, '한 시간 지나면 다시');
+  ok(call(K.N, 'door_open', 'nobody_here', '1111').open === true, '안 잠긴 집은 그냥 열려요');
+  const un = call(K.F, 'door_set', 'carol', null);
+  ok(un.ok && !un.locked && one(`select public.door_state('carol')::text`, 'anon').locked === false && +one(`select count(*) from public.door_tries where handle = 'carol'`) === 0, '주인이 풀기 → 기록도 같이 지워요');
+  call(K.F, 'door_set', 'carol', '2580');
+  ok(call(K.N, 'admin_door_clear', 'carol').err === 'admin', '관리자만 풀어 줄 수 있어요');
+  ok(one(`select public.admin_door_clear('carol')::text`, U.ADM).ok && one(`select public.door_state('carol')::text`, 'anon').locked === false, '관리자 → 잠긴 집 풀어 주기 (번호는 못 봐요)');
+  call(K.F, 'door_set', 'carol', '2580');
+}
+
 section('다시 붙여넣기 (schema → 002 → 003 → 004) · 탈퇴하면 경제 기록도 같이');
 {
   const snap = () => one(`select json_build_object('e', (select count(*) from public.econ_day), 'l', (select count(*) from public.room_likes), 'm', (select count(*) from public.market),
     'a', (select count(*) from public.arcade_log), 's', public.arcade_set(), 'w', (select json_agg(coins order by uid) from public.wallets),
-    't', (select count(*) from public.trades), 'g', (select count(*) from public.coin_gifts), 'o', (select data from public.rooms where handle = 'lanseon.apt'))::text`);
+    't', (select count(*) from public.trades), 'g', (select count(*) from public.coin_gifts), 'o', (select data from public.rooms where handle = 'lanseon.apt'), 'd', (select json_agg(hash) from public.door_locks))::text`);
   one('select public.admin_arcade(true, 5, 25, 250, 30)::text', U.ADM);
   const before = snap();
-  psql(SCHEMA); psql(ACC); psql(COINS); psql(ECO); psql(TRADE); psql(OFFICE);
+  psql(SCHEMA); psql(ACC); psql(COINS); psql(ECO); psql(TRADE); psql(OFFICE); psql(DOORSQL);
   const after = snap();
-  ok(JSON.stringify(before) === JSON.stringify(after) && after.s.max === 25, 'schema → 002 → 003 → 004 → 005 → 006 다시 붙여넣어도 좋아요·장터·오락실 설정·코인·관리사무소장실 그대로', after.s);
+  ok(JSON.stringify(before) === JSON.stringify(after) && after.s.max === 25, 'schema → 002 → 003 → 004 → 005 → 006 → 007 다시 붙여넣어도 좋아요·장터·오락실 설정·코인·관리사무소장실·도어락 그대로', after.s);
+  const ALL = ['all-1.sql', 'all-2.sql'].map(f => readFileSync(join(root, 'supabase', f), 'utf8'));
+  ALL.forEach(x => psql(x)); ALL.forEach(x => psql(x));
+  ok(JSON.stringify(snap()) === JSON.stringify(before), 'all-1 → all-2 (반씩 둘) 두 번 붙여넣어도 오류 없고 기록 그대로');
+  // 처음 만드는 Supabase(빈 DB)에 all-1 → all-2 만 → 표·함수가 파일 7개를 따로 붙인 것과 같아요
+  psql('create database fresh');
+  const frun = sql => spawnSync('psql', ['-X', '-q', '-At', '-h', sock, '-p', port, '-U', 'postgres', '-d', 'fresh', '-f', '-'], { input: '\\set ON_ERROR_STOP on\n' + sql, encoding: 'utf8' });
+  let fr = frun(SUPA); [0, 1].forEach(k => { if (fr.status === 0) fr = frun(ALL[k]); });   // 따로따로 두 번 Run (SQL 창처럼)
+  const shape = db => spawnSync('psql', ['-X', '-q', '-At', '-h', sock, '-p', port, '-U', 'postgres', '-d', db, '-c',
+    "select (select count(*) from pg_tables where schemaname = 'public') || '/' || (select count(*) from pg_proc where pronamespace = 'public'::regnamespace) || '/' || (select count(*) from pg_policies where schemaname = 'public')"], { encoding: 'utf8' }).stdout.trim();
+  ok(fr.status === 0 && shape('fresh') === shape('postgres'), '빈 Supabase에 all-1 → all-2 만 붙여도 표·함수·규칙(RLS)이 똑같아요', { err: fr.stderr.slice(0, 300), fresh: shape('fresh'), main: shape('postgres') });
   ok(one('select public.account_delete()::text', K.A).ok, '하늘고양이 탈퇴');
   const left = one(`select json_build_object('e', (select count(*) from public.econ_day where uid = '${K.A}'), 'l', (select count(*) from public.room_likes where uid = '${K.A}'),
     'v', (select count(*) from public.econ_visits where uid = '${K.A}'), 'a', (select count(*) from public.arcade_log where uid = '${K.A}'))::text`);

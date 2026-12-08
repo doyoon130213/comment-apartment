@@ -9,7 +9,8 @@
     "bgm": "node scripts/bgm.mjs",
     "shots": "node scripts/render.mjs --shots",
     "sql": "node scripts/supabase-sql.mjs",
-    "test": "node scripts/test-chat.mjs && node scripts/test-room.mjs && node scripts/test-account.mjs && node scripts/test-save.mjs && node scripts/test-db.mjs"
+    "stamp": "node scripts/stamp.mjs",
+    "test": "node scripts/stamp.mjs --check && node scripts/test-chat.mjs && node scripts/test-room.mjs && node scripts/test-account.mjs && node scripts/test-save.mjs && node scripts/test-db.mjs"
   },
   "devDependencies": {
     "@supabase/supabase-js": "2.120.0",

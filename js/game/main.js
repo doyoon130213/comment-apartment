@@ -38,6 +38,26 @@ import { createCloudSave } from './save.js';
 import { createAccount } from './account.js';
 import { createOnline } from './online.js';
 import { OWNER_ID, OFFICE_TITLE, OFFICE_ROOM, ownerResident, addOffice } from './office.js';
+import { buildBuildingSet } from './lobby.js';
+import { DOOR, doorCodeOk, DOOR_MSG } from '../door-rules.js';
+
+// 새로 올린 게임이 있으면 한 번 새로고침해요 (휴대폰·인스타 앱 브라우저가 예전 index.html을 10분쯤 들고 있어서)
+//   index.html 속 main.js?v=… (npm run stamp) 가 지금 도는 것과 다르면 ?_v=새표 로 다시 열고, 열린 뒤엔 주소에서 _v를 지워요
+(function freshness(){
+  try {
+    const u = new URL(location.href);
+    if (u.searchParams.has('_v')) { u.searchParams.delete('_v'); history.replaceState(history.state, '', u.pathname + u.search + u.hash); }
+    const mine = new URL(import.meta.url).searchParams.get('v');
+    if (!mine || location.protocol === 'file:') return;
+    const check = () => fetch(new URL('index.html', location.href).href + '?fresh=' + Date.now(), { cache: 'no-store' }).then(r => (r.ok ? r.text() : '')).then(t => {
+      const m = t.match(/js\/game\/main\.js\?v=([0-9a-f]+)/), k = 'lanseon-fresh-' + (m && m[1]);
+      if (!m || m[1] === mine) return;
+      try { if (sessionStorage.getItem(k)) return; sessionStorage.setItem(k, '1'); } catch (e) { return; }
+      const go = new URL(location.href); go.searchParams.set('_v', m[1]); location.replace(go.href);
+    }).catch(() => {});
+    setTimeout(check, 1500);   // 들어올 때 한 번만 (게임 중에 갑자기 새로고침하지 않게)
+  } catch (e) { /* */ }
+})();
 
 const CFG = Object.assign({ name: '랜선아파트', startDate: '', instagram: '', milestones: [], gamtuDate: '', reel: {} }, window.APT_CONFIG || {});
 const core = window.AptCore;
@@ -241,13 +261,14 @@ async function boot(){
   }
 
   /* ---------- 모드: home(첫 화면) · explore(둘러보기) · toRoom(창문으로 가는 중) · room(방 보기) · game(미니게임) ---------- */
-  let roomList = [], peopleSet = null;   // 지금 방에 놀러 온 사람 (online.js → 집 무대)
+  let roomList = [], peopleSet = null, bldList = [];   // 지금 방에 놀러 온 사람 (online.js → 집 무대)
   let mode = 'loading', roomPrev = null, roomR = null, hinted = false, social = null, cloud = null, account = null, online = null, coins = null, econ = null;
   // 실내 위 줄의 🔈 (게임의 소리 버튼과 같은 소리 설정)
   function sndIcon(){ const b = $('sndBtn'); if (!b) return; b.textContent = sfx.on ? '🔊' : '🔈'; b.setAttribute('aria-label', sfx.on ? '소리 끄기' : '소리 켜기'); }
   function setMode(m){
     mode = m;
     document.body.dataset.mode = m;
+    document.body.classList.toggle('bld', m === 'inside' && !!insidePlace && insidePlace.kind === 'bld');   // 🏢 동 안 (현관·복도)
     if (m === 'room' || m === 'inside') sndIcon();
     rig.setMode(m === 'explore' ? 'free' : m === 'home' ? 'pano' : 'locked');
     document.querySelectorAll('#menu button').forEach(b => b.classList.toggle('on', ((m === 'explore' || m === 'inside' || m === 'street') && b.dataset.tab === 'explore') || ((m === 'room' || m === 'toRoom') && b.dataset.tab === 'find') || (m === 'game' && b.dataset.tab === 'games')));
@@ -305,7 +326,7 @@ async function boot(){
   function exitInteriorNow(){
     if (social) social.leaveRoom();
     if (stage.set && (stage.set === shopSet || stage.set === officeSet)) stage.detach(); else stage.hide();
-    roomR = null; insidePlace = null; roomPrev = null; streetBack = null; setURL(null); setLook(false); if (econ) econ.leaveRoom();
+    roomR = null; insidePlace = null; roomPrev = null; streetBack = null; doorBack = null; bld = null; setURL(null); setLook(false); if (econ) econ.leaveRoom();
     fadeEl.style.transition = 'none'; fadeEl.style.opacity = '0';
     if (mode !== 'explore') { setMode('explore'); rig.apply(wideState(AZ0)); }
   }
@@ -313,9 +334,10 @@ async function boot(){
   async function mountRoom(r, intro, custom = null){
     if (social) social.leaveRoom();
     roomR = r;
-    setLook(false);
     setMode('room');
+    setLook(false);   // 방 모드가 된 뒤에 (가게·동 안에서 바로 와도 '👀 방 안으로'로)
     fillTag(r, roomInfo(r));
+    lockBtn(r);
     if (social) social.refreshRoom();
     if (econ) econ.enterRoom(r, !!(social && social.me && social.me().handle === r.key));   // 👍 좋아요 · 👀 구경 코인
     if (stage.set && (stage.set === shopSet || stage.set === officeSet)) stage.detach();
@@ -329,7 +351,7 @@ async function boot(){
     closeSheet();
     const customP = social ? social.customFor(r) : Promise.resolve(null);   // 창문으로 날아가는 동안 꾸민 방을 받아 둬요
     if (stage.on && (mode === 'room' || mode === 'inside')) {   // 방(가게) 안에서 옆집·다른 집으로: 살짝 덮었다가 바로
-      if (mode === 'inside') roomPrev = insidePlace ? placeState(insidePlace) : wideState(AZ0);
+      if (mode === 'inside') { roomPrev = insidePlace && insidePlace.pts ? placeState(insidePlace) : wideState(AZ0); if (bld) { bld = null; doorBack = null; document.body.classList.remove('bld'); } }   // 🏢 동 안에서 다른 집으로 (검색·내 집)
       await fade(1, .2, 'warm');
       await mountRoom(r, false, await customP);
       fade(0, .38);
@@ -371,6 +393,11 @@ async function boot(){
     setMode('move');
     await fade(1, .24, 'navy');
     stage.hide(); roomR = null; setLook(false); if (econ) econ.leaveRoom();
+    if (doorBack) {   // 현관문으로 들어온 집 → 그 복도 문 앞으로
+      const db = doorBack; doorBack = null; streetBack = null;
+      showBuilding(db.d, db.floor, 'unit:' + db.u); setURL(null);
+      await nextFrame(); await nextFrame(); stage.kick(nowS()); fade(0, .45); return;
+    }
     if (streetBack) {   // 걷다가 들어온 방 → 그 길로 돌아가요
       const ps = streetBack; streetBack = null;
       street.enter(ps, nowS()); setMode('street'); document.body.classList.add('walk'); walk.setTarget(street); nearPlace = undefined;
@@ -422,12 +449,20 @@ async function boot(){
   }
   // 걷다가 가까워진 장소 → 아래 버튼
   let nearPlace;
+  let nearDong = -1;
+  // 동 입구 (앞면 가운데 · 1.3m 안)
+  function dongNear(){
+    const s = street.pose();
+    for (let d = 0; d < complex.ND; d++) { const b = complex.dongBox(d), cx = (b.min.x + b.max.x) / 2; if (Math.abs(s.x - cx) < 1.1 && s.z > b.max.z - .2 && s.z < b.max.z + 1.4) return d; }
+    return -1;
+  }
   function streetNear(){
-    const p = street.near();
-    if (p === nearPlace) return;
-    nearPlace = p;
+    const p = street.near(), dn = p ? -1 : dongNear();
+    if (p === nearPlace && dn === nearDong) return;
+    nearPlace = p; nearDong = dn;
     const b = $('stNear');
-    b.hidden = !p;
+    b.hidden = !p && dn < 0;
+    if (!p && dn >= 0) { b.innerHTML = '🏢 ' + (dn + 1) + '동 현관 <b>들어가기</b>'; return; }
     if (p) { b.dataset.place = p.id; b.innerHTML = (canEnter(p) ? '🚪 ' : '📍 ') + esc(p.name) + ' <b>' + (canEnter(p) ? '들어가기' : gameAt(p.kind) ? '게임 하기' : '보기') + '</b>'; }
   }
   function streetTap(x, y){
@@ -447,6 +482,264 @@ async function boot(){
     openPlace(p);
   }
   async function leaveStreetNow(){ if (mode !== 'street') return; street.exit(); walk.setTarget(stage); document.body.classList.remove('walk'); setMode('explore'); rig.apply(wideState(AZ0)); }
+  const lerp = (a, b, k) => a + (b - a) * k, wait = ms => new Promise(r => setTimeout(r, ms));
+  /* ---------- 🏢 동 안 (현관 → 🛗 엘리베이터 · 🪜 계단 → 복도 → 🚪 현관문 · 🔐 도어락) — js/game/lobby.js ---------- */
+  let bld = null, doorBack = null;   // bld = { d, floor, set, units } · doorBack = 현관문으로 들어간 집 → 나오면 그 복도 문 앞
+  const opened = new Set();          // 이번에 비밀번호로 연 집 (새로 고치면 다시 눌러야 해요)
+  const lockCache = new Map();       // 아이디 → { locked, mine, at }
+  const floorsOf = d => complex.F[d] || 1;
+  function unitsOf(d, f){   // f = 1층부터
+    const me = social && social.me && social.me().handle;
+    return Array.from({ length: G.PER }, (_, u) => {
+      const i = d * G.PER_DONG + (f - 1) * G.PER + u, r = i < N ? residents[i] : null;
+      return { u, i, name: f + String(u + 1).padStart(2, '0') + '호', handle: r ? r.id : null, key: r ? r.key : null, lit: !!r, me: !!(r && me && r.key === me) };
+    });
+  }
+  function showBuilding(d, floor, from){
+    const me = myDong(), units = unitsOf(d, Math.max(1, floor));
+    const inDong = clamp(N - d * G.PER_DONG, 0, G.PER_DONG);
+    const set = buildBuildingSet({ kind: floor ? 'floor' : 'lobby', dong: d, floor, floors: floorsOf(d), title: (d + 1) + '동', town: CFG.name || '랜선아파트',
+      units, from, seed: core.hash('bld' + d) % 997, residents: inDong, mine: !!(me && me.d === d),
+      onPerson: p => { if (online && p && p.k) online.openProfile(p.k); } });
+    if (stage.set && (stage.set === shopSet || stage.set === officeSet)) stage.detach();
+    if (social) social.leaveRoom();
+    const same = bld && bld.d === d && bld.floor === floor;
+    bld = { d, floor, set, units };
+    if (same) set.setPeople(bldList); else bldList = [];   // 같은 층 그대로면 사람도 그대로 · 새 층이면 online.js가 다시 보내 줘요
+    insidePlace = { kind: 'bld', d, floor };
+    setMode('inside');
+    $('inTitle').textContent = '🏢 ' + (d + 1) + '동 ' + (floor ? floor + '층' : '현관');
+    ofDecorBtn();
+    set.on('elev', () => openElevator()).on('stairs', () => openStairs()).on('door', u => knock(u)).on('exit', () => leaveBuilding());
+    stage.show(set, insideArea(), nowS());
+    setLook(stage.looking());
+    bnKey = null;
+    if (floor) refreshLocks();
+  }
+  // 단지 걷기 → 동 현관
+  async function enterBuilding(d, floor = 0){
+    if (mode === 'game') return;
+    closeSheet(true);
+    await fade(1, .32, 'pale');
+    if (mode === 'street') { street.exit(); walk.setTarget(stage); }
+    else if (stage.on || mode === 'room') { if (social) social.leaveRoom(); roomR = null; doorBack = null; streetBack = null; }
+    sfx.play('chime');
+    showBuilding(d, floor, 'door');
+    await nextFrame(); await nextFrame();
+    stage.kick(nowS());
+    fade(0, .55);
+  }
+  // 동 밖으로 → 그 동 현관 앞 길 (단지 쪽을 봐요)
+  async function leaveBuilding(){
+    const b = bld; if (!b) return;
+    closeSheet(true);
+    setMode('move');
+    await fade(1, .26, 'pale');
+    stage.hide(); bld = null; insidePlace = null; setLook(false);
+    const bx = complex.dongBox(b.d);
+    street.enter({ x: (bx.min.x + bx.max.x) / 2, z: bx.max.z + 1.0, yaw: 0, pitch: 6 * deg }, nowS());
+    setMode('street'); document.body.classList.add('walk'); walk.setTarget(street); nearPlace = undefined; nearDong = -2;
+    await nextFrame();
+    fade(0, .45);
+  }
+  // 🛗 엘리베이터: 층 고르기
+  function openElevator(){
+    if (!bld) return;
+    bld.set.elevator.open(nowS(), 6);
+    sfx.play('ding');
+    const F = floorsOf(bld.d), me = myDong(), myF = me && me.d === bld.d ? G.floorOf(me.i) + 1 : 0;
+    let g = '';
+    for (let f = F; f >= 1; f--) {
+      const lit = unitsOf(bld.d, f).filter(u => u.lit).length;
+      g += '<button class="elb' + (f === bld.floor ? ' on' : '') + '" data-act="bldGo" data-floor="' + f + '"><b>' + f + '</b><small>' + (f === myF ? '🏠 우리 집' : lit ? '💡 ' + lit + '집' : '빈 층') + '</small></button>';
+    }
+    g += '<button class="elb lobby' + (!bld.floor ? ' on' : '') + '" data-act="bldGo" data-floor="0"><b>L</b><small>현관</small></button>';
+    showSheet('sheet', '<h2>🛗 몇 층으로 갈까요?</h2><p class="muted center">' + (bld.d + 1) + '동 · 1~' + F + '층</p><div class="elgrid">' + g + '</div><button class="btn ghost" data-close>닫기</button>');
+  }
+  // 🪜 계단: 한 층씩 (갈 곳이 하나면 바로)
+  function openStairs(){
+    if (!bld) return;
+    const F = floorsOf(bld.d), f = bld.floor, nm = k => (k ? k + '층' : '현관');
+    const up = f < F ? f + 1 : -1, dn = f > 0 ? f - 1 : -1;
+    if (up < 0 || dn < 0) { rideTo(up >= 0 ? up : dn, 'stairs'); return; }
+    showSheet('sheet', '<h2>🪜 계단</h2><p class="muted center">한 층씩 걸어서 가요 · 멀리 갈 땐 🛗 엘리베이터</p>' +
+      '<button class="btn primary" data-act="bldStair" data-floor="' + up + '">⬆ ' + nm(up) + '으로 올라가기</button>' +
+      '<button class="btn" data-act="bldStair" data-floor="' + dn + '">⬇ ' + nm(dn) + '으로 내려가기</button><button class="btn ghost" data-close>닫기</button>');
+  }
+  const rideEl = $('ride');
+  async function rideTo(floor, how){
+    closeSheet(true);
+    const b = bld;
+    if (!b || floor === b.floor || floor < 0 || floor > floorsOf(b.d)) return;
+    const from = b.floor, d = b.d, up = floor > from;
+    setMode('move');
+    if (how === 'elev') { b.set.elevator.open(nowS(), .05); }
+    await fade(1, .32, 'navy');
+    rideEl.hidden = false;
+    const label = k => (k ? k + '층' : '현관');
+    if (how === 'elev') {
+      const n = Math.abs(floor - from), dur = clamp(.22 * n, .7, 2.2), t0 = performance.now();
+      await new Promise(res => {
+        let last = -1;
+        const step = () => {
+          const k = Math.min(1, (performance.now() - t0) / 1000 / dur), cur = Math.round(lerp(from, floor, k * k * (3 - 2 * k)));
+          if (cur !== last) { last = cur; rideEl.innerHTML = '<i>🛗 ' + (up ? '▲' : '▼') + '</i><b>' + (cur ? cur : 'L') + '</b><span>' + (d + 1) + '동 ' + label(floor) + '으로</span>'; if (k < 1) sfx.play('tick'); }
+          if (k < 1) requestAnimationFrame(step); else res();
+        };
+        step();
+      });
+      sfx.play('ding');
+    } else {
+      rideEl.innerHTML = '<i>🪜 ' + (up ? '올라가는 중' : '내려가는 중') + '</i><b>' + (floor ? floor : 'L') + '</b><span>' + label(floor) + '</span>';
+      for (let k = 0; k < 4; k++) { sfx.play('tick'); await wait(170); }
+    }
+    await wait(180);
+    showBuilding(d, floor, how === 'elev' ? 'elev' : up ? 'stairs-up' : 'stairs-down');
+    rideEl.hidden = true;
+    await nextFrame(); await nextFrame();
+    stage.kick(nowS());
+    fade(0, .45);
+  }
+  // 가까이 간 곳 → 아래 버튼
+  let bnKey = null;
+  function bldNear(){
+    const e = stage.lookAt(), q = e && bld ? bld.set.near(e) : null;
+    const un = q && q.kind === 'door' ? bld.units[q.u] : null, lk = un && un.key ? lockCache.get(un.key) : null;
+    const key = q ? q.kind + (q.u ?? '') + (lk && lk.locked ? 'L' : '') : '';
+    if (key === bnKey) return;
+    bnKey = key;
+    const b = $('bdNear');
+    b.hidden = !q;
+    if (!q) return;
+    b.dataset.kind = q.kind; b.dataset.u = q.u ?? -1;
+    b.innerHTML = q.kind === 'elev' ? '🛗 엘리베이터 <b>타기</b>' : q.kind === 'stairs' ? '🪜 계단 <b>오르내리기</b>' : q.kind === 'exit' ? '🚪 밖으로 <b>나가기</b>'
+      : !un.lit ? '📭 ' + esc(un.name) + ' <b>빈집이에요</b>' : un.me ? '🏠 우리 집 <b>들어가기</b>'
+      : (lk && lk.locked && !opened.has(un.key) ? '🔒 ' : '🚪 ') + esc(un.name) + ' <b>' + (lk && lk.locked && !opened.has(un.key) ? '비밀번호 누르기' : '들어가기') + '</b>';
+  }
+  function bldAct(kind, u){
+    if (kind === 'elev') openElevator(); else if (kind === 'stairs') openStairs(); else if (kind === 'exit') leaveBuilding(); else if (kind === 'door') knock(u);
+  }
+  // 🔐 도어락 상태 (잠깐 기억해 둬요)
+  async function lockOf(h, fresh){
+    if (!net || !net.doorState || !h) return { locked: false, mine: false };
+    const c = lockCache.get(h);
+    if (c && !fresh && Date.now() - c.at < 30e3) return c;
+    const s = await Promise.race([net.doorState(h).catch(() => null), wait(4000).then(() => null)]);
+    const v = s && s.ok ? { locked: !!s.locked, mine: !!s.mine, at: Date.now() } : { locked: false, mine: false, at: Date.now() };
+    lockCache.set(h, v);
+    return v;
+  }
+  async function refreshLocks(){
+    const b = bld; if (!b || !b.floor) return;
+    const m = {};
+    await Promise.all(b.units.map(async (un, k) => { if (un.key) { const st = await lockOf(un.key); m[k] = st.locked && !st.mine && !opened.has(un.key); } }));
+    if (bld === b) { b.set.setLocks(m); bnKey = null; }
+  }
+  // 🚪 현관문 누르기
+  async function knock(u){
+    const b = bld; if (!b || !b.floor) return;
+    const un = b.units[u]; if (!un) return;
+    if (!un.lit) { showVacancy(un.i); return; }
+    const r = residents[un.i];
+    const st = await lockOf(r.key);
+    if (bld !== b) return;
+    if (st.locked && !st.mine && !opened.has(r.key)) { openKeypad(r, () => goHome(r, u)); return; }
+    goHome(r, u);
+  }
+  // 문 열고 집 안으로 (방 무대 → 바로 내 눈높이)
+  async function goHome(r, u){
+    const b = bld; if (!b) return;
+    closeSheet(true);
+    sfx.play('pop');
+    const customP = social ? social.customFor(r) : Promise.resolve(null);
+    setMode('move');
+    await fade(1, .34, 'warm');
+    const custom = await customP;
+    doorBack = { d: b.d, floor: b.floor, u }; streetBack = null; roomPrev = wideState(AZ0);
+    bld = null; insidePlace = null;
+    await mountRoom(r, false, custom);
+    if (stage.enterLook(nowS())) setLook(stage.looking());
+    fade(0, .5);
+  }
+
+  /* ---------- 🔐 도어락 키패드 (방문: 번호 누르기 · 주인: 번호 정하기) ---------- */
+  let kp = null;   // { mode: 'open' | 'set1' | 'set2', r, code, first, after, msg, busy }
+  function kpHTML(){
+    const k = kp, n = k.mode === 'open' ? Math.max(4, k.code.length) : DOOR.max;
+    const dots = Array.from({ length: n }, (_, i) => '<i class="' + (i < k.code.length ? 'on' : '') + (k.mode !== 'open' && i >= DOOR.min ? ' opt' : '') + '"></i>').join('');
+    const title = k.mode === 'open' ? '🔒 ' + esc(G.unitName(k.r.i)) + ' 도어락' : k.mode === 'set1' ? '🔐 새 비밀번호' : '🔐 한 번 더 눌러 주세요';
+    const sub = k.mode === 'open' ? '@' + esc(k.r.id) + ' 님 집 · 비밀번호를 아는 사람만 들어가요' : '숫자 ' + DOOR.min + '~' + DOOR.max + '자리 · 이 게임에서만 쓰는 새 번호로';
+    const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'del', '0', 'ok'].map(c => '<button class="kpk' + (c === 'ok' ? ' go' : c === 'del' ? ' del' : '') + '" data-act="kp" data-k="' + c + '"' + (k.busy || (c === 'ok' && k.code.length < DOOR.min) ? ' disabled' : '') + '>' + (c === 'del' ? '⌫' : c === 'ok' ? (k.mode === 'open' ? '🔓' : '✔') : c) + '</button>').join('');
+    return '<div class="kpad' + (k.shake ? ' shake' : '') + '"><h2>' + title + '</h2><p class="muted center">' + sub + '</p><div class="kdots">' + dots + '</div>' +
+      '<p class="kmsg' + (k.msg ? '' : ' dim') + '">' + (k.msg || (k.mode === 'open' ? '번호를 누르고 🔓' : '다 누르면 ✔')) + '</p><div class="kgrid">' + keys + '</div>' +
+      (k.mode !== 'open' ? '<div class="arnote">⚠️ 진짜 집 현관·휴대폰·은행 비밀번호는 절대 쓰지 마세요 · 친한 친구·가족에게만 알려 주세요</div>' : '') +
+      '<button class="btn ghost" data-close>닫기</button></div>';
+  }
+  const kpPaint = () => { if (kp && sheetOpen() === 'sheet' && $('sheet').querySelector('.kpad')) { $('sheet').querySelector('.body').innerHTML = kpHTML(); kp.shake = false; } };
+  function openKeypad(r, after){ kp = { mode: 'open', r, code: '', after, msg: '' }; showSheet('sheet', kpHTML()); }
+  async function kpPress(c){
+    if (!kp || kp.busy) return;
+    if (c === 'del') { kp.code = kp.code.slice(0, -1); sfx.play('tick'); kpPaint(); return; }
+    if (c !== 'ok') { if (kp.code.length < DOOR.max) { kp.code += c; sfx.play('tick'); } kpPaint(); return; }
+    if (kp.code.length < DOOR.min) return;
+    const k = kp;
+    if (k.mode === 'open') {
+      k.busy = true; kpPaint();
+      const res = await net.doorOpen(k.r.key, k.code).catch(() => null);
+      if (kp !== k) return;
+      k.busy = false;
+      if (res && (res.ok || res.err === 'missing')) {
+        opened.add(k.r.key); sfx.play('clear'); kp = null; closeSheet(true);
+        toast('🔓 문이 열렸어요', 1600); refreshLocks(); bnKey = null;
+        if (k.after) k.after();
+        return;
+      }
+      sfx.play('fail'); k.code = ''; k.shake = true;
+      k.msg = !res ? '연결이 잠깐 끊겼어요 · 다시 눌러 주세요' : res.err === 'wrong' ? '❌ 틀렸어요 · 남은 기회 ' + res.left + '번' : res.err === 'wait' ? '⏳ 너무 많이 틀렸어요 · ' + Math.ceil(res.sec / 60) + '분 뒤에 다시' : res.err === 'login' ? '로그인이 필요해요' : '지금은 열 수 없어요';
+      kpPaint(); return;
+    }
+    if (k.mode === 'set1') {
+      const e = doorCodeOk(k.code);
+      if (e) { sfx.play('fail'); k.msg = '❌ ' + DOOR_MSG[e]; k.code = ''; k.shake = true; kpPaint(); return; }
+      k.first = k.code; k.code = ''; k.mode = 'set2'; k.msg = ''; sfx.play('pop'); kpPaint(); return;
+    }
+    if (k.code !== k.first) { sfx.play('fail'); k.mode = 'set1'; k.code = ''; k.first = ''; k.msg = '❌ 두 번이 달라요 · 처음부터 다시'; k.shake = true; kpPaint(); return; }
+    k.busy = true; kpPaint();
+    const res = await net.doorSet(k.r.key, k.code).catch(() => null);
+    if (kp !== k) return;
+    k.busy = false;
+    if (res && res.ok) { lockCache.set(k.r.key, { locked: true, mine: true, at: Date.now() }); kp = null; closeSheet(true); sfx.play('clear'); toast('🔐 우리 집 도어락을 잠갔어요 · 번호는 비밀!', 2600); return; }
+    sfx.play('fail'); k.mode = 'set1'; k.code = ''; k.first = ''; k.shake = true;
+    k.msg = !res ? '연결이 잠깐 끊겼어요' : res.err === 'easy' || res.err === 'shape' ? '❌ ' + DOOR_MSG[res.err] : res.err === 'owner' ? '✅ 인증한 우리 집만 잠글 수 있어요' : res.err === 'login' ? '계정으로 로그인해 주세요' : res.err === 'missing' ? '서버에 supabase/007_doorlock.sql 을 먼저 붙여 넣어 주세요' : '지금은 잠글 수 없어요';
+    kpPaint();
+  }
+  // 우리 집 도어락 (방 보기 🔐 — ✅ 인증한 주인만 보여요)
+  const myRoom = r => !!(r && !r.model && social && social.me && social.me().handle === r.key);
+  function lockBtn(r){ const b = $('rmLock'); if (b) b.hidden = !(net && net.doorSet && myRoom(r)); }
+  async function openLockMenu(){
+    const r = roomR; if (!myRoom(r)) return;
+    const st = await lockOf(r.key, true);
+    if (roomR !== r) return;
+    showSheet('sheet', '<h2>🔐 우리 집 도어락</h2><p class="big center">' + (st.locked ? '🔒 지금 <b>잠겨</b> 있어요' : '🔓 지금 <b>열려</b> 있어요') + '</p>' +
+      '<p class="muted center">잠그면 다른 사람은 비밀번호를 알아야 🚪 현관문으로 들어오고 👀 방 안을 걸어 볼 수 있어요 · 창문으로 보는 방은 그대로 보여요 · 나는 언제나 바로 열려요</p>' +
+      '<div class="arnote">⚠️ 진짜 집 현관·휴대폰·은행 비밀번호는 절대 쓰지 마세요 · 이 게임에서만 쓰는 새 번호로 · 친한 친구·가족에게만 알려 주세요</div>' +
+      '<button class="btn primary" data-act="lockSet">' + (st.locked ? '🔁 비밀번호 바꾸기' : '🔐 비밀번호 걸기') + '</button>' +
+      (st.locked ? '<button class="btn" data-act="lockOff">🔓 비밀번호 풀기</button>' : '') + '<button class="btn ghost" data-close>닫기</button>');
+  }
+  function startLockSet(){ const r = roomR; if (!myRoom(r)) return; kp = { mode: 'set1', r, code: '', msg: '' }; showSheet('sheet', kpHTML()); }
+  async function lockOff(){
+    const r = roomR; if (!myRoom(r)) return;
+    const res = await net.doorSet(r.key, null).catch(() => null);
+    if (res && res.ok) { lockCache.set(r.key, { locked: false, mine: true, at: Date.now() }); closeSheet(true); sfx.play('pop'); toast('🔓 도어락을 풀었어요 · 누구나 들어올 수 있어요', 2400); }
+    else toast(res && res.err === 'missing' ? '서버에 supabase/007_doorlock.sql 을 먼저 붙여 넣어 주세요' : res && res.err === 'owner' ? '✅ 인증한 우리 집만 바꿀 수 있어요' : '연결이 잠깐 끊겼어요 · 다시 해 주세요', 2600);
+  }
+  // PC: 키패드는 숫자 키로도
+  window.addEventListener('keydown', e => {
+    if (!kp || sheetOpen() !== 'sheet' || !$('sheet').querySelector('.kpad')) return;
+    if (/^[0-9]$/.test(e.key)) { kpPress(e.key); e.preventDefault(); }
+    else if (e.key === 'Backspace') { kpPress('del'); e.preventDefault(); }
+    else if (e.key === 'Enter') { kpPress('ok'); e.preventDefault(); }
+  });
   async function openModelHouse(){
     if (!social || mode === 'game') return;
     closeSheet(true);
@@ -462,8 +755,14 @@ async function boot(){
     stage.kick(nowS());
     fade(0, .5);
   }
-  function toggleLook(){
+  async function toggleLook(){
     if ((mode !== 'room' && mode !== 'inside') || !stage.on) return;
+    // 🔐 잠긴 집은 비밀번호를 알아야 방 안으로 (창문으로 보는 방은 그대로)
+    if (mode === 'room' && !stage.looking() && roomR && !roomR.model) {
+      const r = roomR, st = await lockOf(r.key);
+      if (roomR !== r || mode !== 'room') return;
+      if (st.locked && !st.mine && !opened.has(r.key)) { openKeypad(r, () => { if (roomR === r) toggleLook(); }); return; }
+    }
     if (stage.looking()) stage.exitLook(nowS()); else if (!stage.enterLook(nowS())) return;
     setLook(stage.looking());
     requestAnimationFrame(() => stage.setArea(mode === 'inside' ? insideArea() : roomArea(), true));
@@ -494,7 +793,12 @@ async function boot(){
   const canEnter = p => !!(p && p.kind === 'office') || !!(p && p.kind === 'goal' && p.goal && p.goal.done && goalKind(p.goal.name).model === 'store');
   // 가게 문 (편의점 모양의 문 자리 → 단지 좌표)
   const doorOf = p => { const lx = .62, lz = .62, c = Math.cos(p.ry), s = Math.sin(p.ry); return new THREE.Vector3(p.x + lx * c + lz * s, .32, p.z - lx * s + lz * c); };
-  const insideArea = () => document.body.classList.contains('decor') ? roomArea() : ({ top: $('iTop').getBoundingClientRect().bottom + 6, bottom: $('inHint').getBoundingClientRect().top - 6 });
+  const insideArea = () => {
+    if (document.body.classList.contains('decor')) return roomArea();
+    // 동 안(.bld)에서는 아래 안내가 숨어 있어요 → 걷기 안내 · 아래 메뉴 위까지
+    const hint = [$('inHint'), $('lookHint'), $('menu')].map(e => e && e.getBoundingClientRect()).find(r => r && r.height);
+    return { top: $('iTop').getBoundingClientRect().bottom + 6, bottom: (hint ? hint.top : innerHeight) - 6 };
+  };
   async function enterPlace(p){
     if (!canEnter(p) || mode === 'game') return;
     closeSheet(true);
@@ -523,6 +827,7 @@ async function boot(){
   async function leaveInside(){
     if (mode !== 'inside') return;
     const p = insidePlace;
+    if (p && p.kind === 'bld') { leaveBuilding(); return; }
     setMode('move');
     await fade(1, .24, 'navy');
     stage.detach(); insidePlace = null; setLook(false);
@@ -710,7 +1015,14 @@ async function boot(){
       case 'wide': rig.flyTo(wideState(AZ0)); break;
       case 'street': enterStreet(); break;
       case 'stOut': leaveStreet(); break;
-      case 'stNear': if (nearPlace) openNearPlace(nearPlace); break;
+      case 'stNear': if (nearPlace) openNearPlace(nearPlace); else if (nearDong >= 0) enterBuilding(nearDong); break;
+      case 'bdNear': bldAct(b.dataset.kind, +b.dataset.u); break;
+      case 'bldGo': rideTo(+b.dataset.floor, 'elev'); break;
+      case 'bldStair': rideTo(+b.dataset.floor, 'stairs'); break;
+      case 'kp': kpPress(b.dataset.k); break;
+      case 'lockMenu': openLockMenu(); break;
+      case 'lockSet': startLockSet(); break;
+      case 'lockOff': lockOff(); break;
       case 'prev': case 'next': { const r = roomR, n = r && neighbor(r.i, b.dataset.act === 'prev' ? -1 : 1); if (n && mode === 'room') openResident(n); break; }
       case 'share': shareRoom(); break;
       case 'back': if (mode === 'inside') leaveInside(); else leaveRoom(); break;
@@ -801,7 +1113,7 @@ async function boot(){
     const t = ms / 1000;
     let active = rig.tick(t);
     if (stage.on && mode === 'room' && stage.set !== peopleSet) { peopleSet = stage.set; if (stage.set.setPeople) stage.set.setPeople(roomR && !roomR.model ? roomList : []); active = true; }
-    if (stage.on) { if (stage.tick(t)) active = true; }   // 실내에 있는 동안엔 단지는 쉬어요
+    if (stage.on) { if (stage.tick(t)) active = true; if (bld && mode === 'inside') bldNear(); }   // 실내에 있는 동안엔 단지는 쉬어요
     else if (mode === 'street') { if (street.tick(t)) active = true; if (complex.update(t, street.az())) active = true; streetNear(); }
     else { const c = rig.cam.position, T = rig.controls.target; if (complex.update(t, Math.atan2(c.x - T.x, c.z - T.z))) active = true; }
     if (online && online.tick(t, active)) active = true;    // 다른 사람 캐릭터가 움직이는 동안
@@ -938,6 +1250,13 @@ async function boot(){
       eye: () => (stage.on && stage.set && stage.set.walk ? stage.lookAt() : null),
       street: () => (mode === 'street' ? { ...street.pose(), az: street.az() } : null),   // 단지 걷는 중 → 내 발 자리   // 집 안을 걷는 중이면 그 자리를 보내요
       roomPeople: list => { roomList = list; peopleSet = null; },
+      // 🏢 동 안: 보낼 자리 (단지에선 그 동 현관 앞 · 같은 층 사람에겐 복도 안 자리) · 같은 층 사람 받기
+      bld: () => {
+        if (!bld || mode !== 'inside' || !insidePlace || insidePlace.kind !== 'bld') return null;
+        const b = complex.dongBox(bld.d), e = stage.lookAt();
+        return { d: bld.d, f: bld.floor, gx: (b.min.x + b.max.x) / 2, gz: b.max.z + .8, ...(e ? { x: e.x, z: e.z, yaw: e.yaw } : {}) };
+      },
+      bldPeople: list => { bldList = list; if (bld && bld.set && bld.set.setPeople) bld.set.setPeople(list); },
       blockedRefresh: () => account.refreshBlocked(),
       shop: () => (shopPlace ? doorOf(shopPlace) : null),
       canTrade: () => !!(econ && econ.tradeReady()),
@@ -1006,6 +1325,16 @@ async function boot(){
     fire: id => stage.fire(id),
     enter: id => { const p = places.byId(id); if (p && canEnter(p)) { enterPlace(p); return true; } return false; },
     lookIn: () => toggleLook(),
+    // 🏢 동 안 (자동 확인용): bld(동, 층) · bldInfo() · knock(u) · ride(층, 'elev'|'stairs') · stair() · near()
+    bld: (d = 0, f = 0) => enterBuilding(d, f),
+    bldInfo: () => (bld ? { d: bld.d, floor: bld.floor, units: bld.units.map(u => ({ name: u.name, key: u.key, lit: u.lit, me: u.me, lock: (lockCache.get(u.key) || {}).locked || false })), eye: stage.lookAt(), near: $('bdNear').hidden ? null : $('bdNear').textContent } : null),
+    knock: u => knock(u),
+    ride: (f, how = 'elev') => rideTo(f, how),
+    elevator: () => openElevator(),
+    stairs: () => openStairs(),
+    kp: c => kpPress(c),
+    lockMenu: () => openLockMenu(),
+    lockSet: () => startLockSet(),
     street: pose => enterStreet(pose),
     streetOut: () => leaveStreet(),
     streetIn: () => street,

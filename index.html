@@ -885,13 +885,112 @@ body[data-mode=home] #toast{top:auto;bottom:calc(var(--menuH) + 232px)}
 .stcoins small{font-size:11px;color:var(--pale);opacity:.8}
 .stcoins.all{background:linear-gradient(180deg,rgba(63,143,99,.95),rgba(47,122,87,.95))}
 @media (prefers-reduced-motion:reduce){.ccoin::before,.whero::before,.astage::before,.gbox::before,.echip.hot{animation:none}}
+
+/* 🏢 동 안 (현관·복도) · 🛗 엘리베이터 · 🔐 도어락 키패드 (2026-12-08) */
+body.walk.look[data-mode=inside] #joy{display:block}
+body.bld #lookBtn,body.bld #inHint,body.bld #lampBtn{display:none!important}
+/* 🏢 동 안에서도 위쪽 코인 · 🟢 지금 ○명 · 관리 줄을 보여요 (단지에서와 같은 자리) */
+body.bld[data-mode=inside]:not(.decor) #top2,body[data-mode=room]:not(.decor) #top2{display:flex!important}
+/* 방에서는 '이 방 구경 중'을 코인·접속 줄 아래로 */
+body[data-mode=room] #rmLive{top:calc(var(--safeT) + 114px)}
+/* 👤 로그인·내 계정 버튼도 동 안·방 안에서 보여요 (코인 줄 왼쪽) */
+body.bld[data-mode=inside]:not(.decor) #top,body[data-mode=room]:not(.decor) #top{display:flex!important;justify-content:flex-start;padding:calc(var(--safeT) + 62px) 10px 0}
+body.bld[data-mode=inside] #top .pill,body[data-mode=room] #top .pill{display:none}
+body.bld[data-mode=inside] #acctBtn,body[data-mode=room] #acctBtn{margin-left:0;height:44px;min-width:44px}
+body.bld[data-mode=inside] #acctBtn.me,body[data-mode=room] #acctBtn.me{width:44px}
+body:not(.bld) #bdNear,body.decor #bdNear{display:none!important}
+body.bld #lookHint{display:block}
+.ride{position:fixed;inset:0;z-index:19;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;pointer-events:none;color:var(--pale);text-shadow:0 2px 12px rgba(20,26,64,.8)}
+.ride[hidden]{display:none}
+.ride i{font-style:normal;font-size:18px;font-weight:900;color:var(--gold)}
+.ride b{font-size:84px;line-height:1;font-weight:900;min-width:150px;text-align:center;padding:10px 18px;border-radius:22px;background:var(--navy);border:3px solid var(--gold);color:var(--orange);box-shadow:0 0 34px rgba(255,192,97,.35)}
+.ride span{font-size:15px;font-weight:800}
+.elgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0 12px;max-height:46vh;overflow:auto;padding:2px}
+.elb{min-height:58px;border-radius:50%/42%;border:2px solid rgba(255,227,166,.35);background:linear-gradient(180deg,var(--indigo),var(--dark));color:var(--pale);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-family:inherit;cursor:pointer;box-shadow:inset 0 2px 0 rgba(255,255,255,.12),0 4px 10px -4px rgba(20,26,64,.8)}
+.elb b{font-size:20px;font-weight:900}
+.elb small{font-size:10px;font-weight:700;opacity:.8;white-space:nowrap}
+.elb.on{border-color:var(--gold);color:var(--gold);box-shadow:0 0 14px rgba(255,192,97,.55),inset 0 2px 0 rgba(255,255,255,.12)}
+.elb.lobby{grid-column:span 4;border-radius:18px;min-height:52px}
+.kpad h2{text-align:center}
+.kdots{display:flex;justify-content:center;gap:12px;margin:14px 0 6px}
+.kdots i{width:18px;height:18px;border-radius:50%;border:2px solid var(--gold);background:transparent;transition:background .15s}
+.kdots i.on{background:var(--gold);box-shadow:0 0 10px rgba(255,192,97,.7)}
+.kdots i.opt{border-style:dashed;opacity:.55}
+.kmsg{text-align:center;font-weight:800;min-height:22px;margin:4px 0 10px;color:var(--orange)}
+.kmsg.dim{color:#9a97ad}
+.kgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;max-width:300px;margin:0 auto 12px}
+.kpk{min-height:58px;border-radius:16px;border:2px solid rgba(255,227,166,.25);background:linear-gradient(180deg,#2c2b66,#141a40);color:var(--pale);font-size:24px;font-weight:900;font-family:inherit;cursor:pointer;box-shadow:inset 0 2px 0 rgba(255,255,255,.1),0 4px 10px -4px rgba(20,26,64,.9)}
+.kpk:active{transform:translateY(2px)}
+.kpk.go{background:var(--btnG);color:var(--navy);border-color:rgba(255,227,166,.85)}
+.kpk.del{font-size:20px;color:var(--peach)}
+.kpk:disabled{opacity:.4}
+.kpad.shake .kdots{animation:kshake .4s}
+@keyframes kshake{0%,100%{transform:none}20%{transform:translateX(-10px)}40%{transform:translateX(9px)}60%{transform:translateX(-6px)}80%{transform:translateX(4px)}}
+.lockbtn{margin-left:4px}
 </style>
 <script src="config.js"></script>
 <script src="data/residents.js"></script>
 <script src="data/excluded.js"></script>
 <script src="js/apt-core.js"></script>
 <script type="importmap">
-{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+{ "imports": {
+  "three": "./vendor/three/three.module.js",
+  "three/addons/": "./vendor/three/addons/",
+  "./js/account-rules.js": "./js/account-rules.js?v=cc78283e",
+  "./js/chat-rules.js": "./js/chat-rules.js?v=6081de15",
+  "./js/coin-rules.js": "./js/coin-rules.js?v=a06d0744",
+  "./js/door-rules.js": "./js/door-rules.js?v=8045dda3",
+  "./js/econ-rules.js": "./js/econ-rules.js?v=d17a6231",
+  "./js/game/account.js": "./js/game/account.js?v=57d8607a",
+  "./js/game/avatar.js": "./js/game/avatar.js?v=0e1f032f",
+  "./js/game/camera.js": "./js/game/camera.js?v=9846f927",
+  "./js/game/cats.js": "./js/game/cats.js?v=725b94ff",
+  "./js/game/coins.js": "./js/game/coins.js?v=1b04a6ef",
+  "./js/game/complex.js": "./js/game/complex.js?v=0dbffd2d",
+  "./js/game/decor2.js": "./js/game/decor2.js?v=5234e1a1",
+  "./js/game/econ.js": "./js/game/econ.js?v=75cfa9b6",
+  "./js/game/house.js": "./js/game/house.js?v=3b5ef95e",
+  "./js/game/interior.js": "./js/game/interior.js?v=3562dbd5",
+  "./js/game/items3d.js": "./js/game/items3d.js?v=acb1ec69",
+  "./js/game/lobby.js": "./js/game/lobby.js?v=942af127",
+  "./js/game/main.js": "./js/game/main.js?v=dbd73d5b",
+  "./js/game/minigame.js": "./js/game/minigame.js?v=694b5b3d",
+  "./js/game/minimap.js": "./js/game/minimap.js?v=d676b55c",
+  "./js/game/myroom.js": "./js/game/myroom.js?v=60026a64",
+  "./js/game/net.js": "./js/game/net.js?v=cb2e1a3c",
+  "./js/game/office.js": "./js/game/office.js?v=6fb2e0c1",
+  "./js/game/online.js": "./js/game/online.js?v=ba308170",
+  "./js/game/parcel.js": "./js/game/parcel.js?v=200556eb",
+  "./js/game/places.js": "./js/game/places.js?v=717f746d",
+  "./js/game/post.js": "./js/game/post.js?v=76a10726",
+  "./js/game/recycle.js": "./js/game/recycle.js?v=3bc71634",
+  "./js/game/save.js": "./js/game/save.js?v=905ee215",
+  "./js/game/sfx.js": "./js/game/sfx.js?v=5bdd9ca5",
+  "./js/game/shop.js": "./js/game/shop.js?v=76d6239d",
+  "./js/game/social.js": "./js/game/social.js?v=527d99a1",
+  "./js/game/stages.js": "./js/game/stages.js?v=ba4701c9",
+  "./js/game/street.js": "./js/game/street.js?v=76a5237c",
+  "./js/game/surfaces.js": "./js/game/surfaces.js?v=08390fb3",
+  "./js/game/ui.js": "./js/game/ui.js?v=af5a9403",
+  "./js/game/walk.js": "./js/game/walk.js?v=e6eea1e3",
+  "./js/game/winview.js": "./js/game/winview.js?v=d2101f2e",
+  "./js/reel-props.js": "./js/reel-props.js?v=d719d6b1",
+  "./js/room-items.js": "./js/room-items.js?v=27969db0",
+  "./js/room-style.js": "./js/room-style.js?v=9fb74fa4",
+  "./js/save-data.js": "./js/save-data.js?v=1fe09eb0",
+  "./js/world/decor.js": "./js/world/decor.js?v=3e2f8b23",
+  "./js/world/dong.js": "./js/world/dong.js?v=dac74bb7",
+  "./js/world/facility.js": "./js/world/facility.js?v=4f798715",
+  "./js/world/ground.js": "./js/world/ground.js?v=17561c31",
+  "./js/world/index.js": "./js/world/index.js?v=6ac877ac",
+  "./js/world/iso.js": "./js/world/iso.js?v=7f63efa5",
+  "./js/world/kit.js": "./js/world/kit.js?v=c3e0eb3a",
+  "./js/world/layout.js": "./js/world/layout.js?v=08679328",
+  "./js/world/palette.js": "./js/world/palette.js?v=e3b4c0e6",
+  "./js/world/render.js": "./js/world/render.js?v=bbcaa808",
+  "./js/world/residents.js": "./js/world/residents.js?v=932f8736",
+  "./js/world/sky.js": "./js/world/sky.js?v=f52829a0"
+} }
 </script>
 </head>
 <body data-mode="loading">
@@ -934,11 +1033,14 @@ body[data-mode=home] #toast{top:auto;bottom:calc(var(--menuH) + 232px)}
 <div id="rmLive" hidden></div>
 <div id="inHint" class="ihint">물건을 눌러 보세요 · 끌어서 둘러보기 · 두 손가락 확대</div>
 <div id="lookHint" class="ihint">끌어서 고개 돌리기 · 두 손가락으로 확대</div>
+<!-- 🏢 동 안 (현관·복도 · js/game/lobby.js) — 가까이 간 곳 버튼 · 엘리베이터·계단 덮개 -->
+<button id="bdNear" class="stnear" data-act="bdNear" hidden></button>
+<div id="ride" class="ride" hidden aria-live="polite"></div>
 <div id="joy" aria-label="걷기 — 밀면 그쪽으로 걸어요"><div class="jbase"><i class="ja u">▲</i><i class="ja d">▼</i><i class="ja l">◀</i><i class="ja r">▶</i></div><i class="jknob"></i></div>
 <section id="roomUI">
   <div id="rmHint">끌어서 둘러보기 · 반짝이는 동그라미를 눌러 보세요</div>
   <div class="tagcard">
-    <div class="trow"><span id="rmUnit" class="unit"></span><span id="rmBadge" class="badge1" hidden>1호</span><span id="rmDay" class="dayin"></span><button id="rmLike" class="likebtn" data-act="like" aria-label="좋아요" hidden></button></div>
+    <div class="trow"><span id="rmUnit" class="unit"></span><span id="rmBadge" class="badge1" hidden>1호</span><span id="rmDay" class="dayin"></span><button id="rmLike" class="likebtn" data-act="like" aria-label="좋아요" hidden></button><button id="rmLock" class="likebtn lockbtn" data-act="lockMenu" aria-label="우리 집 도어락" hidden>🔐</button></div>
     <div id="rmName" class="rname"></div>
     <div id="rmChips" class="chips"></div>
     <div id="rmOwn" class="rown" hidden></div>
@@ -1030,6 +1132,6 @@ body[data-mode=home] #toast{top:auto;bottom:calc(var(--menuH) + 232px)}
   setTimeout(function(){ if (!(window.GAME && window.GAME.started)) msg(); }, location.protocol === 'file:' ? 0 : 20000);
 })();
 </script>
-<script type="module" src="js/game/main.js"></script>
+<script type="module" src="js/game/main.js?v=dbd73d5b"></script>
 </body>
 </html>
