@@ -50,6 +50,7 @@ ok(Object.keys(ROOM_ENUMS).every(k => ROOM_KEYS.includes(k)), '선택지 열쇠 
 {
   const RI = await import('../js/room-items.js');
   const { COIN, coinsFor, attendCoins } = await import('../js/coin-rules.js');
+  const { ECON } = await import('../js/econ-rules.js');
   const { makeItem } = await import('../js/game/items3d.js');
   const paid = RI.PAID_ITEMS;
   const bySet = {}; paid.forEach(x => { bySet[x.set] = (bySet[x.set] || 0) + 1; });
@@ -63,9 +64,11 @@ ok(Object.keys(ROOM_ENUMS).every(k => ROOM_KEYS.includes(k)), '선택지 열쇠 
   }
   ok(broke.length === 0, `아이템 ${RI.ITEMS.length}개 모두 3D로 만들어져요 (기본 도형 · 저작권 캐릭터 없음)`, broke);
   ok(RI.HOUSE.length === 5 && RI.HOUSE.every((h, i) => !i || (h.price > RI.HOUSE[i - 1].price && h.max > RI.HOUSE[i - 1].max)), '집 5단계 (단계마다 비싸지고 넓어져요)');
-  const total = RI.HOUSE.reduce((a, h) => a + h.price, 0), perDay = COIN.perDay * .5 + attendCoins(3);
-  ok(RI.HOUSE[1].price <= COIN.perDay && total / perDay >= 3 && total / perDay <= 10, `2단계 = 첫날 · 5단계 ≈ ${Math.round(total / perDay)}일 (보통 하루 ${Math.round(perDay)}코인 · 2026-12-07 코인을 더 많이 받게)`);
-  ok(coinsFor('parcel', 120) === Math.floor(120 / COIN.games.parcel.per) && coinsFor('parcel', 99999) === COIN.games.parcel.max && coinsFor('cats', 700, 3) === 3 && coinsFor('nope', 100) === 0, '한 판 코인 계산 (최대 · 오늘 남은 만큼)');
+  // 보통 하루: 게임 15판(한 판 약 30) + 출석 (2026-12-08부터 하루 한도 없음 · 많이 하면 더 빨리)
+  const total = RI.HOUSE.reduce((a, h) => a + h.price, 0), perDay = 15 * 30 + attendCoins(3);
+  ok(RI.HOUSE[1].price <= perDay && total / perDay >= 3 && total / perDay <= 10, `2단계 = 첫날 · 5단계 ≈ ${Math.round(total / perDay)}일 (보통 하루 ${Math.round(perDay)}코인)`);
+  ok(coinsFor('parcel', 120) === Math.floor(120 / COIN.games.parcel.per) && coinsFor('parcel', 99999) === COIN.games.parcel.max && coinsFor('cats', 700) === Math.floor(700 / COIN.games.cats.per) && coinsFor('nope', 100) === 0, '한 판 코인 계산 (한 판 최대 · 하루 한도 없음)');
+  ok(COIN.perDay === undefined && COIN.runsPerDay === undefined && ECON.visit.max === undefined && ECON.like.maxGive === undefined && ECON.like.maxGet === undefined, '하루 코인 한도 없음 (게임·구경·좋아요)');
   const ROOM2 = { v: 2, lv: 3, paper: 'heart', wall: 'peach', floor: 'herring', floorc: 'brown', paper2: 'plaster', wall2: 'cream', floor2: 'carpet', floorc2: 'lilac', rug: 'round', rugc: 'gold',
     bed: 'plum', curtain: 'coral', fairy: true, fairyc: 'mix', lamp: 'warm', win: 'star', winc: 'gold', view: 'night',
     items: [{ k: 'bed', s: 'main', x: -1, z: -1, r: 0, c: '' }, { k: 'xtree', s: 'loft', x: 0, z: -1, r: 0, c: '' }, { k: 'guitar', s: 'main', x: 1, z: 1, r: 2, c: '' }, { k: 'hsofa', s: 'main', x: 3, z: 0, r: 6, c: 'gold' }] };

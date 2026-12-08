@@ -28,7 +28,7 @@ end $f$;
 -- ▼ 자동 생성 (npm run sql): econ
 -- 경제 숫자 규칙 (js/econ-rules.js ECON)
 create or replace function public.econ_conf(k text) returns int language sql immutable as $f$
-  select ('{"visit_coin":6,"visit_max":15,"like_give":3,"like_get":12,"like_max_give":15,"like_max_get":30,"rent_base":30,"rent_per_lv":40,"pickup_n":12,"pickup_coin":10,"sell_pct":50,"quests_per_day":3,"market_min":50,"market_max":150,"market_fee":10,"market_list":5,"market_days":3,"market_buys":10,"arcade_on":1,"arcade_min":10,"arcade_max":100,"arcade_day":1000,"arcade_plays":60}'::jsonb ->> k)::int
+  select ('{"visit_coin":6,"like_give":3,"like_get":12,"rent_base":30,"rent_per_lv":40,"pickup_n":12,"pickup_coin":10,"sell_pct":50,"quests_per_day":3,"market_min":50,"market_max":150,"market_fee":10,"market_list":5,"market_days":3,"market_buys":10,"arcade_on":1,"arcade_min":10,"arcade_max":100,"arcade_day":1000,"arcade_plays":60}'::jsonb ->> k)::int
 $f$;
 -- 오늘의 일거리 (순서 그대로 · 받은 일거리 비트도 이 순서)
 create or replace function public.econ_quest_ids() returns text[] language sql immutable as $f$
@@ -61,6 +61,9 @@ create table if not exists public.econ_day (
   buys int not null default 0,            -- 장터에서 산 수
   primary key (uid, day)
 );
+-- 🪙 단지 동전은 1시간마다 새로 (2026-12-08 · picks = 그 시간에 주운 동전 비트)
+alter table public.econ_day add column if not exists pick_hr int not null default -1;   -- picks 가 어느 시간(한국 0~23) 것인지
+alter table public.econ_day add column if not exists pick_cnt int not null default 0;   -- 오늘 주운 동전 수 (일거리용)
 -- 👀 오늘 구경한 방 (같은 방은 하루 한 번만 코인)
 create table if not exists public.econ_visits (
   uid uuid not null references public.profiles (uid) on delete cascade,
@@ -123,6 +126,13 @@ alter table public.arcade_log enable row level security;
 -- ============================================================================================
 -- 3. 도우미
 -- ============================================================================================
+-- 한국 시각 (0~23) · 켜진 비트 수 (2026-12-08 · 단지 동전 1시간마다)
+create or replace function public.kst_hour() returns int language sql stable as $f$
+  select extract(hour from now() at time zone 'Asia/Seoul')::int
+$f$;
+create or replace function public.bit_n(p int) returns int language sql immutable as $f$
+  select coalesce(length(replace((p::bit(32))::text, '0', '')), 0)
+$f$;
 -- 오늘 한 것 (없으면 만들어요 · 오래된 줄 정리)
 create or replace function public.econ_of(p_uid uuid) returns public.econ_day language plpgsql volatile security definer set search_path = public, pg_temp as $f$
 declare e public.econ_day; d date := public.kst_day();
@@ -157,9 +167,7 @@ begin
     select count(*) into n from public.runs r where r.uid = p_uid and r.done and r.started_at >= t0 and (p_kind = 'run:any' or r.game = substr(p_kind, 5));
   elsif p_kind = 'visit' then n := coalesce(e.visits, 0);
   elsif p_kind = 'like' then n := coalesce(e.gave, 0);
-  elsif p_kind = 'pick' then
-    b := coalesce(e.picks, 0);
-    while b > 0 loop n := n + (b & 1); b := b >> 1; end loop;
+  elsif p_kind = 'pick' then n := greatest(coalesce(e.pick_cnt, 0), public.bit_n(coalesce(e.picks, 0)));
   elsif p_kind = 'attend' then select case when w.attend_day = d then 1 else 0 end into n from public.wallets w where w.uid = p_uid;
   end if;
   return coalesce(n, 0);
@@ -205,9 +213,9 @@ $f$;
 -- ============================================================================================
 -- 4. 경제 함수 (브라우저에서 부르는 RPC)
 -- ============================================================================================
--- 오늘 벌기 현황: { ok, day, visits{n,max}, likes{gave,max,got}, picks(비트), rent{done,coin}, quests:[{id,n,need,coin,claimed}], arcade{on,min,max,day,used,plays,max_plays}, market{buys,max} }
+-- 오늘 벌기 현황: { ok, day, visits{n,coin}, likes{gave,got}, picks(이번 시간 비트), pick_hr, pick_cnt, rent{done,coin}, quests:[{id,n,need,coin,claimed}], arcade{on,min,max,day,used,plays,max_plays}, market{buys,max} }
 create or replace function public.econ_status() returns jsonb language plpgsql volatile security definer set search_path = public, pg_temp as $f$
-declare me uuid := public.coin_uid(); e public.econ_day; qs jsonb := '[]'::jsonb; q text; i int; a jsonb := public.arcade_set(); lv int; h text;
+declare me uuid := public.coin_uid(); e public.econ_day; qs jsonb := '[]'::jsonb; q text; i int; a jsonb := public.arcade_set(); lv int; h text; hr int := public.kst_hour();
 begin
   if me is null then return jsonb_build_object('ok', false, 'err', public.coin_why(), 'arcade', a); end if;
   e := public.econ_of(me);
@@ -219,16 +227,16 @@ begin
   select o.handle into h from public.owners o where o.uid = me;
   lv := case when h is null then 0 else coalesce((select x.lv from public.houses x where x.handle = h), 1) end;
   return jsonb_build_object('ok', true, 'day', public.kst_day(),
-    'visits', jsonb_build_object('n', e.visits, 'max', public.econ_conf('visit_max'), 'coin', public.econ_conf('visit_coin')),
-    'likes', jsonb_build_object('gave', e.gave, 'max', public.econ_conf('like_max_give'), 'got', e.got),
-    'picks', e.picks, 'pick_n', public.econ_conf('pickup_n'), 'pick_coin', public.econ_conf('pickup_coin'),
+    'visits', jsonb_build_object('n', e.visits, 'coin', public.econ_conf('visit_coin')),
+    'likes', jsonb_build_object('gave', e.gave, 'got', e.got),
+    'picks', case when e.pick_hr = hr then e.picks else 0 end, 'pick_hr', hr, 'pick_cnt', greatest(e.pick_cnt, public.bit_n(e.picks)), 'pick_n', public.econ_conf('pickup_n'), 'pick_coin', public.econ_conf('pickup_coin'),
     'rent', jsonb_build_object('done', e.rent, 'coin', public.econ_conf('rent_base') + public.econ_conf('rent_per_lv') * lv),
     'quests', qs,
     'arcade', a || jsonb_build_object('used', e.bet, 'plays_used', e.plays),
     'market', jsonb_build_object('buys', e.buys, 'max', public.econ_conf('market_buys')));
 end $f$;
 
--- 👀 이웃 방 구경 (내 방 빼고 · 같은 방은 하루 한 번 · 하루 10곳)
+-- 👀 이웃 방 구경 (내 방 빼고 · 같은 방은 하루 한 번 · 하루 한도 없음)
 create or replace function public.visit_room(p_handle text) returns jsonb language plpgsql volatile security definer set search_path = public, pg_temp as $f$
 declare me uuid := public.coin_uid(); e public.econ_day; d date := public.kst_day(); c int;
 begin
@@ -236,7 +244,6 @@ begin
   if p_handle is null or p_handle !~ '^[a-z0-9._]{1,30}$' then return public.j(false, 'handle'); end if;
   if exists (select 1 from public.owners o where o.uid = me and o.handle = p_handle) then return public.j(false, 'mine'); end if;
   e := public.econ_of(me);
-  if e.visits >= public.econ_conf('visit_max') then return public.j(false, 'max'); end if;
   insert into public.econ_visits (uid, day, handle) values (me, d, p_handle) on conflict do nothing;
   if not found then return public.j(false, 'done'); end if;
   update public.econ_day set visits = visits + 1 where uid = me and day = d;
@@ -244,7 +251,7 @@ begin
   return jsonb_build_object('ok', true, 'got', public.econ_conf('visit_coin'), 'coins', c, 'n', e.visits + 1);
 end $f$;
 
--- 👍 좋아요 (한 방에 하루 한 번 · 누른 사람 +1 (하루 10번) · ✅ 주인 +5 (하루 20번까지))
+-- 👍 좋아요 (한 방에 하루 한 번 · 누른 사람 +like_give · ✅ 주인 +like_get · 하루 한도 없음)
 create or replace function public.like_room(p_handle text) returns jsonb language plpgsql volatile security definer set search_path = public, pg_temp as $f$
 declare me uuid := public.coin_uid(); e public.econ_day; d date := public.kst_day(); own uuid; oe public.econ_day; g1 int := 0; c int; total int;
 begin
@@ -255,18 +262,12 @@ begin
   e := public.econ_of(me);
   insert into public.room_likes (uid, handle, day) values (me, p_handle, d) on conflict do nothing;
   if not found then return public.j(false, 'done'); end if;
-  if e.gave < public.econ_conf('like_max_give') then
-    update public.econ_day x set gave = x.gave + 1 where x.uid = me and x.day = d;
-    g1 := public.econ_conf('like_give'); c := public.coin_add(me, g1);
-  else
-    c := (select w.coins from public.wallets w where w.uid = me);
-  end if;
+  update public.econ_day x set gave = x.gave + 1 where x.uid = me and x.day = d;
+  g1 := public.econ_conf('like_give'); c := public.coin_add(me, g1);
   if own is not null and exists (select 1 from public.profiles p where p.uid = own and (p.suspended_until is null or p.suspended_until <= now())) then
     oe := public.econ_of(own);
-    if oe.got < public.econ_conf('like_max_get') then
-      update public.econ_day x set got = x.got + 1 where x.uid = own and x.day = d;
-      perform public.coin_add(own, public.econ_conf('like_get'));
-    end if;
+    update public.econ_day x set got = x.got + 1 where x.uid = own and x.day = d;
+    perform public.coin_add(own, public.econ_conf('like_get'));
   end if;
   select count(*) into total from public.room_likes where handle = p_handle;
   return jsonb_build_object('ok', true, 'got', g1, 'coins', c, 'likes', total);
@@ -293,17 +294,18 @@ begin
   return jsonb_build_object('ok', true, 'got', got, 'coins', c, 'lv', lv);
 end $f$;
 
--- 🪙 단지 동전 줍기 (0 ~ n-1 번 동전 · 하루 한 번씩)
+-- 🪙 단지 동전 줍기 (0 ~ n-1 번 동전 · 1시간마다 새 동전 · 그 시간에 한 번씩)
 create or replace function public.pick_coin(p_i int) returns jsonb language plpgsql volatile security definer set search_path = public, pg_temp as $f$
-declare me uuid := public.coin_uid(); e public.econ_day; c int;
+declare me uuid := public.coin_uid(); e public.econ_day; c int; hr int := public.kst_hour(); pk int;
 begin
   if me is null then return public.j(false, public.coin_why()); end if;
   if p_i is null or p_i < 0 or p_i >= public.econ_conf('pickup_n') then return public.j(false, 'coin'); end if;
   e := public.econ_of(me);
-  if (e.picks >> p_i) & 1 = 1 then return public.j(false, 'done'); end if;
-  update public.econ_day set picks = picks | (1 << p_i) where uid = me and day = public.kst_day();
+  pk := case when e.pick_hr = hr then e.picks else 0 end;
+  if (pk >> p_i) & 1 = 1 then return public.j(false, 'done'); end if;
+  update public.econ_day set picks = pk | (1 << p_i), pick_hr = hr, pick_cnt = greatest(pick_cnt, public.bit_n(picks)) + 1 where uid = me and day = public.kst_day();
   c := public.coin_add(me, public.econ_conf('pickup_coin'));
-  return jsonb_build_object('ok', true, 'got', public.econ_conf('pickup_coin'), 'coins', c, 'picks', e.picks | (1 << p_i));
+  return jsonb_build_object('ok', true, 'got', public.econ_conf('pickup_coin'), 'coins', c, 'picks', pk | (1 << p_i), 'pick_hr', hr);
 end $f$;
 
 -- 📋 일거리 받기 (오늘 일거리 · 다 했을 때 · 한 번)

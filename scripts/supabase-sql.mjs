@@ -150,7 +150,7 @@ $f$;`;
 
 /* ---------- 5) 코인 숫자 규칙 ---------- */
 function coinsBlock(){
-  const conf = { per_day: COIN.perDay, runs_per_day: COIN.runsPerDay, gap_sec: COIN.gapSec, attend: COIN.attend, streak_step: COIN.streakStep, streak_max: COIN.streakMax };
+  const conf = { gap_sec: COIN.gapSec, attend: COIN.attend, streak_step: COIN.streakStep, streak_max: COIN.streakMax };
   const games = Object.fromEntries(Object.entries(COIN.games).map(([g, v]) => [g, { per: v.per, max: v.max, dur: v.dur, cap: v.cap, min_sec: v.minSec }]));
   for (const g of Object.keys(games)) if (!/^[a-z]+$/.test(g)) throw new Error('게임 이름은 영어 소문자만: ' + g);
   return `-- 코인 숫자 규칙 (js/coin-rules.js COIN)
@@ -238,7 +238,7 @@ end $f$;`;
 /* ---------- 경제 (004) ---------- */
 function econBlock(){
   const E = ECON, A = E.arcade, M = E.market;
-  const conf = { visit_coin: E.visit.coin, visit_max: E.visit.max, like_give: E.like.give, like_get: E.like.get, like_max_give: E.like.maxGive, like_max_get: E.like.maxGet,
+  const conf = { visit_coin: E.visit.coin, like_give: E.like.give, like_get: E.like.get,
     rent_base: E.rent.base, rent_per_lv: E.rent.perLv, pickup_n: E.pickup.n, pickup_coin: E.pickup.coin, sell_pct: E.sell, quests_per_day: E.questsPerDay,
     market_min: M.min, market_max: M.max, market_fee: M.fee, market_list: M.maxList, market_days: M.days, market_buys: M.buysPerDay,
     arcade_on: A.on ? 1 : 0, arcade_min: A.minBet, arcade_max: A.maxBet, arcade_day: A.dayBet, arcade_plays: A.dayPlays };

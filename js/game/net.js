@@ -497,7 +497,7 @@ function createMock({ qs, residents }){
     if (kind.startsWith('run:')) { const g = kind.slice(4); return g === 'any' ? Object.values(e.runs).reduce((s, n) => s + n, 0) : e.runs[g] || 0; }
     if (kind === 'visit') return e.visits;
     if (kind === 'like') return e.gave;
-    if (kind === 'pick') { let n = 0, b = e.picks; while (b) { n += b & 1; b >>= 1; } return n; }
+    if (kind === 'pick') return e.pcnt || 0;
     if (kind === 'attend') return w.attend === kday() ? 1 : 0;
     return 0;
   };
@@ -925,7 +925,7 @@ function createMock({ qs, residents }){
       if (mySusp()) return { ok: false, err: 'suspended' };
       const w = wal(a), d = kday(), y = kday(-1), h = myHandle();
       const st = w.attend === d || w.attend === y ? w.streak : 0;
-      return later(90, { ok: true, v: 1, coins: w.coins, total: w.total, today: w.today, cap: COIN.perDay,
+      return later(90, { ok: true, v: 1, coins: w.coins, total: w.total, today: w.today,
         attend: { done: w.attend === d, streak: st, next: attendCoins(w.attend === y ? w.streak + 1 : w.attend === d ? w.streak : 1) },
         bag: { ...w.bag }, house: h ? { handle: h, lv: houses[h] || 1 } : null });
     },
@@ -941,7 +941,6 @@ function createMock({ qs, residents }){
       const a = A(); if (!a) return { ok: false, err: 'login' };
       if (!COIN.games[g]) return { ok: false, err: 'game' };
       const w = wal(a);
-      if (w.runs >= COIN.runsPerDay) return { ok: false, err: 'runs' };
       const id = 'run-' + randKey(10); runs.set(id, { g, t: Date.now(), pid: a.pid }); w.runs++; saveW();
       return later(80, { ok: true, id });
     },
@@ -955,7 +954,7 @@ function createMock({ qs, residents }){
       score = Math.max(0, Math.round(+score || 0));
       if (score > g.cap) return { ok: false, err: 'score' };
       if (!flags.has('fast') && sec < g.minSec) return { ok: false, err: 'time' };
-      const w = wal(a), got = coinsFor(r.g, score, COIN.perDay - w.today);
+      const w = wal(a), got = coinsFor(r.g, score);
       ec(w).runs[r.g] = (ec(w).runs[r.g] || 0) + 1;
       w.coins += got; w.total += got; w.today += got;
       const wk = kweek(), sc = w.scores, kW = r.g + '|' + wk, kA = r.g + '|all';
@@ -963,7 +962,7 @@ function createMock({ qs, residents }){
       if (nw) sc[kW] = score; if (na) sc[kA] = score;
       saveW();
       const list = rankRows(r.g, true), me = list.findIndex(x => x.me);
-      return later(220, { ok: true, got, coins: w.coins, today: w.today, cap: COIN.perDay, week: sc[kW] || null, all: sc[kA] || null, new_week: nw, new_all: na, rank: me >= 0 ? list[me].rank : null });
+      return later(220, { ok: true, got, coins: w.coins, today: w.today, week: sc[kW] || null, all: sc[kA] || null, new_week: nw, new_all: na, rank: me >= 0 ? list[me].rank : null });
     },
     async buy(k){
       const a = A(); if (!a) return { ok: false, err: 'login' };
@@ -1003,8 +1002,9 @@ function createMock({ qs, residents }){
       if (mySusp()) return { ok: false, err: 'suspended' };
       const w = wal(a), e = ec(w), lv = myLv(), ids = ECON.quests.map(q => q.id);
       const quests = questsOf(kday()).map(q => ({ id: q.id, n: Math.min(qCount(w, q.kind), q.n), need: q.n, coin: q.coin, claimed: !!((e.claimed >> ids.indexOf(q.id)) & 1) }));
-      return later(110, { ok: true, day: kday(), visits: { n: e.visits, max: ECON.visit.max, coin: ECON.visit.coin }, likes: { gave: e.gave, max: ECON.like.maxGive, got: e.got },
-        picks: e.picks, pick_n: ECON.pickup.n, pick_coin: ECON.pickup.coin, rent: { done: e.rent, coin: rentOf(lv) }, quests,
+      const hr = kstHour();
+      return later(110, { ok: true, day: kday(), visits: { n: e.visits, coin: ECON.visit.coin }, likes: { gave: e.gave, got: e.got },
+        picks: e.phr === hr ? e.picks : 0, pick_hr: hr, pick_cnt: e.pcnt || 0, pick_n: ECON.pickup.n, pick_coin: ECON.pickup.coin, rent: { done: e.rent, coin: rentOf(lv) }, quests,
         arcade: { ...arc, used: e.bet, plays_used: e.plays }, market: { buys: e.buys, max: ECON.market.buysPerDay } });
     },
     async visitRoom(h){
@@ -1012,7 +1012,6 @@ function createMock({ qs, residents }){
       h = hNorm(h); if (!/^[a-z0-9._]{1,30}$/.test(h)) return { ok: false, err: 'handle' };
       if (myHandle() === h) return { ok: false, err: 'mine' };
       const w = wal(a), e = ec(w);
-      if (e.visits >= ECON.visit.max) return { ok: false, err: 'max' };
       if (e.vset.includes(h)) return { ok: false, err: 'done' };
       e.vset.push(h); e.visits++; w.coins += ECON.visit.coin; w.total += ECON.visit.coin; saveW();
       return later(120, { ok: true, got: ECON.visit.coin, coins: w.coins, n: e.visits });
@@ -1024,8 +1023,7 @@ function createMock({ qs, residents }){
       const w = wal(a), e = ec(w);
       if (e.liked.includes(h)) return { ok: false, err: 'done' };
       e.liked.push(h); LIKES[h] = (LIKES[h] || 0) + 1; SS.set('likes', LIKES);
-      let got = 0;
-      if (e.gave < ECON.like.maxGive) { e.gave++; got = ECON.like.give; w.coins += got; w.total += got; }
+      const got = ECON.like.give; e.gave++; w.coins += got; w.total += got;
       saveW();
       return later(160, { ok: true, got, coins: w.coins, likes: likeBase(h) + (LIKES[h] || 0) });
     },
@@ -1044,10 +1042,11 @@ function createMock({ qs, residents }){
     async pickCoin(i){
       const a = A(); if (!a) return { ok: false, err: 'login' };
       i = i | 0; if (i < 0 || i >= ECON.pickup.n) return { ok: false, err: 'coin' };
-      const w = wal(a), e = ec(w);
+      const w = wal(a), e = ec(w), hr = kstHour();
+      if (e.phr !== hr) { e.phr = hr; e.picks = 0; }   // 1시간마다 새 동전
       if ((e.picks >> i) & 1) return { ok: false, err: 'done' };
-      e.picks |= 1 << i; w.coins += ECON.pickup.coin; w.total += ECON.pickup.coin; saveW();
-      return later(120, { ok: true, got: ECON.pickup.coin, coins: w.coins, picks: e.picks });
+      e.picks |= 1 << i; e.pcnt = (e.pcnt || 0) + 1; w.coins += ECON.pickup.coin; w.total += ECON.pickup.coin; saveW();
+      return later(120, { ok: true, got: ECON.pickup.coin, coins: w.coins, picks: e.picks, pick_hr: hr });
     },
     async questClaim(id){
       const a = A(); if (!a) return { ok: false, err: 'login' };

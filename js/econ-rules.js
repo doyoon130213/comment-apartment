@@ -2,14 +2,15 @@
    · 코인은 게임 안에서만 써요. 진짜 돈·결제·현금으로 바꾸기 없음 · 코인 보내기(선물)도 없음 (아이들끼리 돈처럼 주고받지 않게)
    · 벌기: 🎮 미니게임(js/coin-rules.js) · 📅 출석 · 📋 오늘의 일거리 · 🏠 월세 · 👀 이웃 방 구경 · 👍 좋아요 받기 · 🪙 단지 동전 줍기 · 💰 되팔기 · 🎁 관리사무소 선물
    · 2026-12-07 사용자 요청으로 받는 코인을 2~3배로 올렸어요
+   · 2026-12-08 사용자 요청: 하루에 벌 수 있는 코인 한도 없음 (구경·좋아요는 방마다 하루 한 번 · 단지 동전은 1시간마다 새로 생겨요)
    · 🏪 장터: 가방 아이템을 다른 주민에게 팔아요 (값은 상점 값의 50~150% 안에서만 · 수수료 10%)
    · 🎰 행운 오락실: 한 판 걸 수 있는 코인 · 하루에 걸 수 있는 코인 · 하루 판 수에 한도 (관리자가 ?admin 에서 바로 바꿔요 · 끄기도)
      모든 판은 평균하면 조금씩 잃게 돼 있어요 (돌려받는 비율 약 92~95%) → 코인을 줄이는 곳이기도 해요 */
 export const ECON = {
-  visit: { coin: 6, max: 15 },                       // 👀 이웃 방 구경: 방마다 +6 · 하루 15곳까지 (내 방·모델하우스 빼고)
-  like: { give: 3, get: 12, maxGive: 15, maxGet: 30 }, // 👍 좋아요: 누른 사람 +3 (하루 15번) · 받은 ✅ 주인 +12 (하루 30번까지)
+  visit: { coin: 6 },                                // 👀 이웃 방 구경: 처음 보는 방마다 +6 (같은 방은 하루 한 번 · 내 방·모델하우스 빼고)
+  like: { give: 3, get: 12 },                        // 👍 좋아요: 누른 사람 +3 · 받은 ✅ 주인 +12 (한 방에 하루 한 번씩)
   rent: { base: 30, perLv: 40 },                     // 🏠 월세 (하루 한 번): 30 + 집 단계 × 40 (✅ 인증한 집 · 인증 전 계정은 30)
-  pickup: { n: 12, coin: 10 },                       // 🪙 단지 동전 줍기 (🚶 걸어 다니며 · 하루 12개 · 자리는 날마다 바뀌어요)
+  pickup: { n: 12, coin: 10 },                       // 🪙 단지 동전 줍기 (🚶 걸어 다니며 · 1시간마다 새 동전 12개 · 자리도 그때마다 바뀌어요)
   sell: 50,                                          // 💰 되팔기: 산 값의 50% (꾸민 집에 놓인 건 못 팔아요)
   questsPerDay: 3,                                   // 📋 오늘의 일거리 (날짜로 3개를 골라요 · 모두 같은 일거리)
   quests: [
@@ -59,8 +60,10 @@ export const marketRange = price => [Math.ceil(price * ECON.market.min / 100), M
 export const marketNet = price => price - Math.ceil(price * ECON.market.fee / 100);
 export const sellPrice = price => Math.floor(price * ECON.sell / 100);
 export const rentOf = lv => ECON.rent.base + (lv > 0 ? ECON.rent.perLv * lv : 0);
-// 한국 날짜 (YYYY-MM-DD)
+// 한국 날짜 (YYYY-MM-DD) · 한국 시각 (0~23) · 동전 자리 이름 ('YYYY-MM-DD 14')
 export const kstDay = (ms = Date.now()) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10);
+export const kstHour = (ms = Date.now()) => new Date(ms + 9 * 3600e3).getUTCHours();
+export const coinSlot = (ms = Date.now()) => kstDay(ms) + ' ' + kstHour(ms);
 
 /* ---------- 🤝 거래 제안 (서버 trade_check 와 같은 규칙) ----------
    한쪽 = { items: { 열쇠: 개수 }, coins: n } */

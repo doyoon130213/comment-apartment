@@ -682,7 +682,7 @@ section('🪙 지갑 · 📅 출석');
 {
   ok(cs(U.A).err === 'login' && cs('~' + K.A).err === 'login', '계정 없는 기기 · 익명 로그인은 코인을 못 모아요');
   const s0 = cs(K.A);
-  ok(s0.ok && s0.coins === 0 && s0.today === 0 && s0.cap === COIN.perDay && s0.attend.done === false && s0.attend.next === attendCoins(1) && s0.house === null && JSON.stringify(s0.bag) === '{}', '처음 지갑: 0코인 · 출석 전 · 집 없음 (✅ 아님)', s0);
+  ok(s0.ok && s0.coins === 0 && s0.today === 0 && s0.cap === undefined && s0.attend.done === false && s0.attend.next === attendCoins(1) && s0.house === null && JSON.stringify(s0.bag) === '{}', '처음 지갑: 0코인 · 출석 전 · 집 없음 (✅ 아님)', s0);
   const a1 = one('select public.attend()::text', K.A);
   ok(a1.ok && a1.got === attendCoins(1) && a1.coins === attendCoins(1) && a1.streak === 1, '출석 → +' + attendCoins(1), a1);
   ok(one('select public.attend()::text', K.A).err === 'done' && cs(K.A).attend.done, '출석은 하루 한 번');
@@ -714,12 +714,11 @@ section('🎮 미니게임 코인 (서버가 시간·점수 확인) · 🏆 랭�
   ok(f3.ok && f3.got === coinsFor('parcel', 90) && !f3.new_week && f3.week === 120, '낮은 점수 → 코인은 받고 최고 기록은 그대로', f3);
   const f4 = finishRun(K.A, playRun(K.A, 'cats', 20).id, 1500);
   ok(f4.ok && f4.got === coinsFor('cats', 1500), '길고양이는 빨리 다 찾으면 일찍 끝나도 돼요', f4);
-  psql(`update public.wallets set day_coins = ${COIN.perDay - 5} where uid = '${K.A}'`);
+  psql(`update public.wallets set day_coins = 100000, day_runs = 100000 where uid = '${K.A}'`);
   const f5 = finishRun(K.A, playRun(K.A, 'recycle', 46).id, 400);
-  ok(f5.ok && f5.got === 5 && f5.got === coinsFor('recycle', 400, 5) && f5.today === COIN.perDay, '하루 한도(' + COIN.perDay + ')까지만', f5);
-  ok(finishRun(K.A, playRun(K.A, 'recycle', 46).id, 400).got === 0, '한도가 차면 0 (점수는 그대로 기록)');
+  ok(f5.ok && f5.got === coinsFor('recycle', 400) && f5.got > 0 && f5.today === 100000 + f5.got && f5.cap === undefined, '하루 한도 없음 (게임 코인 10만·판 10만이어도 그대로 받아요)', f5);
   psql(`update public.wallets set day = day - 1 where uid = '${K.A}'`);
-  ok(cs(K.A).today === 0, '다음 날이면 한도가 다시 0부터');
+  ok(cs(K.A).today === 0, '다음 날이면 오늘 게임 코인이 다시 0부터');
   // 랭킹
   const fe = finishRun(K.E, playRun(K.E, 'parcel', 41).id, 200);
   ok(fe.ok && fe.rank === 1 && finishRun(K.F, playRun(K.F, 'parcel', 41).id, 60).rank === 3, '밥아저씨 200점 → 1위 · 캐롤 60점 → 3위');
@@ -851,18 +850,23 @@ section('💼 벌기 — 월세 · 이웃 방 구경 · 👍 좋아요 · 🪙 �
   const v1 = call(K.A, 'visit_room', 'carol');
   ok(v1.ok && v1.got === ECON.visit.coin && call(K.A, 'visit_room', 'carol').err === 'done', '이웃 방 구경 +' + ECON.visit.coin + ' · 같은 방은 하루 한 번', v1);
   ok(call(K.F, 'visit_room', 'carol').err === 'mine' && call(K.A, 'visit_room', '나쁜 아이디').err === 'handle', '내 방 · 이상한 아이디는 안 돼요');
-  psql(`update public.econ_day set visits = ${ECON.visit.max} where uid = '${K.A}'`);
-  ok(call(K.A, 'visit_room', 'dan').err === 'max', '하루 ' + ECON.visit.max + '곳까지');
+  psql(`update public.econ_day set visits = 500 where uid = '${K.A}'`);
+  const v2 = call(K.A, 'visit_room', 'dan');
+  ok(v2.ok && v2.got === ECON.visit.coin && v2.n === 501, '구경은 하루 한도 없음 (500곳 넘어도 처음 보는 방이면 코인)', v2);
   const fc = coinsOf(K.F), l1 = call(K.A, 'like_room', 'carol');
   ok(l1.ok && l1.got === ECON.like.give && l1.likes === 1 && coinsOf(K.F) === fc + ECON.like.get, '👍 → 누른 사람 +' + ECON.like.give + ' · ✅ 주인 +' + ECON.like.get, l1);
   ok(call(K.A, 'like_room', 'carol').err === 'done' && call(K.F, 'like_room', 'carol').err === 'mine', '한 방에 하루 한 번 · 내 방은 못 눌러요');
   const lk = one("select public.room_likes_of('carol')::text", 'anon'), lkm = one("select public.room_likes_of('carol')::text", K.A);
   ok(lk.likes === 1 && lk.mine === false && lkm.mine === true && Object.keys(lk).sort().join() === 'likes,mine,ok', '좋아요 수는 누구나 (누가 눌렀는지는 안 보여요)', lk);
-  psql(`update public.econ_day set got = ${ECON.like.maxGet} where uid = '${K.F}' and day = public.kst_day()`);
+  psql(`update public.econ_day set got = 500, gave = 500 where uid in ('${K.F}', '${K.N}') and day = public.kst_day()`);
   const fc2 = coinsOf(K.F), l2 = call(K.N, 'like_room', 'carol');
-  ok(l2.ok && l2.got === ECON.like.give && coinsOf(K.F) === fc2, '주인이 하루 ' + ECON.like.maxGet + '번 받았으면 더는 코인 없음 (좋아요는 그대로)');
+  ok(l2.ok && l2.got === ECON.like.give && coinsOf(K.F) === fc2 + ECON.like.get, '좋아요도 하루 한도 없음 (500번 넘어도 누른 사람·주인 둘 다 코인)', l2);
   const p0 = call(K.A, 'pick_coin', 0);
   ok(p0.ok && p0.got === ECON.pickup.coin && call(K.A, 'pick_coin', 0).err === 'done' && call(K.A, 'pick_coin', ECON.pickup.n).err === 'coin' && call(K.A, 'pick_coin', -1).err === 'coin', '🪙 동전 +' + ECON.pickup.coin + ' · 한 개는 한 번 · 없는 번호 불가', p0);
+  // ⏰ 1시간마다 새 동전: 지난 시간 것으로 바꾸면 같은 번호를 또 주워요 · 오늘 주운 수는 이어져요
+  psql(`update public.econ_day set pick_hr = (public.kst_hour() + 23) % 24 where uid = '${K.A}' and day = public.kst_day()`);
+  const ph = call(K.A, 'econ_status'), p1 = call(K.A, 'pick_coin', 0), ph2 = call(K.A, 'econ_status');
+  ok(ph.picks === 0 && p1.ok && p1.picks === 1 && ph2.picks === 1 && ph2.pick_cnt === 2 && ph2.pick_hr === p1.pick_hr, '🪙 1시간마다 새 동전 (같은 자리를 또 주워요 · 오늘 주운 수 2)', { ph, p1, ph2 });
   // 일거리: 하기 전엔 못 받고 · 하면 받고 · 한 번만
   const q0 = s0.quests[0];
   const notyet = q0.id === 'attend' ? null : call(K.N, 'quest_claim', q0.id);

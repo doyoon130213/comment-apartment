@@ -3,7 +3,7 @@
    · 코인은 게임 안에서만 (진짜 돈·결제·현금 바꾸기·코인 보내기 없음) · 장터는 물건만 사고팔아요 (값은 상점 값의 50~150%)
    · 오락실은 한 판·하루 한도가 있고 관리자가 ?admin 에서 바로 바꾸거나 꺼요 · 평균하면 조금씩 잃어요 (화면에도 써 둬요)
    · 004 가 없는 서버면(err 'missing') 이 화면들은 숨어요 */
-import { ECON, questsOf, marketRange, marketNet, sellPrice, tradeCheck, tradeValue, tradeItems } from '../econ-rules.js';
+import { kstHour, ECON, questsOf, marketRange, marketNet, sellPrice, tradeCheck, tradeValue, tradeItems } from '../econ-rules.js';
 import { fmtCoin, attendCoins } from '../coin-rules.js';
 import { itemInfo, shopInfo, PAPERS2, FLOORS2, RUGS2, VIEWS } from '../room-items.js';
 import { avatarSVG } from './avatar.js';
@@ -20,7 +20,7 @@ export function labelOf(key){
 const left = iso => { const ms = new Date(iso) - Date.now(); if (ms <= 0) return '끝남'; const h = Math.floor(ms / 3600e3); return h >= 24 ? Math.floor(h / 24) + '일 ' + (h % 24) + '시간' : h >= 1 ? h + '시간' : Math.max(1, Math.round(ms / 60e3)) + '분'; };
 const ago = iso => { const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000); return s < 50 ? '방금' : s < 3600 ? Math.round(s / 60) + '분 전' : s < 86400 ? Math.floor(s / 3600) + '시간 전' : Math.floor(s / 86400) + '일 전'; };
 const bits = n => { let c = 0; while (n) { c += n & 1; n >>>= 1; } return c; };
-// 줍는 동전 자리 (날짜마다 같아요 · 모두 같은 자리)
+// 줍는 동전 자리 (1시간마다 바뀌어요 · 모두 같은 자리 · slot = coinSlot())
 export function pickSpots(day, n = ECON.pickup.n){
   let h = 0; for (const ch of String(day)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   const rnd = () => { h = (Math.imul(h ^ (h >>> 15), 2246822519) + 0x9e3779b9) >>> 0; return h / 4294967296; };
@@ -55,7 +55,7 @@ export function createEcon({ net, hooks }){
   function walletLine(){
     if (missing || !cst()) return '';
     const d = claimable() ? ' <i class="edot"></i>' : '', g = gifts(), tn = news ? news.trades_in + news.trades_new : 0;
-    return (g.length ? '<button class="gbanner" data-act="gOpen">🎁 관리사무소 선물 ' + g.length + '개 <b>+' + fmtCoin(g.reduce((a, x) => a + x.amount, 0)) + '🪙</b><span>받기 ›</span></button>' : '') +
+    return (g.length ? '<button class="giftbar" data-act="gOpen">🎁 관리사무소 선물 ' + g.length + '개 <b>+' + fmtCoin(g.reduce((a, x) => a + x.amount, 0)) + '🪙</b><span>받기 ›</span></button>' : '') +
       '<div class="ebtns' + (tmiss ? '' : ' four') + '"><button class="btn" data-act="econEarn">💼 오늘 벌기' + d + '</button><button class="btn" data-act="market">🏪 장터</button>' +
       (tmiss ? '' : '<button class="btn" data-act="trades">🤝 거래<i id="trBadge" class="tbadge"' + (tn ? '' : ' hidden') + '>' + tn + '</i></button>') +
       '<button class="btn" data-act="arcade">🎰 오락실</button></div>';
@@ -73,25 +73,24 @@ export function createEcon({ net, hooks }){
       const r = q.claimed ? done : q.n >= q.need ? '<button class="btn sm primary" data-act="eQuest" data-q="' + q.id + '">+' + q.coin + '🪙 받기</button>' : '<span class="epr">' + q.n + '/' + q.need + '</span>';
       return row(Q.emoji, esc(Q.title), '🪙 +' + q.coin, r);
     }).join('');
-    const pk = bits(es.picks), v = es.visits, lk = es.likes;
-    // 오늘 아직 받을 수 있는 코인 (게임 코인 남은 것까지)
-    const more = (a.done ? 0 : a.next || 0) + (es.rent.done ? 0 : es.rent.coin) + es.quests.reduce((x, q) => x + (q.claimed ? 0 : q.coin), 0) +
-      Math.max(0, es.pick_n - pk) * es.pick_coin + Math.max(0, v.max - v.n) * v.coin + Math.max(0, lk.max - lk.gave) * ECON.like.give + Math.max(0, c.cap - c.today);
-    const got = (a.done ? attendCoins(a.streak || 1) : 0) + (es.rent.done ? es.rent.coin : 0) + es.quests.reduce((x, q) => x + (q.claimed ? q.coin : 0), 0) + pk * es.pick_coin + v.n * v.coin + lk.gave * ECON.like.give + lk.got * ECON.like.get + c.today;
-    const pct = Math.round(100 * got / Math.max(1, got + more));
-    return '<h2 class="eearn">💼 오늘 벌기</h2>' +
-      '<div class="esum"><div><b>+' + fmtCoin(got) + '🪙</b> 오늘 모았어요</div><div class="wbar"><i style="width:' + pct + '%"></i></div><small>' + (more ? '아직 <b>+' + fmtCoin(more) + '🪙</b> 더 받을 수 있어요 · 한국 시간 밤 12시에 새로' : '🎉 오늘 받을 수 있는 건 다 받았어요! · 내일 또') + '</small></div>' +
+    const pk = bits(picksNow()), v = es.visits, lk = es.likes, pc = es.pick_cnt != null ? Math.max(es.pick_cnt, pk) : pk;
+    // 오늘 모은 코인 (하루 한도 없음 · 2026-12-08)
+    const got = (a.done ? attendCoins(a.streak || 1) : 0) + (es.rent.done ? es.rent.coin : 0) + es.quests.reduce((x, q) => x + (q.claimed ? q.coin : 0), 0) + pc * es.pick_coin + v.n * v.coin + lk.gave * ECON.like.give + lk.got * ECON.like.get + c.today;
+    const todo = (a.done ? 0 : 1) + (es.rent.done ? 0 : 1) + es.quests.filter(q => !q.claimed && q.n >= q.need).length;
+    return '<h2 class="eearn">💼 코인 벌기</h2>' +
+      '<div class="esum"><div class="esl"><i class="ccoin big"></i><div><small>오늘 모은 코인</small><b>+' + fmtCoin(got) + '</b></div></div>' +
+      '<div class="esr">' + (todo ? '<span class="echip hot">🎁 지금 받을 것 ' + todo + '개</span>' : '<span class="echip">✨ 받을 건 다 받았어요</span>') + '<span class="echip">♾️ 하루 한도 없음</span></div></div>' +
       '<div class="esec">오늘 바로</div>' +
       row('📅', '출석', a.done ? '연속 ' + (a.streak || 1) + '일' : '날마다 오면 조금씩 늘어요', a.done ? done : '<button class="btn sm primary" data-act="eAttend">+' + (a.next || 0) + '🪙 받기</button>') +
       row('🏠', '월세', hooks.handle() ? '집이 넓을수록 많이 받아요' : '✅ 내 방을 연결하면 더 받아요', es.rent.done ? done : '<button class="btn sm primary" data-act="eRent">+' + es.rent.coin + '🪙 받기</button>') +
       '<div class="esec">📋 오늘의 일거리 (3개)</div>' + qs +
       '<div class="esec">돌아다니며</div>' +
-      row('🪙', '단지 동전 줍기', '🚶 걸어 다니면 바닥에 반짝여요 · 하나에 +' + es.pick_coin, '<span class="epr">' + pk + '/' + es.pick_n + '</span>' + (pk < es.pick_n ? '<button class="btn sm" data-act="eStreet">🚶 걷기</button>' : '')) +
-      row('👀', '이웃 방 구경', '처음 보는 방마다 +' + v.coin, '<span class="epr">' + v.n + '/' + v.max + '</span>' + (v.n < v.max ? '<button class="btn sm" data-act="eVisit">구경</button>' : '')) +
-      row('👍', '좋아요 누르기', '누르면 +' + ECON.like.give + ' · 내 방이 받으면 +' + ECON.like.get, '<span class="epr">' + lk.gave + '/' + lk.max + '</span>') +
+      row('🪙', '단지 동전 줍기', '🚶 걸어 다니면 바닥에 반짝여요 · 하나에 +' + es.pick_coin + ' · ⏰ 1시간마다 새 동전', '<span class="epr">' + pk + '/' + es.pick_n + '</span><button class="btn sm" data-act="eStreet">🚶 걷기</button>') +
+      row('👀', '이웃 방 구경', '처음 보는 방마다 +' + v.coin + ' · 오늘 ' + v.n + '곳', '<button class="btn sm" data-act="eVisit">구경</button>') +
+      row('👍', '좋아요 누르기', '누르면 +' + ECON.like.give + ' · 내 방이 받으면 +' + ECON.like.get, '<span class="epr">' + lk.gave + '번</span>') +
       (lk.got ? '<p class="muted small center">오늘 내 방이 받은 좋아요 ' + lk.got + '개 · +' + lk.got * ECON.like.get + '🪙</p>' : '') +
       '<div class="esec">그 밖에</div>' +
-      row('🎮', '미니게임', '점수만큼 · 오늘 ' + fmtCoin(c.today) + '/' + fmtCoin(c.cap), '<button class="btn sm" data-act="coinGames">하러 가기</button>') +
+      row('🎮', '미니게임', '점수만큼 (한 판 최대 60) · 오늘 +' + fmtCoin(c.today), '<button class="btn sm" data-act="coinGames">하러 가기</button>') +
       row('💰', '되팔기 · 장터', '안 쓰는 물건을 팔아요', '<button class="btn sm" data-act="market" data-tab="sell">팔기</button>') +
       '<p class="muted small center">코인은 게임 안에서만 써요 · 진짜 돈이 아니에요</p><button class="btn ghost" data-close>닫기</button>';
   }
@@ -137,7 +136,7 @@ export function createEcon({ net, hooks }){
     if (own || !cst()) return;
     const v = await net.visitRoom(h).catch(() => null);
     if (likeH !== h) return;
-    if (v && v.ok) { setCoins(v.coins); toast('👀 이웃 방 구경 +' + v.got + '🪙 (' + v.n + '/' + ECON.visit.max + ')', 1800); refresh(); }
+    if (v && v.ok) { setCoins(v.coins); toast('👀 이웃 방 구경 +' + v.got + '🪙 · 오늘 ' + v.n + '곳', 1800); refresh(); }
   }
   const leaveRoom = () => { likeH = null; paintLike(0, false, false); };
   async function like(btn){
@@ -148,19 +147,21 @@ export function createEcon({ net, hooks }){
     btn.classList.add('on', 'pop');
     const r = await net.likeRoom(likeH).catch(() => null);
     setTimeout(() => btn.classList.remove('pop'), 400);
-    if (r && r.ok) { sfx.play('pop'); paintLike(r.likes, true, true); setCoins(r.coins); if (r.got) burst(btn, '+' + r.got); toast(r.got ? '👍 좋아요 +' + r.got + '🪙' : '👍 좋아요! (오늘 받는 코인은 다 받았어요)', 1800); refresh(); }
+    if (r && r.ok) { sfx.play('pop'); paintLike(r.likes, true, true); setCoins(r.coins); if (r.got) burst(btn, '+' + r.got); toast(r.got ? '👍 좋아요 +' + r.got + '🪙' : '👍 좋아요!', 1800); refresh(); }
     else { if (!(r && r.err === 'done')) btn.classList.remove('on'); toast(errMsg(r), 2000); }
   }
 
   /* ---------- 🪙 단지 동전 (main.js 가 걷기 화면에 놓아요) ---------- */
-  const picked = i => !!es && ((es.picks >> i) & 1) === 1;
+  // 이번 시간(한국) 동전 비트 · 시간이 바뀌면 0
+  const picksNow = () => (!es ? 0 : es.pick_hr == null || es.pick_hr === kstHour() ? es.picks : 0);
+  const picked = i => ((picksNow() >> i) & 1) === 1;
   async function pick(i){
     if (!cst()) { toast('👤 로그인하면 동전을 주워 코인으로 모아요', 2200); return false; }
     if (!es) await refresh();
     if (!es || picked(i)) return false;
-    es.picks |= 1 << i; emit();
+    es.picks = picksNow() | 1 << i; es.pick_hr = kstHour(); emit();
     const r = await net.pickCoin(i).catch(() => null);
-    if (r && r.ok) { sfx.play('coin'); setCoins(r.coins); toast('🪙 +' + r.got + ' · 오늘 ' + bits(r.picks) + '/' + ECON.pickup.n + '개', 1600); es.picks = r.picks; emit(); return true; }
+    if (r && r.ok) { sfx.play('coin'); setCoins(r.coins); toast('🪙 +' + r.got + ' · 이번 시간 ' + bits(r.picks) + '/' + ECON.pickup.n + '개', 1600); es.picks = r.picks; if (r.pick_hr != null) es.pick_hr = r.pick_hr; es.pick_cnt = (es.pick_cnt || 0) + 1; emit(); return true; }
     if (!(r && r.err === 'done')) { es.picks &= ~(1 << i); emit(); toast(errMsg(r), 2000); }
     return false;
   }
@@ -392,7 +393,7 @@ export function createEcon({ net, hooks }){
     if (!keys.length) return '<p class="muted small">' + (s === 'g' ? '🎒 줄 수 있는 물건이 없어요 (꾸민 집에 놓인 건 빼야 해요)' : '이 이웃 가방엔 바꿀 물건이 없어요 · 코인을 주고 물건을 받는 것만 돼요') + '</p>';
     return '<div class="trgrid">' + keys.map(k => {
       const n = side.items[k] || 0, lb = labelOf(k);
-      return '<button class="trit' + (n ? ' on' : '') + '" data-ti="' + s + '" data-k="' + esc(k) + '"><span>' + lb.emoji + '</span><small>' + esc(lb.name.replace(/^.* · /, '')) + '</small><em>' + (n ? n + '/' + bag[k] : '🪙' + fmtCoin(priceOf(k))) + '</em></button>';
+      return '<button class="trit' + (n ? ' on' : '') + (priceOf(k) >= 200 ? ' ep' : priceOf(k) >= 100 ? ' ra' : '') + '" data-ti="' + s + '" data-k="' + esc(k) + '"><span>' + lb.emoji + '</span><small>' + esc(lb.name.replace(/^.* · /, '')) + '</small><em>' + (n ? n + '/' + bag[k] : '🪙' + fmtCoin(priceOf(k))) + '</em></button>';
     }).join('') + '</div>' + (cut ? '<button class="btn sm ghost trmore" data-act="tMore">🎒 내 가방 더 보기 (' + all + '개)</button>' : '');
   }
   const coinStep = (s, v) => '<div class="trcoin"><span>🪙 코인</span><button class="dch" data-tc="' + s + '" data-d="-50">−50</button><button class="dch" data-tc="' + s + '" data-d="-10">−10</button><b>' + fmtCoin(v) + '</b><button class="dch" data-tc="' + s + '" data-d="10">+10</button><button class="dch" data-tc="' + s + '" data-d="50">+50</button></div>';
@@ -507,7 +508,7 @@ export function createEcon({ net, hooks }){
     }
     return '<h2>🎰 행운 오락실</h2><p class="muted center">내 코인 <b>' + (c ? fmtCoin(c.coins) : 0) + '🪙</b></p>' +
       '<div class="rtabs">' + tabs + '</div>' + main +
-      '<div class="anote">⚠️ 코인은 진짜 돈이 아니에요 · 평균하면 건 코인보다 조금씩 잃게 돼 있어요 · 하루 한도가 있어요 · 진짜 돈으로 하는 도박은 하면 안 돼요</div>' +
+      '<div class="arnote">⚠️ 코인은 진짜 돈이 아니에요 · 평균하면 건 코인보다 조금씩 잃게 돼 있어요 · 하루 한도가 있어요 · 진짜 돈으로 하는 도박은 하면 안 돼요</div>' +
       (hooks.isAdmin() ? adminHTML() : '') +
       '<button class="btn ghost" data-close>닫기</button>';
   }
@@ -520,7 +521,7 @@ export function createEcon({ net, hooks }){
       '<button class="btn sm primary" data-act="arAdmin">저장</button>' +
       (t ? '<p class="muted small">오늘: ' + t.people + '명 · ' + t.plays + '판 · 건 코인 ' + fmtCoin(t.bet) + ' · 돌려준 코인 ' + fmtCoin(t.win) + '</p>' : '') + '</div>';
   }
-  const paintArcade = () => { if (sheetOpen() === 'sheet' && $('sheet').querySelector('.anote')) $('sheet').querySelector('.body').innerHTML = arcadeHTML(); };
+  const paintArcade = () => { if (sheetOpen() === 'sheet' && $('sheet').querySelector('.arnote')) $('sheet').querySelector('.body').innerHTML = arcadeHTML(); };
   async function openArcade(){
     AR.last = null;
     showSheet('sheet', arcadeHTML());
@@ -643,7 +644,7 @@ export function createEcon({ net, hooks }){
   // 오늘의 일거리 미리 보기 (로그인 전에도 · 날짜로 정해져요)
   const todayQuests = day => questsOf(day);
   return {
-    refresh, click, input, walletLine, openEarn, openMarket, openArcade, openTrades, openCompose, openGift, enterRoom, leaveRoom, pick, picked, todayQuests, dot, burst,
+    refresh, click, input, walletLine, openEarn, openMarket, openArcade, openTrades, openCompose, openGift, enterRoom, leaveRoom, pick, picked, picksNow, todayQuests, dot, burst,
     news: () => news, tradeReady: () => tradeOn() && !!news, maybeGift,
     state: () => es, missing: () => missing, ready: can,
     onChange(f){ subs.add(f); return () => subs.delete(f); }

@@ -21,7 +21,7 @@ import { createCoins } from './coins.js';
 import { createWalk } from './walk.js';
 import { createStreet } from './street.js';
 import { createEcon, pickSpots } from './econ.js';
-import { kstDay } from '../econ-rules.js';
+import { coinSlot } from '../econ-rules.js';
 import { buildShopSet } from './shop.js';
 import { guardPass, gradePass, makeEnv } from './post.js';
 import { goalKind } from '../world/facility.js';
@@ -866,15 +866,17 @@ async function boot(){
       }
     } });
     let coinDay = '';
-    const placeCoins = () => { const d = kstDay(); if (d === coinDay) { street.coinSync(); return; } coinDay = d; street.setCoins(pickSpots(d), i => econ.picked(i), i => econ.pick(i).then(() => street.coinSync())); };
+    const placeCoins = () => { const d = coinSlot(); if (d === coinDay) { street.coinSync(); return; } coinDay = d; street.setCoins(pickSpots(d), i => econ.picked(i), i => econ.pick(i).then(() => street.coinSync())); };
+    // ⏰ 1시간마다 새 동전 (걷는 중에 시간이 바뀌면 새 자리)
+    setInterval(() => { if (mode === 'street' && coinSlot() !== coinDay) { placeCoins(); stCoins(); econ.refresh(); } }, 20000);
     // 🚶 걷는 동안 오른쪽 위에 '오늘 주운 동전'
     let stLast = -1;
     const stCoins = () => {
       const el = $('stCoins'), es = econ.state(); if (!el) return;
       if (!es) { el.hidden = true; return; }
-      let n = 0; for (let b = es.picks; b; b >>>= 1) n += b & 1;
+      let n = 0; for (let b = econ.picksNow(); b; b >>>= 1) n += b & 1;
       el.hidden = false; el.classList.toggle('all', n >= es.pick_n);
-      el.innerHTML = n >= es.pick_n ? '🪙 오늘 동전 다 주웠어요!' : '🪙 오늘 동전 <b>' + n + '</b>/' + es.pick_n;
+      el.innerHTML = n >= es.pick_n ? '🪙 다 주웠어요! · ' + (60 - new Date().getMinutes()) + '분 뒤 새 동전' : '🪙 동전 <b>' + n + '</b>/' + es.pick_n + ' <small>⏰ 1시간마다 새로</small>';
       if (stLast >= 0 && n > stLast) { el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); }
       stLast = n;
     };

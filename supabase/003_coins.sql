@@ -31,7 +31,7 @@ end $f$;
 -- ▼ 자동 생성 (npm run sql): coins
 -- 코인 숫자 규칙 (js/coin-rules.js COIN)
 create or replace function public.coin_conf(k text) returns int language sql immutable as $f$
-  select ('{"per_day":900,"runs_per_day":150,"gap_sec":3,"attend":50,"streak_step":10,"streak_max":7}'::jsonb ->> k)::int
+  select ('{"gap_sec":3,"attend":50,"streak_step":10,"streak_max":7}'::jsonb ->> k)::int
 $f$;
 -- 게임마다: per 점수 몇 점에 1코인 · max 한 판 최대 · dur 게임 시간 · cap 가장 큰 점수 · min_sec 이보다 빨리 끝나면 코인 없음 (없는 게임 = null)
 create or replace function public.coin_game(g text, k text) returns int language sql immutable as $f$
@@ -294,7 +294,7 @@ begin
   select coalesce(jsonb_object_agg(b.item, b.n), '{}'::jsonb) into bg from public.bag b where b.uid = me and b.n > 0;
   st := case when w.attend_day >= d - 1 then w.streak else 0 end;
   nx := public.attend_coins(case when w.attend_day = d - 1 then w.streak + 1 when w.attend_day = d then w.streak else 1 end);
-  return jsonb_build_object('ok', true, 'v', 1, 'coins', w.coins, 'total', w.total, 'today', w.day_coins, 'cap', public.coin_conf('per_day'),
+  return jsonb_build_object('ok', true, 'v', 1, 'coins', w.coins, 'total', w.total, 'today', w.day_coins,
     'attend', jsonb_build_object('done', w.attend_day is not distinct from d, 'streak', st, 'next', nx),
     'bag', bg, 'house', case when h is null then null else jsonb_build_object('handle', h, 'lv', lv) end);
 end $f$;
@@ -312,14 +312,13 @@ begin
   return jsonb_build_object('ok', true, 'got', got, 'coins', w.coins, 'streak', st);
 end $f$;
 
--- 🎮 미니게임 시작 → 판 번호 (3초에 한 번 · 하루 판 수 한도)
+-- 🎮 미니게임 시작 → 판 번호 (3초에 한 번 · 하루 판 수 한도 없음 · 2026-12-08)
 create or replace function public.run_start(p_game text) returns jsonb language plpgsql volatile security definer set search_path = public, pg_temp as $f$
 declare me uuid := public.coin_uid(); w public.wallets; last timestamptz; rid uuid;
 begin
   if me is null then return public.j(false, public.coin_why()); end if;
   if public.coin_game(p_game, 'per') is null then return public.j(false, 'game'); end if;
   w := public.wallet_of(me);
-  if w.day_runs >= public.coin_conf('runs_per_day') then return public.j(false, 'runs'); end if;
   select max(r.started_at) into last from public.runs r where r.uid = me;
   if last > now() - make_interval(secs => public.coin_conf('gap_sec')) then return public.j(false, 'slow'); end if;
   delete from public.runs r where r.uid = me and r.started_at < now() - interval '1 day';
@@ -330,7 +329,7 @@ end $f$;
 
 -- 🏁 미니게임 끝 → 코인 + 점수 (이번 주 · 역대) + 이번 주 순위
 create or replace function public.run_finish(p_id uuid, p_score int) returns jsonb language plpgsql volatile security definer set search_path = public, pg_temp as $f$
-declare me uuid := public.coin_uid(); r public.runs; w public.wallets; sec numeric; g text; got int := 0; lft int;
+declare me uuid := public.coin_uid(); r public.runs; w public.wallets; sec numeric; g text; got int := 0;
   wk_ date := public.kst_week(); bw int; ba int; nw boolean := false; na boolean := false; rk int;
 begin
   if me is null then return public.j(false, public.coin_why()); end if;
@@ -343,8 +342,7 @@ begin
   if p_score is null or p_score < 0 or p_score > public.coin_game(g, 'cap') then return public.j(false, 'score'); end if;
   if sec < public.coin_game(g, 'min_sec') or sec > 1800 then return public.j(false, 'time'); end if;
   w := public.wallet_of(me);
-  lft := greatest(0, public.coin_conf('per_day') - w.day_coins);
-  if p_score > 0 then got := greatest(0, least(public.coin_game(g, 'max'), p_score / public.coin_game(g, 'per'), lft)); end if;
+  if p_score > 0 then got := greatest(0, least(public.coin_game(g, 'max'), p_score / public.coin_game(g, 'per'))); end if;
   if got > 0 then
     update public.wallets set coins = coins + got, total = total + got, day_coins = day_coins + got, updated_at = now() where uid = me returning * into w;
   end if;
@@ -362,7 +360,7 @@ begin
     select 1 + count(*) into rk from public.scores s join public.profiles p on p.uid = s.uid
       where s.game = g and s.wk = wk_ and s.best > bw and public.rank_visible(p);
   end if;
-  return jsonb_build_object('ok', true, 'got', got, 'coins', w.coins, 'today', w.day_coins, 'cap', public.coin_conf('per_day'),
+  return jsonb_build_object('ok', true, 'got', got, 'coins', w.coins, 'today', w.day_coins,
     'week', bw, 'all', ba, 'new_week', nw, 'new_all', na, 'rank', rk);
 end $f$;
 

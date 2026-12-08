@@ -81,17 +81,16 @@ export function createCoins({ net, hooks }){
     if (!r) return '';
     if (r.ok) {
       const rk = r.rank ? '<span>🏆 이번 주 <b>' + r.rank + '위</b>' + (r.new_week ? ' · 내 최고!' : '') + '</span>' : '';
-      if (r.got > 0) return '<div class="gcoinin"><div class="g1">🪙 <b>+' + r.got + '</b> 코인!</div><div class="g2">지금 ' + fmtCoin(r.coins) + '🪙 · 오늘 ' + fmtCoin(r.today) + '/' + fmtCoin(r.cap) + rk + '</div><button class="btn sm" data-act="ranks" data-game="' + g + '">🏆 랭킹</button></div>';
-      if (r.today >= r.cap) return '<div class="gcoinin dim"><div class="g2">오늘 게임 코인은 다 모았어요 (' + fmtCoin(r.cap) + '/' + fmtCoin(r.cap) + ') · 내일 또 만나요 🌙' + rk + '</div><button class="btn sm" data-act="ranks" data-game="' + g + '">🏆 랭킹</button></div>';
+      if (r.got > 0) return '<div class="gcoinin"><div class="g1">🪙 <b>+' + r.got + '</b> 코인!</div><div class="g2">지금 ' + fmtCoin(r.coins) + '🪙 · 오늘 게임으로 +' + fmtCoin(r.today) + rk + '</div><button class="btn sm" data-act="ranks" data-game="' + g + '">🏆 랭킹</button></div>';
       return '<div class="gcoinin dim"><div class="g2">점수가 있어야 코인을 받아요 · 한 번 더!' + rk + '</div></div>';
     }
-    const why = { time: '너무 빨리 끝나서 이번 판은 코인이 없어요', runs: '오늘 코인 받는 판은 다 했어요 · 내일 또!', score: '이번 판 점수는 확인하지 못했어요', login: '로그인이 풀려서 코인을 못 받았어요', suspended: '⏸ 이용 정지 중이라 코인을 못 받아요' }[r.err] || '코인 연결이 잠깐 끊겼어요 · 다음 판에 다시 받아요';
+    const why = { time: '너무 빨리 끝나서 이번 판은 코인이 없어요', runs: '코인 연결이 잠깐 바빠요 · 다음 판에 다시 받아요', score: '이번 판 점수는 확인하지 못했어요', login: '로그인이 풀려서 코인을 못 받았어요', suspended: '⏸ 이용 정지 중이라 코인을 못 받아요' }[r.err] || '코인 연결이 잠깐 끊겼어요 · 다음 판에 다시 받아요';
     return '<div class="gcoinin dim"><div class="g2">' + esc(why) + '</div></div>';
   }
   // 게임 화면(🎮 단지 미션) 위 줄
   function gamesLine(){
     if (missing) return '';
-    if (st) return '<div class="cline"><span>🪙 <b>' + fmtCoin(st.coins) + '</b> · 오늘 ' + fmtCoin(st.today) + '/' + fmtCoin(st.cap) + '</span><button class="btn sm" data-act="ranks">🏆 랭킹</button><button class="btn sm" data-act="wallet">🪙 지갑</button></div>';
+    if (st) return '<div class="cline"><span>🪙 <b>' + fmtCoin(st.coins) + '</b> · 오늘 게임 +' + fmtCoin(st.today) + '</span><button class="btn sm" data-act="ranks">🏆 랭킹</button><button class="btn sm" data-act="wallet">🪙 지갑</button></div>';
     if (ready) return '<div class="cline guest"><span>👤 로그인하면 게임으로 <b>코인</b>을 모아 내 집을 넓히고 꾸며요</span><button class="btn sm" data-act="coinLogin">로그인</button><button class="btn sm" data-act="ranks">🏆 랭킹</button></div>';
     return '';
   }
@@ -99,16 +98,16 @@ export function createCoins({ net, hooks }){
   /* ---------- 🪙 지갑 ---------- */
   function walletHTML(){
     if (!st) return '<h2>🪙 코인</h2><p class="big">계정으로 로그인하면 미니게임으로 코인을 모아요</p><p class="muted">코인으로 내 집을 넓히고(원룸 → 베란다 정원) 예쁜 가구를 사요</p><button class="btn primary" data-act="coinLogin">👤 로그인 · 가입</button><button class="btn" data-act="ranks">🏆 랭킹 구경</button><button class="btn ghost" data-close>닫기</button>';
-    const a = st.attend || {}, pct = Math.round(100 * Math.min(1, st.today / Math.max(1, st.cap)));
+    const a = st.attend || {};
     const h = hooks.handle(), lv = st.house && st.house.lv ? st.house.lv : 1, H = houseOf(lv), nx = lv < MAX_LV ? HOUSE[lv] : null;
     const house = h
       ? '<div class="wcard"><div class="wt">' + H.emoji + ' 내 집 · <b>' + esc(H.name) + '</b> <small>(' + lv + '/' + MAX_LV + '단계)</small></div>' +
         (nx ? '<div class="wn">다음: ' + nx.emoji + ' ' + esc(nx.name) + ' · ' + esc(nx.say) + ' · <b>🪙 ' + fmtCoin(nx.price) + '</b></div>' : '<div class="wn">🌿 가장 큰 집이에요!</div>') +
         '<button class="btn primary" data-act="coinDecor">🎨 내 집 꾸미러 가기</button></div>'
       : '<div class="wcard"><div class="wt">🧪 모델하우스</div><div class="wn">✋ 인스타 \'인증 1234\' 댓글로 내 방을 연결하면 진짜 내 집을 꾸며요 · 그 전엔 이 휴대폰에서 미리 꾸며 봐요</div><button class="btn primary" data-act="coinModel">🧪 모델하우스 꾸며 보기</button></div>';
-    return '<h2>🪙 내 코인</h2>' +
-      '<div class="wbig">' + fmtCoin(st.coins) + '<small>🪙</small></div>' +
-      '<div class="wbar"><i style="width:' + pct + '%"></i></div><p class="muted center">오늘 게임으로 번 코인 ' + fmtCoin(st.today) + ' / ' + fmtCoin(st.cap) + '</p>' +
+    return '<h2 class="whead">🪙 지갑</h2>' +
+      '<div class="whero"><div class="wlab">내 코인</div><div class="wbig"><i class="ccoin big"></i><span id="wNum">' + fmtCoin(st.coins) + '</span></div>' +
+      '<div class="wsub"><span>🎮 오늘 게임 <b>+' + fmtCoin(st.today) + '</b></span><span>♾️ 하루 한도 없이 모아요</span></div></div>' +
       (a.done ? '<div class="wrow ok">📅 오늘 출석했어요 · 연속 <b>' + (a.streak || 1) + '일</b></div>'
         : '<button class="btn primary big2" data-act="attend">📅 출석하고 <b>+' + (a.next || COIN.attend) + '🪙</b> 받기</button>') +
       house +

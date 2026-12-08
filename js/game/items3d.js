@@ -592,6 +592,30 @@ const B = {
   }
 };
 
+// 바닥에 닿는 부드러운 그림자 (2026-12-08 · 물건이 바닥에 '놓여' 보이게 · 게임 전용)
+let SH_TEX = null;
+function shadowTex(){
+  if (SH_TEX) return SH_TEX;
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+  const x = cv.getContext('2d'), g = x.createRadialGradient(32, 32, 2, 32, 32, 31);
+  g.addColorStop(0, 'rgba(20,26,64,0.55)'); g.addColorStop(.55, 'rgba(20,26,64,0.28)'); g.addColorStop(1, 'rgba(20,26,64,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+  SH_TEX = new THREE.CanvasTexture(cv); SH_TEX.colorSpace = THREE.SRGBColorSpace;
+  return SH_TEX;
+}
+const SH_GEO = new THREE.PlaneGeometry(1, 1).rotateX(-HP);
+function addFloorShadow(g){
+  if (typeof document === 'undefined') return;
+  const b = new THREE.Box3().setFromObject(g);
+  if (b.isEmpty()) return;
+  const w = b.max.x - b.min.x, d = b.max.z - b.min.z;
+  if (!(w > .02 && d > .02)) return;
+  const m = new THREE.Mesh(SH_GEO, new THREE.MeshBasicMaterial({ map: shadowTex(), transparent: true, depthWrite: false, toneMapped: false }));
+  m.scale.set(w * 1.05, 1, d * 1.05); m.position.set((b.min.x + b.max.x) / 2, .004, (b.min.z + b.max.z) / 2);
+  m.renderOrder = -1; m.raycast = () => {}; m.userData.shadow = true; m.userData.keep = true; m.userData.noPick = true; m.name = 'contactShadow';
+  g.add(m);
+}
+
 // 아이템 하나 만들기. opt: { fabric, wood, chair, lamp } = 방 색(기본 가구가 방과 어울리게)
 export function makeItem(k, c = '', opt = {}){
   const info = itemInfo(k);
@@ -600,6 +624,7 @@ export function makeItem(k, c = '', opt = {}){
     const [n, v] = String(k).split(':');
     const g = makeProp(n, v);
     g.userData.place = g.userData.place === 'desk' ? 'top' : 'floor';
+    if (g.userData.place === 'floor') addFloorShadow(g);
     return g;
   }
   const make = B[k];
@@ -607,6 +632,7 @@ export function makeItem(k, c = '', opt = {}){
   const g = new THREE.Group(), K = kit(g), anim = [];
   make(K, c, f => anim.push(f), opt);
   g.userData.place = info.place;
+  if (info.place === 'floor') addFloorShadow(g);
   if (anim.length) g.userData.tick = t => anim.forEach(f => f(t));
   return g;
 }
