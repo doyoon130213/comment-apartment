@@ -72,14 +72,24 @@ ok(Object.keys(ROOM_ENUMS).every(k => ROOM_KEYS.includes(k)), '선택지 열쇠 
   const ROOM2 = { v: 2, lv: 3, paper: 'heart', wall: 'peach', floor: 'herring', floorc: 'brown', paper2: 'plaster', wall2: 'cream', floor2: 'carpet', floorc2: 'lilac', rug: 'round', rugc: 'gold',
     bed: 'plum', curtain: 'coral', fairy: true, fairyc: 'mix', lamp: 'warm', win: 'star', winc: 'gold', view: 'night',
     items: [{ k: 'bed', s: 'main', x: -1, z: -1, r: 0, c: '' }, { k: 'xtree', s: 'loft', x: 0, z: -1, r: 0, c: '' }, { k: 'guitar', s: 'main', x: 1, z: 1, r: 2, c: '' }, { k: 'hsofa', s: 'main', x: 3, z: 0, r: 6, c: 'gold' }] };
-  ok(RI.checkRoom2(ROOM2) === ROOM2 && RI.checkAny(ROOM2) === ROOM2 && RI.checkAny(ROOM) === ROOM, 'v2 방 검사 · v1/v2 둘 다 (checkAny)');
+  ok(RI.checkRoom2(ROOM2) === ROOM2 && JSON.stringify(RI.checkAny(ROOM2)) === JSON.stringify(RI.upRoom2(ROOM2)) && RI.checkAny(ROOM) === ROOM, 'v2 방 검사 · v1/v2 둘 다 (checkAny)');
   ok(!RI.checkRoom2({ ...ROOM2, lv: 2 }) && !RI.checkRoom2({ ...ROOM2, items: [...ROOM2.items, { k: 'xtree', s: 'bal', x: 4.8, z: 0, r: 0, c: '' }] }), '그 단계에 없는 공간(다락·베란다)엔 못 놓아요');
   ok(!RI.checkRoom2({ ...ROOM2, items: [{ k: 'xtree', s: 'main', x: 0, z: 0, r: 0, c: '#ff0000' }] }), '아이템 색도 팔레트 이름만');
   const need = RI.needOf(ROOM2);
   ok(need.xtree === 1 && need.hsofa === 1 && need['paper:heart'] === 1 && need['floor:herring'] === 1 && need['view:night'] === 1 && !need.guitar && !need.bed && !need['paper:plaster'], '살 것 계산 (공짜는 빼요)', need);
   ok(RI.missing(ROOM2, { xtree: 1, hsofa: 1, 'paper:heart': 1, 'floor:herring': 1 }).join() === 'view:night', '모자란 것 알려 주기');
   const t = RI.tidyRoom2({ ...ROOM2, extra: 1, items: [{ k: 'xtree', s: 'main', x: 9, z: -9, r: 9, c: 'nope' }, { k: 'gun', s: 'main', x: 0, z: 0, r: 0 }] });
-  ok(RI.checkRoom2(t) && t.items.length === 1 && t.items[0].x === 3.8 && t.items[0].z === -1.8 && t.items[0].r === 1 && t.items[0].c === '', '다듬기 → 저장 가능한 v2 모양', t.items);
+  ok(RI.checkRoom2(t) && t.items.length === 1 && t.items[0].x === 5.3 && t.items[0].z === -1.8 && t.g === 2 && t.items[0].r === 1 && t.items[0].c === '', '다듬기 → 저장 가능한 v2 모양', t.items);
+  // 넓힌 집 (g 2 · 2026-12-08): 예전 치수 방은 그대로 맞고, 불러올 때 침실·베란다만 옮겨요
+  const OLD5 = { ...ROOM2, lv: 5, items: [{ k: 'bed', s: 'bed', x: -1, z: 3, r: 2, c: '' }, { k: 'hammock', s: 'bal', x: 4.8, z: 0, r: 0, c: '' }, { k: 'xtree', s: 'main', x: 1, z: 1, r: 0, c: '' }] };
+  const up = RI.checkAny(OLD5);
+  ok(RI.checkRoom2(OLD5) === OLD5 && up && up.g === 2 && up.items[0].z === 4.1 && up.items[1].x === 6.3 && up.items[2].x === 1 && up.items[2].z === 1 && RI.checkRoom2(up) === up, '예전 치수 방 → 넓힌 집 좌표로 옮겨요 (침실 +1.1 · 베란다 +1.5 · 거실 그대로)', up && up.items);
+  ok(RI.upRoom2(up) === up && !RI.checkRoom2({ ...OLD5, items: [{ k: 'hammock', s: 'bal', x: 6.3, z: 0, r: 0, c: '' }] }) && !RI.checkRoom2({ ...up, g: 3 }), '넓힌 좌표는 g 2 방에서만 · 두 번 옮기지 않아요');
+  ok(!!RI.checkRoom2({ ...up, items: [{ k: 'xtree', s: 'main', x: 5.2, z: 2.7, r: 0, c: '' }] }) && !RI.checkRoom2({ ...up, items: [{ k: 'xtree', s: 'main', x: 5.5, z: 0, r: 0, c: '' }] }), '넓힌 거실 (x 5.3 · z 2.8 까지)');
+  const NEWSETS = ['kitchen', 'bath', 'music', 'pet', 'retro', 'camp'];
+  ok(NEWSETS.every(id => RI.ITEMS.filter(x => x.set === id).length >= 9) && RI.ITEM_SETS.length === 12, '새 세트 6개 (주방·욕실·음악·반려동물·앤티크·캠핑 · 세트마다 9개 이상)');
+  ok(RI.HOUSE.map(h => h.max).join() === '12,22,32,44,56', '집이 넓어진 만큼 아이템도 더 (12 → 56개)');
+  for (let lv = 1; lv <= 5; lv++) ok(!!RI.checkRoom2(RI.demoHouse(lv)), '예시 집 ' + lv + '단계도 저장 가능한 모양');
   const pal = [...RI.ITEM_COLORS, ...RI.ROOM2_ENUMS.wall, ...RI.ROOM2_ENUMS.floorc].filter(c => !C[c]);
   ok(pal.length === 0, 'v2 색도 모두 팔레트 안', pal);
 }

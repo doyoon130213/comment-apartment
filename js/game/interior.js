@@ -230,8 +230,11 @@ export function createStage({ renderer, canvas, labels }){
   }
   function setLook(pos, yaw, pitch, fov){
     look.pos.copy(pos); look.yaw = yaw; look.pitch = pitch; look.fov = fov;
-    cam.position.copy(pos); cam.fov = fov; applyArea();
-    cam.lookAt(pos.clone().add(lookDir(yaw, pitch))); cam.updateMatrixWorld();
+    cam.fov = fov; applyArea();
+    const tp = set && set.camFor && set.camFor(pos, yaw, pitch);   // 3인칭 (집: 내 캐릭터 뒤에서)
+    if (tp) { cam.position.copy(tp.pos); cam.lookAt(tp.at); }
+    else { cam.position.copy(pos); cam.lookAt(pos.clone().add(lookDir(yaw, pitch))); }
+    cam.updateMatrixWorld();
   }
 
   /* ---------- 이름표 (누를 수 있는 물건) · 말풍선 ---------- */
@@ -449,6 +452,8 @@ export function createStage({ renderer, canvas, labels }){
     canWalk: () => !!(set && set.walk && st === 'look'),
     walkInput(f, s){ walkIn.f = clamp(f || 0, -1, 1); walkIn.s = clamp(s || 0, -1, 1); },
     climb(up){ if (!set || !set.walk || st !== 'look') return false; return set.walk.climb(look, up); },
+    // 걷기 무대에 눈높이를 넘겨 일을 시켜요 (집: 의자·소파에 앉기)
+    walkDo(fn){ if (!set || !set.walk || st !== 'look') return false; const r = fn(look); setLook(look.pos, look.yaw, look.pitch, look.fov); moved = true; return r; },
     // 지금 내 눈 자리 (같은 방에 놀러 온 사람에게 보여 줄 때) — 무대 좌표 · 방향
     lookAt: () => (st === 'look' || st === 'toLook' ? { x: look.pos.x, y: look.pos.y, z: look.pos.z, yaw: look.yaw } : null),
     // 자동 확인용: 눈 자리·방향 바로 옮기기 (도 단위)
@@ -501,8 +506,9 @@ export function createStage({ renderer, canvas, labels }){
           if (k >= 1) { anim = null; st = 'orbit'; controls.enabled = true; controls.update(); idleAt = now; }
         } else if (anim.kind === 'toLook' || anim.kind === 'toOrbit') {
           const e = smoother(k), A = anim.from, B = anim.to;
-          const toFwd = anim.kind === 'toLook' ? lookDir(B.yaw, B.pitch) : set.target.clone().sub(B.pos).normalize();
-          const pos = A.pos.clone().lerp(B.pos, e), fwd = A.fwd.clone().lerp(toFwd, e).normalize();
+          const tp = anim.kind === 'toLook' && set.camFor ? set.camFor(B.pos, B.yaw, B.pitch) : null;
+          const toFwd = tp ? tp.at.clone().sub(tp.pos).normalize() : anim.kind === 'toLook' ? lookDir(B.yaw, B.pitch) : set.target.clone().sub(B.pos).normalize();
+          const pos = A.pos.clone().lerp(tp ? tp.pos : B.pos, e), fwd = A.fwd.clone().lerp(toFwd, e).normalize();
           cam.position.copy(pos); cam.fov = lerp(A.fov, B.fov, e); applyArea();
           cam.lookAt(pos.clone().add(fwd)); cam.updateMatrixWorld();
           if (k >= 1) {

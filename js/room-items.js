@@ -14,19 +14,24 @@
 import { PROPS as V1_PROPS, PROP_GROUPS, COLORS, WINS, PAPERS as V1_PAPERS, FLOORS as V1_FLOORS, RUGS as V1_RUGS, COLOR_NAMES, checkRoom } from './room-style.js';
 
 export const ROOM2_V = 2;
+export const ROOM2_G = 2;   // 집 치수 판 · 2 = 넓힌 집 (2026-12-08) · 'g' 가 없는 방 = 예전 치수 (upRoom2 가 옮겨요)
 
 /* ---------- 🏠 집 5단계 (가격 = 그 단계로 넓히는 값 · max = 꾸미기 아이템 수 · 기본 가구는 따로) ---------- */
 export const HOUSE = [
-  { lv: 1, emoji: '🏠', name: '원룸', price: 0, max: 8, say: '처음 집 (4m × 4m)' },
-  { lv: 2, emoji: '🏡', name: '넓은 원룸', price: 150, max: 14, say: '거실이 1.5배 · 창문 2개' },
-  { lv: 3, emoji: '🪜', name: '복층', price: 400, max: 22, say: '사다리로 올라가는 다락' },
-  { lv: 4, emoji: '🚪', name: '투룸', price: 800, max: 32, say: '문 달린 침실 하나 더' },
-  { lv: 5, emoji: '🌿', name: '베란다 정원', price: 1200, max: 38, say: '난간 있는 베란다 정원' }
+  { lv: 1, emoji: '🏠', name: '원룸', price: 0, max: 12, say: '처음 집 (5m × 5m)' },
+  { lv: 2, emoji: '🏡', name: '넓은 원룸', price: 150, max: 22, say: '거실이 1.5배 (7.5m × 5m) · 창문 2개' },
+  { lv: 3, emoji: '🪜', name: '복층', price: 400, max: 32, say: '사다리로 올라가는 다락' },
+  { lv: 4, emoji: '🚪', name: '투룸', price: 800, max: 44, say: '문 달린 큰 침실 하나 더' },
+  { lv: 5, emoji: '🌿', name: '베란다 정원', price: 1200, max: 56, say: '난간 있는 넓은 베란다 정원' }
 ];
 export const MAX_LV = HOUSE.length;
 export const houseOf = lv => HOUSE[Math.max(1, Math.min(MAX_LV, lv | 0)) - 1];
 
-/* ---------- 공간 (집 안 자리 · m 단위 · 뒷벽 z=-2 · 왼벽 x=-2) ---------- */
+/* ---------- 공간 (집 안 자리 · m 단위 · 뒷벽 z=-2 · 왼벽 x=-2) ----------
+   넓힌 집 (g 2 · 2026-12-08): 거실 앞 끝 z=3 · 오른쪽 끝 x=3(1단계)/5.5(2단계~) · 침실 z=3.1~6.6 · 베란다 x=5.62~7.46
+   예전 집 (g 없음): 거실 z=±2 · x=2/4 · 침실 z=2.1~5 · 베란다 x=4.12~5.5 → 침실 +1.1 (z) · 베란다 +1.5 (x) 로 옮겨요 */
+export const GEO = { ZM: 3, XR1: 3, XR2: 5.5, PART_Z: 3.1, BED_Z1: 6.6, BAL_X0: 5.62, BAL_X1: 7.46 };
+const MOVE1 = { bed: [0, 1.1], bal: [1.5, 0] };
 export const SPACES = [
   { id: 'main', emoji: '🛋️', name: '거실', lv: 1 },
   { id: 'loft', emoji: '🪜', name: '다락', lv: 3 },
@@ -36,6 +41,14 @@ export const SPACES = [
 export const SPACE_IDS = SPACES.map(s => s.id);
 // 아이템 자리 범위 [x0, x1, z0, z1] (이 단계에 없는 공간이면 null)
 export function spaceBox(s, lv){
+  if (s === 'main') return lv >= 2 ? [-1.8, 5.3, -1.8, 2.8] : [-1.8, 2.8, -1.8, 2.8];
+  if (s === 'loft') return lv >= 3 ? [-1.8, 5.3, -1.8, -.25] : null;
+  if (s === 'bed') return lv >= 4 ? [-1.8, 5.3, 3.3, 6.4] : null;
+  if (s === 'bal') return lv >= 5 ? [5.8, 7.28, -1.8, 2.8] : null;
+  return null;
+}
+// 예전 치수 (g 없는 방 · 서버 space_box1 · 저장된 예전 방도 그대로 맞아요)
+export function spaceBox1(s, lv){
   if (s === 'main') return lv >= 2 ? [-1.8, 3.8, -1.8, 1.8] : [-1.8, 1.8, -1.8, 1.8];
   if (s === 'loft') return lv >= 3 ? [-1.8, 3.8, -1.8, -.25] : null;
   if (s === 'bed') return lv >= 4 ? [-1.8, 3.8, 2.2, 4.8] : null;
@@ -48,7 +61,8 @@ export const spacesAt = lv => SPACES.filter(s => lv >= s.lv);
    place: floor 바닥 · wall 벽(가까운 벽에 붙어요) · top 책상·탁자·침대 위(없으면 작은 받침대) · hang 천장에 매달기
    글자: t 색 고르기 · a 움직여요 · g 빛나요 · n 벽에 붙여 세워요 · s 위에 작은 것을 올려요(top 높이) · p 지나갈 수 있어요(부딪히지 않아요) */
 const SETS0 = [
-  ['base', '🛋️ 기본 가구'], ['xmas', '🎄 겨울·크리스마스'], ['lovely', '🎀 러블리·키치'], ['cafe', '☕ 카페·감성'], ['gamer', '🎮 게이머·덕질'], ['garden', '🌿 식물·정원']
+  ['base', '🛋️ 기본 가구'], ['xmas', '🎄 겨울·크리스마스'], ['lovely', '🎀 러블리·키치'], ['cafe', '☕ 카페·감성'], ['gamer', '🎮 게이머·덕질'], ['garden', '🌿 식물·정원'],
+  ['kitchen', '🍳 주방'], ['bath', '🛁 욕실'], ['music', '🎵 음악'], ['pet', '🐾 반려동물'], ['retro', '🕰️ 앤티크'], ['camp', '🏕️ 캠핑']
 ];
 export const ITEM_SETS = SETS0.map(([id, name]) => ({ id, name }));
 const I = (id, emoji, name, set, price, place, [w, d, h], fl = '', top = 0) =>
@@ -132,7 +146,74 @@ export const ITEMS = [
   I('glights', '✨', '정원 조명', 'garden', 50, 'floor', [.7, .7, .55], 'gp'),
   I('hammock', '🏝️', '해먹', 'garden', 220, 'floor', [2.1, .8, 1.3], 'at'),
   I('mushlamp', '🍄', '버섯 조명', 'garden', 45, 'top', [.22, .22, .3], 'gt'),
-  I('grassmat', '🟩', '잔디 매트', 'garden', 60, 'floor', [1.4, 1.0, .04], 'p')
+  I('grassmat', '🟩', '잔디 매트', 'garden', 60, 'floor', [1.4, 1.0, .04], 'p'),
+  // ── 2026-12-08 넓힌 집과 함께 (동물 마을 게임처럼 방마다 테마를 꾸미게 · 이름 없는 보통 물건만) ──
+  // 🍳 주방
+  I('fridge', '🧊', '냉장고', 'kitchen', 160, 'floor', [.7, .65, 1.75], 'tn'),
+  I('stove', '🍳', '오븐 레인지', 'kitchen', 140, 'floor', [.75, .6, .92], 'agns', .92),
+  I('ksink', '🚰', '싱크대', 'kitchen', 120, 'floor', [1.0, .6, .92], 'ns', .92),
+  I('dtable', '🍽️', '식탁', 'kitchen', 110, 'floor', [1.2, .8, .75], 'ts', .75),
+  I('dchair', '🪑', '식탁 의자', 'kitchen', 40, 'floor', [.45, .45, .9], 't'),
+  I('mwave', '📦', '전자레인지', 'kitchen', 50, 'top', [.45, .32, .28], 'g'),
+  I('kettle', '🫖', '주전자', 'kitchen', 15, 'top', [.22, .18, .24], 't'),
+  I('fruitbowl', '🍎', '과일 바구니', 'kitchen', 20, 'top', [.3, .3, .18]),
+  I('toaster', '🍞', '토스터', 'kitchen', 25, 'top', [.3, .2, .24], 'at'),
+  I('spicerack', '🧂', '양념 선반', 'kitchen', 30, 'wall', [.7, .15, .4]),
+  I('pots', '🥘', '냄비 걸이', 'kitchen', 35, 'wall', [.9, .12, .5]),
+  // 🛁 욕실
+  I('tub', '🛁', '거품 욕조', 'bath', 260, 'floor', [1.6, .8, .62], 'an'),
+  I('basin', '🪥', '세면대', 'bath', 120, 'floor', [.8, .5, .9], 'ns', .9),
+  I('laundry', '🫧', '세탁기', 'bath', 180, 'floor', [.65, .62, .88], 'ans', .88),
+  I('bmirror', '🪞', '둥근 거울', 'bath', 50, 'wall', [.6, .05, .8], 't'),
+  I('towel', '🧺', '수건 걸이', 'bath', 20, 'wall', [.6, .1, .5], 't'),
+  I('duck', '🐤', '고무 오리', 'bath', 10, 'top', [.18, .14, .16], 'a'),
+  I('bamboo', '🎍', '대나무 화분', 'bath', 30, 'floor', [.35, .35, 1.0]),
+  I('bmat', '🟦', '발매트', 'bath', 15, 'floor', [.8, .5, .02], 'tp'),
+  I('basket', '🧺', '빨래 바구니', 'bath', 25, 'floor', [.5, .5, .5], 't'),
+  // 🎵 음악
+  I('upiano', '🎹', '피아노', 'music', 380, 'floor', [1.4, .95, 1.25], 'ns', 1.25),
+  I('drumkit', '🥁', '드럼 세트', 'music', 320, 'floor', [1.4, 1.1, 1.1], 'at'),
+  I('eguitar', '🎸', '기타 스탠드', 'music', 90, 'floor', [.45, .35, 1.05], 't'),
+  I('amp', '🔊', '앰프', 'music', 60, 'floor', [.55, .35, .55], 's', .55),
+  I('micstand', '🎤', '마이크 스탠드', 'music', 30, 'floor', [.35, .35, 1.5]),
+  I('cello', '🎻', '첼로', 'music', 150, 'floor', [.8, .4, 1.3]),
+  I('jukebox', '📻', '주크박스', 'music', 300, 'floor', [.8, .55, 1.5], 'agn'),
+  I('speaker', '📢', '큰 스피커', 'music', 80, 'floor', [.45, .4, 1.0], 'a'),
+  I('metronome', '⏱️', '메트로놈', 'music', 20, 'top', [.14, .12, .24], 'a'),
+  I('vinylwall', '💿', '레코드 액자', 'music', 30, 'wall', [.7, .04, .7], 't'),
+  // 🐾 반려동물 (이름 없는 동그란 동물 · 살짝살짝 움직여요)
+  I('petcat', '🐈', '고양이', 'pet', 120, 'floor', [.35, .6, .45], 'at'),
+  I('petdog', '🐕', '강아지', 'pet', 120, 'floor', [.4, .6, .55], 'at'),
+  I('catree', '🐾', '캣타워', 'pet', 160, 'floor', [.7, .7, 1.6], 't'),
+  I('dogbed', '🛏️', '강아지 방석', 'pet', 50, 'floor', [.8, .65, .25], 'tp'),
+  I('doghouse', '🏠', '강아지 집', 'pet', 140, 'floor', [.9, 1.15, .95], 't'),
+  I('aquarium', '🐠', '어항', 'pet', 220, 'floor', [1.0, .45, 1.15], 'agn'),
+  I('birdcage', '🐦', '새장', 'pet', 80, 'hang', [.45, .45, .8], 'a'),
+  I('hamster', '🐹', '햄스터 쳇바퀴', 'pet', 40, 'top', [.3, .2, .3], 'a'),
+  I('petbowl', '🥣', '밥그릇', 'pet', 10, 'floor', [.4, .2, .1], 'tp'),
+  I('yarnball', '🧶', '털실 공', 'pet', 10, 'floor', [.2, .2, .18], 'tp'),
+  // 🕰️ 앤티크
+  I('grandclock', '🕰️', '괘종시계', 'retro', 250, 'floor', [.55, .38, 1.95], 'an'),
+  I('globe', '🌐', '지구본', 'retro', 40, 'top', [.3, .3, .42], 'a'),
+  I('phono', '📯', '축음기', 'retro', 140, 'floor', [.55, .8, 1.3], 'a'),
+  I('typewriter', '⌨️', '타자기', 'retro', 25, 'top', [.42, .32, .2]),
+  I('chandelier', '💎', '샹들리에', 'retro', 260, 'hang', [.9, .9, .8], 'g'),
+  I('armchair', '🪑', '안락의자', 'retro', 130, 'floor', [.85, .8, 1.0], 'ts', .45),
+  I('trunk', '🧳', '여행 트렁크', 'retro', 70, 'floor', [.9, .5, .5], 'ts', .5),
+  I('candelabra', '🕯️', '촛대', 'retro', 30, 'top', [.3, .12, .42], 'g'),
+  I('wclock', '⏰', '벽시계', 'retro', 30, 'wall', [.5, .08, .7], 'a'),
+  I('cabinet', '🗄️', '장식장', 'retro', 160, 'floor', [1.0, .4, 1.6], 'tn'),
+  // 🏕️ 캠핑
+  I('camptent', '⛺', '텐트', 'camp', 240, 'floor', [1.4, 1.6, 1.3], 't'),
+  I('campfire', '🔥', '모닥불', 'camp', 90, 'floor', [.7, .7, .55], 'ag'),
+  I('campchair', '🏕️', '캠핑 의자', 'camp', 50, 'floor', [.6, .6, .8], 't'),
+  I('lantern', '🏮', '랜턴', 'camp', 20, 'top', [.18, .18, .3], 'ag'),
+  I('cooler', '🧊', '아이스박스', 'camp', 35, 'floor', [.6, .4, .4], 'ts', .4),
+  I('stump', '🪵', '그루터기 의자', 'camp', 25, 'floor', [.45, .45, .42], 's', .42),
+  I('logpile', '🪓', '장작 더미', 'camp', 50, 'floor', [.9, .8, .6]),
+  I('flagline', '🚩', '깃발 가랜드', 'camp', 20, 'wall', [1.4, .05, .4], 't'),
+  I('scope', '🔭', '망원경', 'camp', 90, 'floor', [.5, .5, 1.3]),
+  I('hikepack', '🎒', '등산 가방', 'camp', 30, 'floor', [.4, .3, .6], 't')
 ];
 // 예전 소품 (js/reel-props.js) — 공짜 · 놓는 자리는 소품마다 (책상 위 or 바닥)
 export const OLD_PROPS = V1_PROPS.map(([k, emoji, name, group]) => ({ id: k, emoji, name, set: 'prop', group, price: 0, place: 'prop', w: .7, d: .7, h: .8, top: 0, tint: false, anim: false, glow: false, snap: false, surf: false, solid: true }));
@@ -169,7 +250,7 @@ export const priceOf = key => (SHOP_BY.get(key) || { price: 0 }).price;
 export const ITEM_COLORS = COLORS.fabric;   // 아이템 색 (c) 은 이 안에서만
 
 /* ---------- 방 JSON v2 열쇠·고르는 값 (서버 room_ok2 도 똑같아요) ---------- */
-export const ROOM2_KEYS = ['v', 'lv', 'paper', 'wall', 'floor', 'floorc', 'paper2', 'wall2', 'floor2', 'floorc2', 'rug', 'rugc', 'bed', 'curtain', 'fairy', 'fairyc', 'lamp', 'win', 'winc', 'view', 'items'];
+export const ROOM2_KEYS = ['v', 'g', 'lv', 'paper', 'wall', 'floor', 'floorc', 'paper2', 'wall2', 'floor2', 'floorc2', 'rug', 'rugc', 'bed', 'curtain', 'fairy', 'fairyc', 'lamp', 'win', 'winc', 'view', 'items'];
 export const ROOM2_ENUMS = {
   paper: PAPERS2.map(p => p.id), paper2: PAPERS2.map(p => p.id), floor: FLOORS2.map(p => p.id), floor2: FLOORS2.map(p => p.id), rug: RUGS2.map(p => p.id),
   view: VIEWS.map(p => p.id), win: WINS.map(p => p[0]),
@@ -180,10 +261,14 @@ export const ROOM2_MAXLEN = 7000;
 const r2 = x => Math.round(x * 100) / 100;
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
 
-// 서버 room_ok2 와 같은 검사 (모양이 하나라도 다르면 null)
+export const ROOM2_KEYS1 = ROOM2_KEYS.filter(k => k !== 'g');   // 예전 치수 방 (g 없음)
+// 서버 room_ok2 와 같은 검사 (모양이 하나라도 다르면 null) · g 가 있으면 넓힌 치수, 없으면 예전 치수
 export function checkRoom2(o){
   if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
-  if (Object.keys(o).sort().join(',') !== [...ROOM2_KEYS].sort().join(',')) return null;
+  const keys = Object.keys(o).sort().join(','), g2 = 'g' in o;
+  if (keys !== [...(g2 ? ROOM2_KEYS : ROOM2_KEYS1)].sort().join(',')) return null;
+  if (g2 && o.g !== ROOM2_G) return null;
+  const boxOf = g2 ? spaceBox : spaceBox1;
   if (o.v !== ROOM2_V || !Number.isInteger(o.lv) || o.lv < 1 || o.lv > MAX_LV) return null;
   for (const [k, list] of Object.entries(ROOM2_ENUMS)) if (typeof o[k] !== 'string' || !list.includes(o[k])) return null;
   if (typeof o.fairy !== 'boolean') return null;
@@ -195,7 +280,7 @@ export function checkRoom2(o){
     if (!it) return null;
     if (typeof p.s !== 'string' || typeof p.c !== 'string' || (p.c !== '' && !ITEM_COLORS.includes(p.c))) return null;
     if (!isNum(p.x) || !isNum(p.z) || !Number.isInteger(p.r) || p.r < 0 || p.r > 7) return null;
-    const b = spaceBox(p.s, o.lv);
+    const b = boxOf(p.s, o.lv);
     if (!b || p.x < b[0] || p.x > b[1] || p.z < b[2] || p.z > b[3]) return null;
     if (it.set === 'base') { baseN[p.k] = (baseN[p.k] || 0) + 1; if (baseN[p.k] > BASE_MAX) return null; }
     else deco++;
@@ -204,14 +289,23 @@ export function checkRoom2(o){
   if (JSON.stringify(o).length > ROOM2_MAXLEN) return null;
   return o;
 }
-// v1 이든 v2 든 (그리기 전에)
-export const checkAny = o => (o && o.v === ROOM2_V ? checkRoom2(o) : checkRoom(o));
+// 예전 치수 방(g 없음) → 넓힌 집 좌표로 (침실·베란다 아이템만 옮겨요 · 거실·다락은 그대로 맞아요)
+export function upRoom2(o){
+  if (!o || o.v !== ROOM2_V || 'g' in o) return o;
+  const out = { g: ROOM2_G };
+  Object.keys(o).forEach(k => { out[k] = o[k]; });
+  out.items = (o.items || []).map(p => { const m = p && MOVE1[p.s]; return m ? { ...p, x: r2(p.x + m[0]), z: r2(p.z + m[1]) } : p; });
+  return out;
+}
+// v1 이든 v2 든 (그리기 전에) → 그릴 모양 (v2 예전 치수면 넓힌 집 좌표로 옮겨서) · 틀리면 null
+export const checkAny = o => (o && o.v === ROOM2_V ? (checkRoom2(o) ? upRoom2(o) : null) : checkRoom(o));
 
 // 고르는 중인 방을 저장할 모양으로 다듬기
+//   (g 가 없어도 넓힌 집 좌표로 봐요 · 예전 방은 불러올 때 upRoom2 를 먼저)
 export function tidyRoom2(o){
   const out = {};
   ROOM2_KEYS.forEach(k => { out[k] = o[k]; });
-  out.v = ROOM2_V; out.lv = Math.max(1, Math.min(MAX_LV, o.lv | 0 || 1)); out.fairy = !!o.fairy;
+  out.v = ROOM2_V; out.g = ROOM2_G; out.lv = Math.max(1, Math.min(MAX_LV, o.lv | 0 || 1)); out.fairy = !!o.fairy;
   out.items = (o.items || []).filter(p => p && BY_ID.has(p.k) && spaceBox(p.s, out.lv)).map(p => {
     const b = spaceBox(p.s, out.lv), cl = (v, a, z) => Math.max(a, Math.min(z, r2(+v || 0)));
     return { k: p.k, s: p.s, x: cl(p.x, b[0], b[1]), z: cl(p.z, b[2], b[3]), r: ((Math.round(+p.r || 0) % 8) + 8) % 8, c: ITEM_COLORS.includes(p.c) ? p.c : '' };
@@ -236,18 +330,23 @@ export { COLOR_NAMES, COLORS, WINS };
 /* ---------- 예시 집 (가짜 서버 ?mock=house · 화면 확인용) — 단계마다 더해져요 ---------- */
 const DEMO = {
   1: [['bed', 'main', -1.2, -.95, 0], ['desk', 'main', .85, -1.55, 0], ['lamp', 'main', -.2, -1.7, 0], ['shelf', 'main', 1.0, -1.8, 0], ['frame', 'main', -1.8, .7, 2, 'gold'],
-    ['xtree', 'main', -1.35, 1.35, 0], ['gifts', 'main', -.7, 1.5, 1], ['hsofa', 'main', .5, .55, 0, 'coral'], ['neonheart', 'main', .1, -1.8, 0], ['cocoa', 'main', .6, -1.5, 0], ['balloons', 'main', 1.5, -.5, 0]],
-  2: [['turntable', 'main', 3.1, -1.6, 0], ['monstera', 'main', 3.55, -1.5, 0], ['rgbbar', 'main', 2.4, -1.8, 0], ['arcade', 'main', 2.15, 1.45, 1, 'plum'], ['beanbag', 'main', 1.9, .3, 7, 'lg'], ['pendant', 'main', 2.2, -.5, 0, 'gold']],
-  3: [['bed', 'loft', 0, -1.25, 2, 'lilac'], ['starlights', 'loft', 1.6, -1.8, 0], ['bunny', 'loft', 1.3, -1.4, 7, 'cream'], ['ribbon', 'loft', 0, -1.0, 0, 'peach'], ['cloudlamp', 'loft', -1.0, -.9, 0], ['retrotv', 'loft', 2.6, -1.5, 0]],
-  4: [['bed', 'bed', -1.0, 3.5, 2, 'blue'], ['canopy', 'bed', -1.0, 3.5, 2, 'peach'], ['bookshelf', 'bed', 1.2, 2.4, 0], ['rattan', 'bed', 1.6, 3.9, 5], ['hmirror', 'bed', -1.8, 4.6, 2, 'gold'], ['ctable', 'bed', .6, 4.2, 0], ['candlewarm', 'bed', .6, 4.2, 0]],
-  5: [['hammock', 'bal', 5.08, -.95, 2, 'coral'], ['grassmat', 'bal', 4.8, -.95, 2], ['sunflower', 'bal', 4.45, -1.7, 0], ['wcan', 'bal', 4.42, -1.05, 3, 'lg'], ['olive', 'bal', 5.05, 1.6, 0], ['glights', 'bal', 4.95, .6, 0]]
+    ['xtree', 'main', -1.35, 1.35, 0], ['gifts', 'main', -.7, 1.5, 1], ['hsofa', 'main', .5, .55, 0, 'coral'], ['neonheart', 'main', .1, -1.8, 0], ['cocoa', 'main', .6, -1.5, 0], ['balloons', 'main', 1.5, -.5, 0],
+    ['petcat', 'main', .9, 2.25, 7, 'peach'], ['yarnball', 'main', 1.45, 2.5, 0, 'coral'], ['wclock', 'main', 2.2, -1.8, 0], ['armchair', 'main', 2.3, 2.0, 5, 'green']],
+  2: [['turntable', 'main', 3.1, -1.6, 0], ['monstera', 'main', 3.55, -1.5, 0], ['rgbbar', 'main', 2.4, -1.8, 0], ['arcade', 'main', 2.15, 1.45, 1, 'plum'], ['beanbag', 'main', 1.9, .3, 7, 'lg'], ['pendant', 'main', 2.2, -.5, 0, 'gold'],
+    ['fridge', 'main', 5.0, -1.62, 0, 'blue'], ['ksink', 'main', 4.05, -1.62, 0], ['mwave', 'main', 4.3, -1.6, 0], ['dtable', 'main', 4.4, .7, 0, 'coral'], ['dchair', 'main', 4.4, 1.4, 4, 'peach'], ['dchair', 'main', 4.4, 0, 0, 'peach']],
+  3: [['bed', 'loft', 0, -1.25, 2, 'lilac'], ['starlights', 'loft', 1.6, -1.8, 0], ['bunny', 'loft', 1.3, -1.4, 7, 'cream'], ['ribbon', 'loft', 0, -1.0, 0, 'peach'], ['cloudlamp', 'loft', -1.0, -.9, 0], ['retrotv', 'loft', 2.6, -1.5, 0],
+    ['chandelier', 'main', 1.4, 1.0, 0], ['dogbed', 'main', -1.3, 2.35, 0, 'coral'], ['petdog', 'main', -1.3, 2.35, 1, 'cream']],
+  4: [['bed', 'bed', -1.0, 3.5, 2, 'blue'], ['canopy', 'bed', -1.0, 3.5, 2, 'peach'], ['bookshelf', 'bed', 1.2, 2.4, 0], ['rattan', 'bed', 1.6, 3.9, 5], ['hmirror', 'bed', -1.8, 4.6, 2, 'gold'], ['ctable', 'bed', .6, 4.2, 0], ['candlewarm', 'bed', .6, 4.2, 0],
+    ['tub', 'bed', 4.4, 4.75, 0, 'cream'], ['basin', 'bed', 5.0, 2.55, 6], ['bmat', 'bed', 4.3, 3.7, 0, 'blue'], ['laundry', 'bed', 5.0, 3.35, 6]],
+  5: [['hammock', 'bal', 5.08, -.95, 2, 'coral'], ['grassmat', 'bal', 4.8, -.95, 2], ['sunflower', 'bal', 4.45, -1.7, 0], ['wcan', 'bal', 4.42, -1.05, 3, 'lg'], ['olive', 'bal', 5.05, 1.6, 0], ['glights', 'bal', 4.95, .6, 0],
+    ['campfire', 'bal', 4.8, 2.35, 0], ['campchair', 'bal', 4.5, 1.75, 3, 'green'], ['stump', 'bal', 5.15, 2.55, 0], ['lantern', 'bal', 4.45, 2.55, 0]]
 };
 const THEME = { lovely: { paper: 'heart', wall: 'peach', floor: 'pastel', floorc: 'cream', view: 'blossom' }, xmas: { paper: 'snow', wall: 'cream', floor: 'herring', floorc: 'brown', view: 'snow' } };
 export function demoHouse(lv = MAX_LV, theme = 'xmas'){
   const t = THEME[theme] || THEME.xmas, items = [];
   for (let l = 1; l <= lv; l++) (DEMO[l] || []).forEach(([k, sp, x, z, r, c = '']) => items.push({ k, s: sp, x, z, r, c }));
-  return tidyRoom2({ v: 2, lv, paper: t.paper, wall: t.wall, floor: t.floor, floorc: t.floorc, paper2: 'stripe', wall2: 'lilac', floor2: 'carpet', floorc2: 'cream',
-    rug: lv >= 2 ? 'heart' : 'round', rugc: 'gold', bed: 'plum', curtain: 'coral', fairy: true, fairyc: 'mix', lamp: 'warm', win: 'star', winc: 'gold', view: t.view, items });
+  return tidyRoom2(upRoom2({ v: 2, lv, paper: t.paper, wall: t.wall, floor: t.floor, floorc: t.floorc, paper2: 'stripe', wall2: 'lilac', floor2: 'carpet', floorc2: 'cream',
+    rug: lv >= 2 ? 'heart' : 'round', rugc: 'gold', bed: 'plum', curtain: 'coral', fairy: true, fairyc: 'mix', lamp: 'warm', win: 'star', winc: 'gold', view: t.view, items }));   // DEMO 좌표는 예전 치수 → upRoom2 로 옮겨요
 }
 // 예시 집을 다 꾸밀 수 있는 가방 (?mock=rich · house)
 export const DEMO_BAG = (() => {

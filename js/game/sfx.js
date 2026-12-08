@@ -40,6 +40,12 @@ const SOUNDS = {
   coin(){ tone(988, 988, .08, { vol: .24 }); tone(1319, 1319, .34, { vol: .26, at: .07 }); tone(2637, 2637, .2, { vol: .05, at: .07 }); },
   reel(){ tone(520, 380, .05, { type: 'square', vol: .07 }); },
   jackpot(){ [784, 988, 1175, 1568, 1976].forEach((f, k) => tone(f, f, .28, { type: 'triangle', vol: .26, at: k * .08 })); tone(1568, 1568, .7, { vol: .18, at: .42 }); },
+  piano(){ [523, 659, 784, 1046, 784].forEach((f, k) => tone(f, f, .55, { type: 'triangle', vol: .2, at: k * .15 })); },
+  drum(){ tone(150, 48, .28, { vol: .5 }); tone(2400, 900, .06, { type: 'square', vol: .04, at: .2 }); tone(150, 48, .2, { vol: .38, at: .38 }); },
+  woof(){ tone(430, 250, .12, { type: 'sawtooth', vol: .1 }); tone(410, 240, .14, { type: 'sawtooth', vol: .1, at: .2 }); },
+  tune(){ [659, 784, 880, 784, 659, 523].forEach((f, k) => tone(f, f, .24, { type: 'triangle', vol: .16, at: k * .14 })); },
+  bubble(){ [900, 1250, 1600].forEach((f, k) => tone(f, f * 1.35, .08, { vol: .12, at: k * .08 })); },
+  sit(){ tone(300, 200, .12, { type: 'triangle', vol: .2 }); },
   meow(){ tone(620, 900, .12, { type: 'triangle', vol: .2 }); tone(900, 520, .22, { type: 'triangle', vol: .2, at: .11 }); }
 };
 

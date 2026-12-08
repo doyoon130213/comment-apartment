@@ -8,7 +8,7 @@
    · 글자 입력 없음 (고르기만) · 색은 팔레트 안에서만 · 저작권 캐릭터 없음 */
 import * as THREE from 'three';
 import { C } from '../world/palette.js';
-import { ITEMS, OLD_PROPS, OLD_GROUPS, itemInfo, HOUSE, MAX_LV, houseOf, SPACES, spaceBox, BASE_MAX, PAPERS2, FLOORS2, RUGS2, VIEWS, surfKey, shopInfo, ITEM_COLORS, tidyRoom2, sameRoom2, checkRoom2, missing, decoCount, COLOR_NAMES, COLORS, WINS } from '../room-items.js';
+import { ITEMS, OLD_PROPS, OLD_GROUPS, itemInfo, HOUSE, MAX_LV, houseOf, SPACES, spaceBox, BASE_MAX, PAPERS2, FLOORS2, RUGS2, VIEWS, surfKey, shopInfo, ITEM_COLORS, tidyRoom2, sameRoom2, checkRoom2, upRoom2, missing, decoCount, COLOR_NAMES, COLORS, WINS } from '../room-items.js';
 import { fmtCoin } from '../coin-rules.js';
 import { footOf, floorAt } from './house.js';
 import { $, esc, toast, showSheet, closeSheet, store } from './ui.js';
@@ -16,7 +16,7 @@ import { sfx } from './sfx.js';
 
 const clone = o => JSON.parse(JSON.stringify(o));
 const r2 = v => Math.round(v * 100) / 100;
-const CATS = [['mine', '🎒', '내 가방'], ['base', '🛋️', '기본 가구'], ['xmas', '🎄', '겨울'], ['lovely', '🎀', '러블리'], ['cafe', '☕', '카페'], ['gamer', '🎮', '게이머'], ['garden', '🌿', '정원'], ['prop', '🧸', '예전 소품']];
+const CATS = [['mine', '🎒', '내 가방'], ['base', '🛋️', '기본 가구'], ['xmas', '🎄', '겨울'], ['lovely', '🎀', '러블리'], ['cafe', '☕', '카페'], ['gamer', '🎮', '게이머'], ['garden', '🌿', '정원'], ['kitchen', '🍳', '주방'], ['bath', '🛁', '욕실'], ['music', '🎵', '음악'], ['pet', '🐾', '반려동물'], ['retro', '🕰️', '앤티크'], ['camp', '🏕️', '캠핑'], ['prop', '🧸', '예전 소품']];
 const TABS = [['items', '🧸', '가구'], ['surf', '🧱', '벽·바닥'], ['light', '🪟', '창·빛'], ['house', '🏠', '집']];
 const MODEL_KEY = 'model.house';
 const SURF_LIST = { paper: PAPERS2, floor: FLOORS2, rug: RUGS2, view: VIEWS };
@@ -461,6 +461,7 @@ export function createDecor2({ net, coins, hooks }){
   // r: 주민 (모델하우스는 MODEL_R) · saved: 저장된 방 (v2 · v1 · null)
   function enter(r, { model = false, saved = null } = {}){
     let draft;
+    if (saved && saved.v === 2 && checkRoom2(saved)) saved = upRoom2(saved);   // 예전 치수 방 → 넓힌 집 좌표
     if (saved && saved.v === 2 && checkRoom2(saved)) draft = clone(saved);
     else draft = hooks.toHouse(r, saved && saved.v !== 2 ? saved : null);
     let grew = false;
@@ -475,7 +476,7 @@ export function createDecor2({ net, coins, hooks }){
     toast(grew ? '🏡 넓힌 집으로 꾸며요 · 💾 저장하면 모두에게 보여요' : model ? '🧪 모델하우스 · 🎒 가방 아이템으로 미리 꾸며 봐요' : '가구를 눌러 고르고 · 끌어서 옮겨요 · 다 되면 💾 저장', 2800);
   }
   // 🧪 모델하우스 (이 휴대폰에 저장된 것 · 없으면 처음 집)
-  function modelDraft(r){ const d = store.get(MODEL_KEY, null); return d && checkRoom2(d) ? d : hooks.toHouse(r, null); }
+  function modelDraft(r){ const d = store.get(MODEL_KEY, null); return d && checkRoom2(d) ? upRoom2(d) : hooks.toHouse(r, null); }
 
   return {
     active, enter, click, tap, cancel, save, render, modelDraft,

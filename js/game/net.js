@@ -189,7 +189,7 @@ function createReal(url, anonKey, { demoOn, emailDomain }){
       return () => { stop = true; if (ch && client) client.removeChannel(ch); };
     },
     /* ---------- 🎨 꾸민 방 ---------- */
-    async room(h){ const d = await select(c => c.from('rooms').select('data').eq('handle', hNorm(h)).maybeSingle()); return d && checkAny(d.data) ? d.data : null; },
+    async room(h){ const d = await select(c => c.from('rooms').select('data').eq('handle', hNorm(h)).maybeSingle()); return d ? checkAny(d.data) : null; },
     saveRoom: (h, data) => rpc('save_room', { p_handle: hNorm(h), p_data: data }, W()),
     /* ---------- 🪙 코인 · 🛍️ 상점 · 🏠 집 넓히기 · 🏆 랭킹 (003_coins.sql) ---------- */
     // { ok, coins, total, today, cap, attend{ done, streak, next }, bag, house{ handle, lv } } · 003 이 없으면 err 'missing'
@@ -602,7 +602,7 @@ function createMock({ qs, residents }){
     if (houseFlag && mine && !houses[mine]) { houses[mine] = houseFlag; S.rooms.set(mine, demoHouse(houseFlag)); }
     const nb = FAKE.find(f => f.handle);
     if (nb && !houses[nb.handle]) { houses[nb.handle] = 3; S.rooms.set(nb.handle, demoHouse(3, 'lovely')); }
-    SS.get('rooms', []).forEach(([h, d]) => { if (checkAny(d)) S.rooms.set(h, d); });
+    SS.get('rooms', []).forEach(([h, d]) => { const c = checkAny(d); if (c) S.rooms.set(h, c); });
     SS.set('houses', houses);
   }
   const listeners = new Set();

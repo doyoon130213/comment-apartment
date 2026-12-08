@@ -759,13 +759,16 @@ section('🛍️ 상점(가방) · 🏠 집 넓히기 · 🎨 꾸민 집 v2');
     R2(2, [it('bed', 'main', 0, 0), it('bed', 'main', 1, 0), it('bed', 'main', 1, 1)]), R2(2, [it('bed', 'main', 0, 0), it('bed', 'main', 1, 0), it('bed', 'main', 1, 1), it('bed', 'main', 2, 1)]), R2(2, [it('xtree', 'main', 0, 0, 8)]), R2(2, [it('xtree', 'main', 0, 0, 1.5)]),
     R2(2, [it('xtree', 'main', 0, 0, 0, 'pink')]), R2(2, [{ k: 'xtree', s: 'main', x: 0, z: 0, r: 0 }]), R2(2, [it('dino', 'main', 0, 0)]), R2(2, ['xtree']),
     R2(1, Array.from({ length: HOUSE[0].max }, (_, i) => it('gifts', 'main', -1.5 + i * .4, 0))), R2(1, Array.from({ length: HOUSE[0].max + 1 }, (_, i) => it('gifts', 'main', -1.5 + i * .35, 0))),
-    R2(5, [it('xtree', 'bed', 0, 3)]), R2(4, [it('xtree', 'bal', 4.8, 0)])];
+    R2(5, [it('xtree', 'bed', 0, 3)]), R2(4, [it('xtree', 'bal', 4.8, 0)]),
+    // 넓힌 집 (g 2): 새 자리는 g 2 방에서만 · 예전 자리(침실 z 2.5)는 g 2 방에선 안 돼요
+    R2(5, [it('hammock', 'bal', 7.0, 2.5), it('tub', 'bed', 5.0, 6.2), it('fridge', 'main', 5.2, 2.7)], { g: 2 }), R2(5, [it('hammock', 'bal', 7.0, 0)]),
+    R2(4, [it('xtree', 'bed', 0, 2.5)], { g: 2 }), R2(2, [], { g: 3 }), R2(2, [it('xtree', 'main', 5.4, 0)], { g: 2 }), R2(1, [it('petcat', 'main', 2.7, 2.7)], { g: 2 })];
   let same = 0;
   cases.forEach((c, i) => {
     const sql = one(`select public.room_ok2(${J(c)})::text`) === true, js = !!checkRoom2(c);
     if (sql === js) same++; else ok(false, '검사 다름 #' + i, { sql, js, c: JSON.stringify(c).slice(0, 160) });
   });
-  ok(same === cases.length && !!checkRoom2(cases[0]) && !checkRoom2(cases[3]) && !!checkRoom2(cases[12]) && !checkRoom2(cases[13]) && !checkRoom2(cases[21]), `방 모양 검사 ${cases.length}가지 모두 같은 결과 (브라우저 = 서버)`);
+  ok(same === cases.length && !!checkRoom2(cases[0]) && !checkRoom2(cases[3]) && !!checkRoom2(cases[12]) && !checkRoom2(cases[13]) && !checkRoom2(cases[21]) && !!checkRoom2(cases[24]) && !checkRoom2(cases[25]) && !checkRoom2(cases[26]) && !checkRoom2(cases[27]) && !checkRoom2(cases[28]) && !!checkRoom2(cases[29]), `방 모양 검사 ${cases.length}가지 모두 같은 결과 (브라우저 = 서버)`);
   unslow();
   ok(saveHouse(K.E, 'bob_2', base).ok, '✅ 주인 → 꾸민 집 v2 저장 (산 트리 + 공짜 소품·기본 가구)');
   ok(one("select data->>'v' from public.rooms where handle = 'bob_2'") == 2, '→ rooms 에 v2 로');

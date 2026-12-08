@@ -14,7 +14,7 @@ import { ROOM_KEYS, ROOM_ENUMS, PROP_IDS, MAX_PROPS, SPAN, ROOM_V } from '../js/
 import { ACCOUNT, ANIMAL_IDS, AVATAR_COLORS, REPORT_REASONS, NICK_WORDS, NICK_BAD } from '../js/account-rules.js';
 import { COIN } from '../js/coin-rules.js';
 import { ECON } from '../js/econ-rules.js';
-import { SHOP, HOUSE, MAX_LV, SPACE_IDS, spaceBox, ROOM2_KEYS, ROOM2_ENUMS, ROOM2_V, ROOM2_MAXLEN, ITEM_IDS, ITEM_COLORS, BASE_IDS, BASE_MAX } from '../js/room-items.js';
+import { SHOP, HOUSE, MAX_LV, SPACE_IDS, spaceBox, spaceBox1, ROOM2_KEYS, ROOM2_KEYS1, ROOM2_G, ROOM2_ENUMS, ROOM2_V, ROOM2_MAXLEN, ITEM_IDS, ITEM_COLORS, BASE_IDS, BASE_MAX } from '../js/room-items.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const q = s => "'" + String(s).replace(/'/g, "''") + "'";
@@ -186,25 +186,32 @@ $f$;`;
 
 /* ---------- 7) 꾸민 집 v2 모양 검사 ---------- */
 function room2Block(){
-  const keys = [...ROOM2_KEYS].sort().join(',');
+  const keys = [...ROOM2_KEYS].sort().join(','), keys1 = [...ROOM2_KEYS1].sort().join(',');
   const enums = Object.entries(ROOM2_ENUMS).map(([k, list]) =>
     `  if jsonb_typeof(j->${q(k)}) is distinct from 'string' or not ((j->>${q(k)}) = any (${arr(list)})) then return false; end if;`).join('\n');
-  const boxes = [];
-  for (const s of SPACE_IDS) for (let lv = 1; lv <= MAX_LV; lv++) { const b = spaceBox(s, lv); if (b) boxes.push(`    when ${q(s)} = s and lv = ${lv} then array[${b.join(', ')}]::numeric[]`); }
-  return `-- 아이템 자리 범위 [x0, x1, z0, z1] (js/room-items.js spaceBox · 그 단계에 없는 공간 = null)
+  const boxesOf = fn => { const out = []; for (const s of SPACE_IDS) for (let lv = 1; lv <= MAX_LV; lv++) { const b = fn(s, lv); if (b) out.push(`    when ${q(s)} = s and lv = ${lv} then array[${b.join(', ')}]::numeric[]`); } return out.join('\n'); };
+  return `-- 아이템 자리 범위 [x0, x1, z0, z1] (js/room-items.js spaceBox · 넓힌 집 g ${ROOM2_G} · 그 단계에 없는 공간 = null)
 create or replace function public.space_box(s text, lv int) returns numeric[] language sql immutable as $f$
   select case
-${boxes.join('\n')}
+${boxesOf(spaceBox)}
+    else null end
+$f$;
+-- 예전 치수 (g 없는 방 · js/room-items.js spaceBox1 · 저장해 둔 예전 방도 그대로 맞아요)
+create or replace function public.space_box1(s text, lv int) returns numeric[] language sql immutable as $f$
+  select case
+${boxesOf(spaceBox1)}
     else null end
 $f$;
 -- 꾸민 집 v2 JSON 모양 검사 (js/room-items.js checkRoom2 와 같아요)
 create or replace function public.room_ok2(j jsonb) returns boolean language plpgsql immutable set search_path = public, pg_temp as $f$
-declare p jsonb; ks text; lv int; deco int := 0; bx numeric[]; base jsonb := '{}'::jsonb; k text; n int; x numeric; z numeric; r numeric;
+declare p jsonb; ks text; lv int; deco int := 0; bx numeric[]; base jsonb := '{}'::jsonb; k text; n int; x numeric; z numeric; r numeric; g2 boolean;
 begin
   if j is null or jsonb_typeof(j) is distinct from 'object' then return false; end if;
   if octet_length(j::text) > ${ROOM2_MAXLEN + 3000} then return false; end if;
   select string_agg(t, ',' order by t collate "C") into ks from jsonb_object_keys(j) t;
-  if ks is distinct from ${q(keys)} then return false; end if;
+  g2 := j ? 'g';
+  if ks is distinct from (case when g2 then ${q(keys)} else ${q(keys1)} end) then return false; end if;
+  if g2 and (j->'g') is distinct from '${ROOM2_G}'::jsonb then return false; end if;
   if (j->'v') is distinct from '${ROOM2_V}'::jsonb then return false; end if;
   if jsonb_typeof(j->'lv') is distinct from 'number' or (j->>'lv')::numeric not in (${HOUSE.map(h => h.lv).join(', ')}) then return false; end if;
   lv := (j->>'lv')::numeric::int;
@@ -221,7 +228,7 @@ ${enums}
     if not (k = any (${arr(ITEM_IDS)})) then return false; end if;
     if not ((p->>'c') = '' or (p->>'c') = any (${arr(ITEM_COLORS)})) then return false; end if;
     if r <> trunc(r) or r < 0 or r > 7 then return false; end if;
-    bx := public.space_box(p->>'s', lv);
+    bx := case when g2 then public.space_box(p->>'s', lv) else public.space_box1(p->>'s', lv) end;
     if bx is null or x < bx[1] or x > bx[2] or z < bx[3] or z > bx[4] then return false; end if;
     if k = any (${arr(BASE_IDS)}) then
       n := coalesce((base->>k)::int, 0) + 1;

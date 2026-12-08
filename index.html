@@ -711,6 +711,8 @@ body.decor #rmLive,body.look #rmLive{display:none!important}
 
 /* 👥 방에 놀러 온 사람 이름표 (js/game/house.js) */
 .ptags{position:fixed;inset:0;pointer-events:none;z-index:6}
+.povbtn{position:fixed;left:16px;bottom:calc(var(--menuH) + 186px);z-index:12;min-height:44px;padding:0 14px;border-radius:999px;border:1.5px solid rgba(255,227,166,.6);background:rgba(20,26,64,.82);color:#ffe3a6;font:900 13px/1 Pretendard,sans-serif;box-shadow:0 6px 16px rgba(20,26,64,.45)}
+body.decor .povbtn,body:not([data-mode=room]) .povbtn{display:none!important}
 .ptag{position:absolute;left:0;top:0;pointer-events:auto;display:inline-flex;align-items:center;gap:3px;min-height:30px;padding:0 10px;border-radius:999px;border:1.5px solid rgba(255,227,166,.55);background:rgba(20,26,64,.82);font-size:12.5px;font-weight:900;color:#fff;white-space:nowrap;box-shadow:0 4px 12px rgba(20,26,64,.45)}
 .ptag i{font-style:normal;font-size:.85em}
 body.decor .ptags{display:none}
@@ -947,17 +949,18 @@ body.bld #lookHint{display:block}
   "./js/game/cats.js": "./js/game/cats.js?v=725b94ff",
   "./js/game/coins.js": "./js/game/coins.js?v=1b04a6ef",
   "./js/game/complex.js": "./js/game/complex.js?v=0dbffd2d",
-  "./js/game/decor2.js": "./js/game/decor2.js?v=5234e1a1",
+  "./js/game/decor2.js": "./js/game/decor2.js?v=14b3b0bf",
   "./js/game/econ.js": "./js/game/econ.js?v=75cfa9b6",
-  "./js/game/house.js": "./js/game/house.js?v=3b5ef95e",
-  "./js/game/interior.js": "./js/game/interior.js?v=3562dbd5",
-  "./js/game/items3d.js": "./js/game/items3d.js?v=acb1ec69",
+  "./js/game/house.js": "./js/game/house.js?v=d13f4327",
+  "./js/game/interior.js": "./js/game/interior.js?v=5e8767e5",
+  "./js/game/items3d.js": "./js/game/items3d.js?v=c217b380",
+  "./js/game/items3d2.js": "./js/game/items3d2.js?v=6517d9ca",
   "./js/game/lobby.js": "./js/game/lobby.js?v=942af127",
-  "./js/game/main.js": "./js/game/main.js?v=dbd73d5b",
+  "./js/game/main.js": "./js/game/main.js?v=475e2303",
   "./js/game/minigame.js": "./js/game/minigame.js?v=694b5b3d",
   "./js/game/minimap.js": "./js/game/minimap.js?v=d676b55c",
   "./js/game/myroom.js": "./js/game/myroom.js?v=60026a64",
-  "./js/game/net.js": "./js/game/net.js?v=cb2e1a3c",
+  "./js/game/net.js": "./js/game/net.js?v=94c3fc1c",
   "./js/game/office.js": "./js/game/office.js?v=6fb2e0c1",
   "./js/game/online.js": "./js/game/online.js?v=ba308170",
   "./js/game/parcel.js": "./js/game/parcel.js?v=200556eb",
@@ -965,9 +968,9 @@ body.bld #lookHint{display:block}
   "./js/game/post.js": "./js/game/post.js?v=76a10726",
   "./js/game/recycle.js": "./js/game/recycle.js?v=3bc71634",
   "./js/game/save.js": "./js/game/save.js?v=905ee215",
-  "./js/game/sfx.js": "./js/game/sfx.js?v=5bdd9ca5",
+  "./js/game/sfx.js": "./js/game/sfx.js?v=91960095",
   "./js/game/shop.js": "./js/game/shop.js?v=76d6239d",
-  "./js/game/social.js": "./js/game/social.js?v=527d99a1",
+  "./js/game/social.js": "./js/game/social.js?v=ca81d35d",
   "./js/game/stages.js": "./js/game/stages.js?v=ba4701c9",
   "./js/game/street.js": "./js/game/street.js?v=76a5237c",
   "./js/game/surfaces.js": "./js/game/surfaces.js?v=08390fb3",
@@ -975,7 +978,7 @@ body.bld #lookHint{display:block}
   "./js/game/walk.js": "./js/game/walk.js?v=e6eea1e3",
   "./js/game/winview.js": "./js/game/winview.js?v=d2101f2e",
   "./js/reel-props.js": "./js/reel-props.js?v=d719d6b1",
-  "./js/room-items.js": "./js/room-items.js?v=27969db0",
+  "./js/room-items.js": "./js/room-items.js?v=523b1f64",
   "./js/room-style.js": "./js/room-style.js?v=9fb74fa4",
   "./js/save-data.js": "./js/save-data.js?v=1fe09eb0",
   "./js/world/decor.js": "./js/world/decor.js?v=3e2f8b23",
@@ -1132,6 +1135,6 @@ body.bld #lookHint{display:block}
   setTimeout(function(){ if (!(window.GAME && window.GAME.started)) msg(); }, location.protocol === 'file:' ? 0 : 20000);
 })();
 </script>
-<script type="module" src="js/game/main.js?v=dbd73d5b"></script>
+<script type="module" src="js/game/main.js?v=475e2303"></script>
 </body>
 </html>

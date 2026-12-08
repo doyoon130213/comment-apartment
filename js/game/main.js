@@ -262,6 +262,7 @@ async function boot(){
 
   /* ---------- 모드: home(첫 화면) · explore(둘러보기) · toRoom(창문으로 가는 중) · room(방 보기) · game(미니게임) ---------- */
   let roomList = [], peopleSet = null, bldList = [];   // 지금 방에 놀러 온 사람 (online.js → 집 무대)
+  let myAva = null;   // 내 캐릭터 (계정 로그인 · 집 안 3인칭 걷기)
   let mode = 'loading', roomPrev = null, roomR = null, hinted = false, social = null, cloud = null, account = null, online = null, coins = null, econ = null;
   // 실내 위 줄의 🔈 (게임의 소리 버튼과 같은 소리 설정)
   function sndIcon(){ const b = $('sndBtn'); if (!b) return; b.textContent = sfx.on ? '🔊' : '🔈'; b.setAttribute('aria-label', sfx.on ? '소리 끄기' : '소리 켜기'); }
@@ -294,7 +295,7 @@ async function boot(){
   /* ---------- 방 보기 ---------- */
   const neighbor = (i, dir) => { const j = i + dir; return j < 0 || j >= N || G.dongOf(j) !== G.dongOf(i) || G.floorOf(j) !== G.floorOf(i) ? null : residents[j]; };
   const roomInfo = r => ({ unit: G.unitName(r.i), first: r.i === 0, day: dayIn(r), prev: neighbor(r.i, -1), next: neighbor(r.i, 1), verified: !!(social && social.tagInfo(r).verified) });
-  const roomOpt = (r, custom = null) => ({ core, unit: r.model ? '🧪 모델하우스' : G.unitName(r.i), dayNo, first: r.i === 0 && !r.model, custom, onPerson: p => { if (online && p && p.k) online.openProfile(p.k); } });
+  const roomOpt = (r, custom = null) => ({ core, unit: r.model ? '🧪 모델하우스' : G.unitName(r.i), dayNo, first: r.i === 0 && !r.model, custom, me: () => myAva, onPerson: p => { if (online && p && p.k) online.openProfile(p.k); } });
   // 🧪 모델하우스 (✅ 인증 전 계정 · 이 휴대폰에만 저장 · 단지 창문과는 상관없어요)
   const MODEL_R = { key: '__model', id: '모델하우스', i: -1, model: true, jobList: [], hobList: [], jobL: '', hobL: '' };
   // 꾸민 방이 v2(집 꾸미기 · 1~5단계)면 집 무대 (js/game/house.js) · 아니면 예전 방 그대로 (릴스와 같은 방)
@@ -1154,6 +1155,7 @@ async function boot(){
     // 내 상태(my_status)를 받으면 셋에게 같이 나눠 줘요: 주민 기능 · 👤 계정 · 🟢 온라인 표시
     const statusAll = st => {
       if (!st || st.offline) return;
+      myAva = st.account && st.account.animal ? { animal: st.account.animal, color: st.account.color } : null;
       social.setStatus(st); account.setStatus(st); online.setStatus(st); document.body.classList.toggle('acct', st.v === 2);
       ofDecorBtn();
       coins.refresh().then(() => { social.coinChanged(); return econ.refresh(); }).catch(() => {});   // 🪙 로그인·로그아웃·인증이 바뀌면 지갑도 새로

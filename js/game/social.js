@@ -216,7 +216,7 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, coins = nu
   function customFor(r, ms = 1500){
     if (!r || realDemo) return Promise.resolve(null);
     if (rooms.has(r.key)) return Promise.resolve(rooms.get(r.key));
-    const p = net.room(r.key).then(d => { const c = d && checkAny(d) ? d : null; rooms.set(r.key, c); return c; }).catch(() => null);   // v1 = 예전 방 · v2 = 집 (js/room-items.js)
+    const p = net.room(r.key).then(d => { const c = d ? checkAny(d) : null; rooms.set(r.key, c); return c; }).catch(() => null);   // v1 = 예전 방 · v2 = 집 (js/room-items.js)
     return Promise.race([p, new Promise(res => setTimeout(() => res(null), ms))]);
   }
 
