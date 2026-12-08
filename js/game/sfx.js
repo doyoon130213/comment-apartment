@@ -28,6 +28,16 @@ function tone(f0, f1, dur, { type = 'sine', vol = .5, at = 0, attack = .005 } = 
   o.start(t0); o.stop(t0 + dur + .02);
 }
 
+// 쉬익 소리 (드럼 심벌·스네어) — 흰 잡음을 높은 소리만 남겨요
+let noiseBuf = null;
+function noise(dur, vol, hp){
+  if (!noiseBuf) { noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  const t0 = ac.currentTime, src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  src.buffer = noiseBuf; f.type = 'highpass'; f.frequency.value = hp;
+  g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  src.connect(f); f.connect(g); g.connect(master); src.start(t0); src.stop(t0 + dur + .02);
+}
+
 const SOUNDS = {
   pop(){ tone(720, 180, .09, { vol: .55 }); },
   ding(){ tone(1318, 1318, .42, { vol: .32 }); tone(1975, 1975, .3, { vol: .14, at: .01 }); },
@@ -46,6 +56,16 @@ const SOUNDS = {
   tune(){ [659, 784, 880, 784, 659, 523].forEach((f, k) => tone(f, f, .24, { type: 'triangle', vol: .16, at: k * .14 })); },
   bubble(){ [900, 1250, 1600].forEach((f, k) => tone(f, f * 1.35, .08, { vol: .12, at: k * .08 })); },
   sit(){ tone(300, 200, .12, { type: 'triangle', vol: .2 }); },
+  // 🧸 아이템 개성 소리 (js/game/persona.js)
+  boing(){ tone(220, 660, .16, { type: 'triangle', vol: .26 }); tone(660, 330, .14, { type: 'triangle', vol: .14, at: .14 }); },
+  swoosh(){ noise(.28, .12, 1200); tone(500, 900, .2, { vol: .06 }); },
+  sparkle(){ [1568, 2093, 2637, 3136].forEach((f, k) => tone(f, f, .18, { vol: .08, at: k * .06 })); },
+  rustle(){ noise(.18, .09, 3500); noise(.14, .07, 4200); },
+  thud(){ tone(120, 60, .18, { vol: .5 }); },
+  squeak(){ tone(1400, 1900, .08, { type: 'square', vol: .06 }); tone(1900, 1300, .12, { type: 'square', vol: .06, at: .08 }); },
+  crackle(){ for (let k = 0; k < 5; k++) setTimeout(() => { try { noise(.04, .12, 2500); } catch (e) { /* */ } }, k * 70 + Math.random() * 40); },
+  splash(){ noise(.3, .14, 900); [700, 1000].forEach((f, k) => tone(f, f * 1.5, .07, { vol: .08, at: .05 + k * .07 })); },
+  zap(){ tone(180, 1200, .12, { type: 'sawtooth', vol: .06 }); tone(1200, 400, .18, { type: 'square', vol: .04, at: .1 }); },
   meow(){ tone(620, 900, .12, { type: 'triangle', vol: .2 }); tone(900, 520, .22, { type: 'triangle', vol: .2, at: .11 }); }
 };
 
@@ -57,6 +77,21 @@ export const sfx = {
     if (on && !ensure()) on = false;
     if (on) SOUNDS.pop();
     return on;
+  },
+  // 🎹 악기 화면에서: 소리가 꺼져 있으면 켜요 (건반을 누른 순간이라 아이폰·인스타 앱에서도 나와요) · 켜졌으면 true
+  wake(){ if (!on) { on = ensure(); } else ensure(); return on; },
+  // 🎹 피아노 한 음 (f = 주파수) · 🥁 드럼 (kick · snare · hat · crash · tom)
+  note(f, inst = 'piano'){
+    if (!on || !ac) return;
+    try {
+      if (ac.state === 'suspended') ac.resume().catch(() => {});
+      if (inst === 'piano') { tone(f, f, 1.7, { type: 'triangle', vol: .3, attack: .004 }); tone(f * 2, f * 2, .9, { vol: .07, attack: .004 }); tone(f * 3, f * 3, .35, { vol: .03, attack: .003 }); }
+      else if (inst === 'kick') { tone(160, 42, .32, { vol: .6 }); }
+      else if (inst === 'snare') { tone(260, 180, .12, { type: 'triangle', vol: .25 }); noise(.16, .22, 1800); }
+      else if (inst === 'hat') { noise(.05, .12, 7000); }
+      else if (inst === 'crash') { noise(.9, .16, 5000); }
+      else if (inst === 'tom') { tone(f || 220, (f || 220) * .6, .28, { vol: .45 }); }
+    } catch (e) { /* */ }
   },
   play(name){
     if (!on || !ac || !SOUNDS[name]) return;

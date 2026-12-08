@@ -359,7 +359,7 @@ export function buildShopSet(opt = {}){
     look: { pos: V(2.1, 1.62, 1.35), yaw: -161 * deg, pitch: -8 * deg, fov: 74 },
     lookFrom: { pos: V(2.02, 1.82, 2.4), yaw: -177 * deg, pitch: -11 * deg, fov: 62 },   // 문턱에서 한 발 들어서요
     onShow(st){ if (st === 'toLook') { enclK = 1; place(1); } },
-    az: Math.PI / 4, el: 34 * deg, fov: 30, azRange: 40 * deg, elMin: 12 * deg, elMax: 62 * deg, zoomIn: .42, zoomOut: 1.25, zoom: 1, introAz: -28 * deg,
+    az: Math.PI / 4, el: 34 * deg, fov: 30, azRange: 60 * deg, elMin: 8 * deg, elMax: 74 * deg, zoomIn: .42, zoomOut: 1.25, zoom: 1, introAz: -28 * deg,
     bloom: { strength: .45, radius: .55, threshold: .92 },
     hotspots,
     tick(now, dt, cam, Sg){

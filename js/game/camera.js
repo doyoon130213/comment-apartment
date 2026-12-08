@@ -1,5 +1,5 @@
 /* 📷 게임 카메라 — 릴스처럼 위에서 비스듬히 내려다보는 미니어처 시점 (정사영, 방향 1 : 0.8 : 1)
-   휴대폰: 한 손가락 = 지도처럼 이동, 두 손가락 벌리기 = 확대·축소, 두 손가락 돌리기 = 회전
+   휴대폰: 한 손가락 = 지도처럼 이동, 두 손가락 벌리기 = 확대·축소, 두 손가락 돌리기·같이 끌기 = 회전·기울이기
    PC: 드래그 = 이동, 휠 = 확대, 오른쪽 드래그 = 회전 (three.js MapControls)
    카메라 상태 = { T: 화면 한가운데 점, H: 화면 세로 절반 길이(m), az: 도는 방향, phi: 내려다보는 각도 } */
 import * as THREE from 'three';
@@ -22,11 +22,11 @@ export function createRig(canvas){
   const controls = new MapControls(cam, canvas);
   controls.screenSpacePanning = true;   // 화면 기준으로 끌어요 (아래에서 높이를 다시 맞춰요)
   controls.zoomToCursor = true;         // 손가락·마우스가 있는 곳을 향해 확대
-  controls.enableDamping = true; controls.dampingFactor = .14;
-  controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN };   // 두 손가락 돌리기는 아래에서 직접
+  controls.enableDamping = true; controls.dampingFactor = .1;   // 조금 더 미끄러지듯 (2026-12-08)
+  controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };   // 두 손가락: 벌리기 = 확대 · 같이 끌기 = 돌리기·기울이기 · 비틀기 = 회전(아래에서 직접) (2026-12-08)
   controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
-  controls.minPolarAngle = PHI0 - .3; controls.maxPolarAngle = PHI0 + .12;   // 살짝만 기울일 수 있어요 (땅 아래로는 못 가요)
-  controls.rotateSpeed = .6;
+  controls.minPolarAngle = PHI0 - .55; controls.maxPolarAngle = PHI0 + .3;   // 위에서 내려다보기 ~ 낮게 옆에서 보기 (땅 아래로는 못 가요 · 2026-12-08 넓힘)
+  controls.rotateSpeed = .78;
   controls.zoomSpeed = 1.1;
 
   const rig = { cam, controls, w: 1, h: 1, H0: 10, pivotY: 0, bounds: null, mode: 'locked', inset: { top: 0, bottom: 0 } };

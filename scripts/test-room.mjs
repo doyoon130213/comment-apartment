@@ -87,7 +87,16 @@ ok(Object.keys(ROOM_ENUMS).every(k => ROOM_KEYS.includes(k)), '선택지 열쇠 
   ok(RI.upRoom2(up) === up && !RI.checkRoom2({ ...OLD5, items: [{ k: 'hammock', s: 'bal', x: 6.3, z: 0, r: 0, c: '' }] }) && !RI.checkRoom2({ ...up, g: 3 }), '넓힌 좌표는 g 2 방에서만 · 두 번 옮기지 않아요');
   ok(!!RI.checkRoom2({ ...up, items: [{ k: 'xtree', s: 'main', x: 5.2, z: 2.7, r: 0, c: '' }] }) && !RI.checkRoom2({ ...up, items: [{ k: 'xtree', s: 'main', x: 5.5, z: 0, r: 0, c: '' }] }), '넓힌 거실 (x 5.3 · z 2.8 까지)');
   const NEWSETS = ['kitchen', 'bath', 'music', 'pet', 'retro', 'camp'];
-  ok(NEWSETS.every(id => RI.ITEMS.filter(x => x.set === id).length >= 9) && RI.ITEM_SETS.length === 12, '새 세트 6개 (주방·욕실·음악·반려동물·앤티크·캠핑 · 세트마다 9개 이상)');
+  ok(NEWSETS.every(id => RI.ITEMS.filter(x => x.set === id).length >= 9) && RI.ITEM_SETS.length === 17, '새 세트 6개 (주방·욕실·음악·반려동물·앤티크·캠핑 · 세트마다 9개 이상)');
+  const SETS3 = ['study', 'art', 'sport', 'ocean', 'space'];
+  ok(SETS3.every(id => RI.ITEMS.filter(x => x.set === id).length >= 7), '세트 5개 더 (서재·아틀리에·스포츠·바다·우주 · 세트마다 7개 이상)');
+  const dsrc = (await import('node:fs')).readFileSync(new URL('../js/game/decor2.js', import.meta.url), 'utf8');
+  const noTab = RI.ITEM_SETS.map(x => x.id).filter(id => !dsrc.includes("['" + id + "', "));
+  ok(noTab.length === 0, '꾸미기 화면에 세트마다 탭이 있어요 (decor2.js CATS)', noTab);
+  const { PERSONA, lineOf, boldify } = await import('../js/game/persona.js');
+  const noP = RI.ITEMS.filter(x => !PERSONA[x.id]).map(x => x.id);
+  const badP = Object.entries(PERSONA).filter(([, v]) => !(v[0] && v[1].split('|').length >= 2 && v[2] && v[3])).map(([k]) => k);
+  ok(noP.length === 0 && badP.length === 0 && lineOf('upiano', 0) && boldify('*a*') === '<b>a</b>', `아이템마다 개성 (설명 · 말 2줄 이상 · 소리 · 몸짓 · ${Object.keys(PERSONA).length}개)`, [noP, badP]);
   ok(RI.HOUSE.map(h => h.max).join() === '12,22,32,44,56', '집이 넓어진 만큼 아이템도 더 (12 → 56개)');
   for (let lv = 1; lv <= 5; lv++) ok(!!RI.checkRoom2(RI.demoHouse(lv)), '예시 집 ' + lv + '단계도 저장 가능한 모양');
   const pal = [...RI.ITEM_COLORS, ...RI.ROOM2_ENUMS.wall, ...RI.ROOM2_ENUMS.floorc].filter(c => !C[c]);

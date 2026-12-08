@@ -62,7 +62,8 @@ export const spacesAt = lv => SPACES.filter(s => lv >= s.lv);
    글자: t 색 고르기 · a 움직여요 · g 빛나요 · n 벽에 붙여 세워요 · s 위에 작은 것을 올려요(top 높이) · p 지나갈 수 있어요(부딪히지 않아요) */
 const SETS0 = [
   ['base', '🛋️ 기본 가구'], ['xmas', '🎄 겨울·크리스마스'], ['lovely', '🎀 러블리·키치'], ['cafe', '☕ 카페·감성'], ['gamer', '🎮 게이머·덕질'], ['garden', '🌿 식물·정원'],
-  ['kitchen', '🍳 주방'], ['bath', '🛁 욕실'], ['music', '🎵 음악'], ['pet', '🐾 반려동물'], ['retro', '🕰️ 앤티크'], ['camp', '🏕️ 캠핑']
+  ['kitchen', '🍳 주방'], ['bath', '🛁 욕실'], ['music', '🎵 음악'], ['pet', '🐾 반려동물'], ['retro', '🕰️ 앤티크'], ['camp', '🏕️ 캠핑'],
+  ['study', '📚 서재·공부'], ['art', '🎨 아틀리에'], ['sport', '⚽ 스포츠'], ['ocean', '🌊 바다'], ['space', '🌌 우주']
 ];
 export const ITEM_SETS = SETS0.map(([id, name]) => ({ id, name }));
 const I = (id, emoji, name, set, price, place, [w, d, h], fl = '', top = 0) =>
@@ -213,7 +214,54 @@ export const ITEMS = [
   I('logpile', '🪓', '장작 더미', 'camp', 50, 'floor', [.9, .8, .6]),
   I('flagline', '🚩', '깃발 가랜드', 'camp', 20, 'wall', [1.4, .05, .4], 't'),
   I('scope', '🔭', '망원경', 'camp', 90, 'floor', [.5, .5, 1.3]),
-  I('hikepack', '🎒', '등산 가방', 'camp', 30, 'floor', [.4, .3, .6], 't')
+  I('hikepack', '🎒', '등산 가방', 'camp', 30, 'floor', [.4, .3, .6], 't'),
+  // 🎹 그랜드 피아노 (누르면 직접 쳐요)
+  I('gpiano', '🎹', '그랜드 피아노', 'music', 500, 'floor', [1.5, 2.3, 1.3], 'ts', .9),
+  // 📚 서재·공부 (2026-12-08 셋째 묶음)
+  I('chalkbd', '🟩', '칠판', 'study', 40, 'wall', [1.2, .06, .8], 't'),
+  I('readlamp', '📖', '독서 램프', 'study', 45, 'floor', [.4, .4, 1.5], 'tg'),
+  I('bookcart', '📚', '책 카트', 'study', 60, 'floor', [.85, .4, 1.0], 't'),
+  I('bkladder', '🪜', '사다리 책장', 'study', 180, 'floor', [1.0, .6, 1.9], 'tn'),
+  I('studydesk', '✏️', '공부 책상', 'study', 90, 'floor', [1.2, .6, .78], 'ts', .78),
+  I('pencilcup', '🖍️', '연필꽂이', 'study', 10, 'top', [.12, .12, .2], 't'),
+  I('hourglass', '⏳', '모래시계', 'study', 25, 'top', [.14, .14, .26], 'a'),
+  I('certif', '🏅', '상장 액자', 'study', 20, 'wall', [.5, .04, .4], 't'),
+  I('worldmap', '🗺️', '세계 지도', 'study', 35, 'wall', [1.2, .03, .75]),
+  // 🎨 아틀리에
+  I('artease', '🎨', '그림 이젤', 'art', 70, 'floor', [.7, .6, 1.6], 't'),
+  I('paintcan', '🪣', '페인트 통', 'art', 15, 'floor', [.5, .4, .3], 'tp'),
+  I('sculpt', '🗿', '석고상', 'art', 110, 'floor', [.42, .42, 1.3], 't'),
+  I('palwall', '🖌️', '팔레트 장식', 'art', 25, 'wall', [.6, .05, .45], 't'),
+  I('wheel', '🏺', '도자기 물레', 'art', 130, 'floor', [.7, .8, .75], 'at'),
+  I('artrack', '🖼️', '그림 선반', 'art', 80, 'floor', [1.0, .35, 1.1], 't'),
+  I('spotlamp', '🔦', '작업 조명', 'art', 50, 'floor', [.4, .4, 1.6], 'tg'),
+  I('canvases', '🧻', '캔버스 더미', 'art', 30, 'floor', [.8, .35, .7], 'n'),
+  // ⚽ 스포츠
+  I('runmachine', '🏃', '러닝머신', 'sport', 220, 'floor', [.8, 1.6, 1.4], 'at'),
+  I('gymball', '🟣', '짐볼', 'sport', 20, 'floor', [.7, .55, .6], 't'),
+  I('hoop', '🏀', '농구 골대', 'sport', 70, 'wall', [.6, .5, .9], 't'),
+  I('skateboard', '🛹', '스케이트보드', 'sport', 35, 'floor', [.25, .8, .1], 'tp'),
+  I('surfboard', '🏄', '서핑보드', 'sport', 90, 'floor', [.6, .2, 1.8], 'tn'),
+  I('pingpong', '🏓', '탁구대', 'sport', 260, 'floor', [1.6, .9, .9], 'ts', .76),
+  I('trophy', '🏆', '트로피', 'sport', 40, 'top', [.2, .2, .34], 't'),
+  I('yogamat', '🧘', '요가 매트', 'sport', 20, 'floor', [.6, 1.5, .1], 'tp'),
+  // 🌊 바다
+  I('beachchair', '🏖️', '비치 의자', 'ocean', 60, 'floor', [.7, 1.2, .7], 't'),
+  I('parasol', '⛱️', '파라솔', 'ocean', 70, 'floor', [1.3, 1.3, 2.0], 'atp'),
+  I('sandcastle', '🏰', '모래성', 'ocean', 40, 'floor', [.6, .6, .65], 't'),
+  I('shells', '🐚', '조개 장식', 'ocean', 10, 'top', [.3, .2, .1]),
+  I('lifering', '🛟', '구명 튜브', 'ocean', 25, 'wall', [.6, .08, .6], 't'),
+  I('anchor', '⚓', '닻 장식', 'ocean', 25, 'wall', [.5, .06, .7], 't'),
+  I('boatmodel', '⛵', '돛단배 모형', 'ocean', 35, 'top', [.4, .15, .45], 'at'),
+  I('buoylamp', '🔴', '부표 조명', 'ocean', 40, 'floor', [.35, .35, .8], 'tg'),
+  // 🌌 우주
+  I('planetlamp', '🪐', '토성 조명', 'space', 90, 'hang', [.7, .7, .6], 'agt'),
+  I('moonlamp', '🌕', '달 조명', 'space', 60, 'floor', [.5, .5, .6], 'gt'),
+  I('starproj', '🌠', '별빛 영사기', 'space', 70, 'top', [.22, .22, .22], 'agt'),
+  I('ufo', '🛸', 'UFO 장식', 'space', 80, 'hang', [.6, .6, .55], 'agt'),
+  I('satellite', '🛰️', '인공위성 모형', 'space', 45, 'top', [.4, .2, .3], 'at'),
+  I('meteor', '☄️', '운석 조각', 'space', 30, 'top', [.22, .2, .16], 'gt'),
+  I('astrodoll', '🧑‍🚀', '우주인 인형', 'space', 50, 'floor', [.35, .3, .6], 't')
 ];
 // 예전 소품 (js/reel-props.js) — 공짜 · 놓는 자리는 소품마다 (책상 위 or 바닥)
 export const OLD_PROPS = V1_PROPS.map(([k, emoji, name, group]) => ({ id: k, emoji, name, set: 'prop', group, price: 0, place: 'prop', w: .7, d: .7, h: .8, top: 0, tint: false, anim: false, glow: false, snap: false, surf: false, solid: true }));
@@ -339,7 +387,8 @@ const DEMO = {
   4: [['bed', 'bed', -1.0, 3.5, 2, 'blue'], ['canopy', 'bed', -1.0, 3.5, 2, 'peach'], ['bookshelf', 'bed', 1.2, 2.4, 0], ['rattan', 'bed', 1.6, 3.9, 5], ['hmirror', 'bed', -1.8, 4.6, 2, 'gold'], ['ctable', 'bed', .6, 4.2, 0], ['candlewarm', 'bed', .6, 4.2, 0],
     ['tub', 'bed', 4.4, 4.75, 0, 'cream'], ['basin', 'bed', 5.0, 2.55, 6], ['bmat', 'bed', 4.3, 3.7, 0, 'blue'], ['laundry', 'bed', 5.0, 3.35, 6]],
   5: [['hammock', 'bal', 5.08, -.95, 2, 'coral'], ['grassmat', 'bal', 4.8, -.95, 2], ['sunflower', 'bal', 4.45, -1.7, 0], ['wcan', 'bal', 4.42, -1.05, 3, 'lg'], ['olive', 'bal', 5.05, 1.6, 0], ['glights', 'bal', 4.95, .6, 0],
-    ['campfire', 'bal', 4.8, 2.35, 0], ['campchair', 'bal', 4.5, 1.75, 3, 'green'], ['stump', 'bal', 5.15, 2.55, 0], ['lantern', 'bal', 4.45, 2.55, 0]]
+    ['campfire', 'bal', 4.8, 2.35, 0], ['campchair', 'bal', 4.5, 1.75, 3, 'green'], ['stump', 'bal', 5.15, 2.55, 0], ['lantern', 'bal', 4.45, 2.55, 0],
+    ['upiano', 'main', 3.25, 2.3, 4], ['planetlamp', 'main', .4, .4, 0, 'peach'], ['gymball', 'main', 5.0, 2.4, 0, 'plum']]
 };
 const THEME = { lovely: { paper: 'heart', wall: 'peach', floor: 'pastel', floorc: 'cream', view: 'blossom' }, xmas: { paper: 'snow', wall: 'cream', floor: 'herring', floorc: 'brown', view: 'snow' } };
 export function demoHouse(lv = MAX_LV, theme = 'xmas'){

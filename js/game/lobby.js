@@ -382,7 +382,7 @@ export function buildBuildingSet(o){
   const set = {
     id: lobby ? 'lobby' : 'floor' + o.floor, kind: o.kind, floor: o.floor || 0, group: root, box, target: V(cx, 1.0, cz),
     names: 'look', autoLook: true, introDur: o.from === 'door' ? 1.6 : 1.2, look, lookFrom,
-    az: Math.PI / 4, el: 34 * deg, fov: 34, azRange: 40 * deg, elMin: 12 * deg, elMax: 62 * deg, zoomIn: .42, zoomOut: 1.25, zoom: 1, introAz: -28 * deg,
+    az: Math.PI / 4, el: 34 * deg, fov: 34, azRange: 60 * deg, elMin: 8 * deg, elMax: 74 * deg, zoomIn: .42, zoomOut: 1.25, zoom: 1, introAz: -28 * deg,
     bloom: { strength: lobby ? .3 : .42, radius: .5, threshold: .92 },
     hotspots, walk: walker,
     on(k, fn){ H[k] = fn; return set; },

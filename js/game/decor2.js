@@ -13,10 +13,11 @@ import { fmtCoin } from '../coin-rules.js';
 import { footOf, floorAt } from './house.js';
 import { $, esc, toast, showSheet, closeSheet, store } from './ui.js';
 import { sfx } from './sfx.js';
+import { descOf } from './persona.js';
 
 const clone = o => JSON.parse(JSON.stringify(o));
 const r2 = v => Math.round(v * 100) / 100;
-const CATS = [['mine', '🎒', '내 가방'], ['base', '🛋️', '기본 가구'], ['xmas', '🎄', '겨울'], ['lovely', '🎀', '러블리'], ['cafe', '☕', '카페'], ['gamer', '🎮', '게이머'], ['garden', '🌿', '정원'], ['kitchen', '🍳', '주방'], ['bath', '🛁', '욕실'], ['music', '🎵', '음악'], ['pet', '🐾', '반려동물'], ['retro', '🕰️', '앤티크'], ['camp', '🏕️', '캠핑'], ['prop', '🧸', '예전 소품']];
+const CATS = [['mine', '🎒', '내 가방'], ['base', '🛋️', '기본 가구'], ['xmas', '🎄', '겨울'], ['lovely', '🎀', '러블리'], ['cafe', '☕', '카페'], ['gamer', '🎮', '게이머'], ['garden', '🌿', '정원'], ['kitchen', '🍳', '주방'], ['bath', '🛁', '욕실'], ['music', '🎵', '음악'], ['pet', '🐾', '반려동물'], ['retro', '🕰️', '앤티크'], ['camp', '🏕️', '캠핑'], ['study', '📚', '서재'], ['art', '🎨', '아틀리에'], ['sport', '⚽', '스포츠'], ['ocean', '🌊', '바다'], ['space', '🌌', '우주'], ['prop', '🧸', '예전 소품']];
 const TABS = [['items', '🧸', '가구'], ['surf', '🧱', '벽·바닥'], ['light', '🪟', '창·빛'], ['house', '🏠', '집']];
 const MODEL_KEY = 'model.house';
 const SURF_LIST = { paper: PAPERS2, floor: FLOORS2, rug: RUGS2, view: VIEWS };
@@ -140,6 +141,7 @@ export function createDecor2({ net, coins, hooks }){
     if (n >= s.cap) { toast('가방에 ' + s.cap + '개까지 가질 수 있어요'); return; }
     afterBuy = then || null;
     showSheet('sheet', '<div class="buycard"><div class="bemo">' + L.emoji + '</div><h2>' + esc(L.name) + '</h2>' +
+      (descOf(key) ? '<p class="bdesc">' + esc(descOf(key)) + '</p>' : '') +
       '<div class="bprice">🪙 ' + fmtCoin(s.price) + '</div>' +
       '<p class="muted">한 번 사면 계속 써요' + (s.cap > 1 ? ' · 가방에 ' + n + '개 → ' + (n + 1) + '개 (최대 ' + s.cap + '개)' : '') + '</p>' +
       (have >= s.price ? '<button class="btn primary big2" data-x2="buyGo" data-k="' + esc(key) + '">🪙 ' + fmtCoin(s.price) + ' 으로 사기</button><p class="muted small center">사고 나면 ' + fmtCoin(have - s.price) + '🪙 남아요</p>'
@@ -214,7 +216,7 @@ export function createDecor2({ net, coins, hooks }){
   function selBar(){
     const p = D.draft.items[D.sel], f = p && itemInfo(p.k); if (!f) return '';
     const sp = SPACES.find(x => x.id === p.s);
-    return '<div class="dsel"><b>' + f.emoji + ' ' + esc(f.name) + '</b>' +
+    return '<div class="dsel"><b>' + f.emoji + ' ' + esc(f.name) + '</b>' + (descOf(f.id) ? '<small class="ddesc">' + esc(descOf(f.id)) + '</small>' : '') +
       (f.place !== 'wall' ? '<button class="dch" data-x2="rot">↻ 돌리기</button>' : '') +
       '<button class="dch warn" data-x2="del">🗑️ 빼기</button><button class="dch" data-x2="unsel">✓ 다 됐어요</button>' +
       '<span>' + (sp ? sp.emoji + ' ' + sp.name + ' · ' : '') + '끌어서 옮기거나, 놓을 곳을 눌러요 (다른 방도 돼요)</span>' +
@@ -224,7 +226,7 @@ export function createDecor2({ net, coins, hooks }){
   function itemBtn(f){
     const paid = isPaid(f.id), n = paid ? bagN(f.id) : 0, left = paid ? n - used(f.id) : 0;
     const badge = !paid ? (f.set === 'base' ? '<em class="fr">기본</em>' : '<em class="fr">공짜</em>') : n > 0 ? '<em class="own">🎒 ' + Math.max(0, left) + '</em>' : '<em class="pr">🪙' + fmtCoin(f.price) + '</em>';
-    return '<button class="pp' + (paid && n <= 0 ? ' shop' : '') + '" data-x2add="' + f.id + '"><i>' + f.emoji + '</i><span>' + esc(f.name) + '</span>' + badge + '</button>';
+    return '<button class="pp' + (paid && n <= 0 ? ' shop' : '') + '" data-x2add="' + f.id + '" title="' + esc(descOf(f.id) || f.name) + '"><i>' + f.emoji + '</i><span>' + esc(f.name) + '</span>' + badge + '</button>';
   }
   function itemsTab(){
     const d = D.draft, T = tidy(), H = houseOf(d.lv), n = decoCount(T), sp = SPACES.find(x => x.id === addSpace());

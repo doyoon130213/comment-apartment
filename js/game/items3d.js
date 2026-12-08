@@ -10,6 +10,7 @@ import { C, kit } from '../world/index.js';
 import { makeProp } from '../reel-props.js';
 import { itemInfo } from '../room-items.js';
 import { MORE } from './items3d2.js';
+import { MORE3 } from './items3d3.js';
 
 const PI = Math.PI, HP = PI / 2;
 const col = (c, def) => (c && C[c]) || def;
@@ -594,6 +595,7 @@ const B = {
 };
 
 Object.assign(B, MORE);   // 둘째 묶음 (주방·욕실·음악·반려동물·앤티크·캠핑 · js/game/items3d2.js)
+Object.assign(B, MORE3);   // 셋째 묶음 (서재·아틀리에·스포츠·바다·우주·그랜드 피아노 · js/game/items3d3.js)
 
 // 바닥에 닿는 부드러운 그림자 (2026-12-08 · 물건이 바닥에 '놓여' 보이게 · 게임 전용)
 let SH_TEX = null;

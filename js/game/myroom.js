@@ -344,7 +344,7 @@ export function buildRoomSet(r, opt = {}){
       ring.visible = !!g;
       if (g) { const b = new THREE.Box3().setFromObject(g), c = b.getCenter(new THREE.Vector3()), sz = b.getSize(new THREE.Vector3()); ring.position.set(c.x, b.min.y + .02, c.z); ring.scale.setScalar(clamp(Math.max(sz.x, sz.z) / .6 + .25, .7, 2.6)); }
     },
-    az: Math.PI / 4, el: 31 * deg, fov: 30, azRange: 40 * deg, elMin: 10 * deg, elMax: 58 * deg, zoomIn: .5, zoomOut: 1.3, zoom: 1,
+    az: Math.PI / 4, el: 31 * deg, fov: 30, azRange: 58 * deg, elMin: 6 * deg, elMax: 72 * deg, zoomIn: .5, zoomOut: 1.3, zoom: 1,
     look: { pos: lk.pos, yaw: lk.yaw, pitch: lk.pitch, fov: 72 },
     bloom: bloomCfg, exposure: 1,
     hotspots: opt.edit ? [] : hotspots,

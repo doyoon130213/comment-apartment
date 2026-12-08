@@ -941,6 +941,27 @@ body.bld #lookHint{display:block}
 .plabel.bdoor{border:2px solid var(--gold);background:linear-gradient(180deg,rgba(255,192,97,.28),rgba(20,26,64,.86))}
 .plabel.bdoor b{color:var(--gold)}
 .plabel.bdoor.dot{width:34px}
+/* 🎹 악기 화면 (방의 피아노·드럼을 누르면 · js/game/piano.js) */
+.piano{position:fixed;left:8px;right:8px;bottom:calc(var(--menuH) + 8px);z-index:60;max-width:560px;margin:0 auto;padding:10px 10px 8px;border-radius:22px;background:linear-gradient(180deg,rgba(44,43,102,.97),rgba(20,26,64,.97));border:1.5px solid rgba(255,192,97,.7);box-shadow:0 -6px 28px rgba(20,26,64,.6),inset 0 1px 0 rgba(255,227,166,.25);touch-action:none;user-select:none;-webkit-user-select:none}
+.pihead{display:flex;align-items:center;gap:6px;margin-bottom:8px}
+.pihead>b{flex:1;min-width:0;font-size:16px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pibtn{flex:none;min-width:44px;height:44px;padding:0 8px;border-radius:999px;border:1.5px solid rgba(255,227,166,.3);background:rgba(255,227,166,.08);color:var(--pale);font-size:15px;font-weight:900}
+.pibtn.song{border-color:rgba(255,192,97,.8);color:var(--gold);font-size:13.5px}
+.pibtn.pix{width:44px;padding:0}
+.pioct{min-width:52px;text-align:center;font-size:12px;font-weight:800;color:var(--pale);opacity:.85}
+.keys{position:relative;display:flex;height:168px;border-radius:12px;overflow:hidden;background:#141a40;padding:4px 3px 3px;gap:3px}
+.wk{flex:1;position:relative;border:0;border-radius:0 0 9px 9px;background:linear-gradient(180deg,#fff8ec,#f1e7d8 80%,#e0d2bf);box-shadow:inset 0 -6px 0 #e0d2bf;display:flex;align-items:flex-end;justify-content:center;padding-bottom:12px;color:#6e4f43;font-size:13px;font-weight:900;touch-action:none}
+.wk.on{background:linear-gradient(180deg,#ffe3a6,#ffc061);box-shadow:inset 0 -2px 0 #f4ae6e;transform:translateY(2px)}
+.bk{position:absolute;top:4px;width:6.8%;height:58%;border:0;border-radius:0 0 7px 7px;background:linear-gradient(180deg,#2b2d55,#141a40);box-shadow:inset 0 -5px 0 #6b4580,0 3px 6px rgba(0,0,0,.4);z-index:2;touch-action:none}
+.bk.on{background:linear-gradient(180deg,#6b4580,#2c2b66);box-shadow:inset 0 -2px 0 #ff7a45}
+.pihint{margin:6px 0 0;text-align:center;font-size:12px;color:var(--pale);opacity:.75}
+.pads{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;height:120px}
+.pad{border:0;border-radius:18px;background:radial-gradient(circle at 50% 35%,#6b4580,#2c2b66 70%);box-shadow:inset 0 -6px 0 #141a40,0 0 0 2px rgba(255,192,97,.35);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--pale);font-weight:900;font-size:14px;touch-action:none}
+.pad i{font-style:normal;font-size:28px;line-height:1}
+.pad.on{background:radial-gradient(circle at 50% 35%,#ffc061,#ff7a45 75%);transform:scale(.96);box-shadow:inset 0 -2px 0 #e07f63,0 0 18px rgba(255,192,97,.6)}
+body.pianoon #joy,body.pianoon .povbtn,body.pianoon #roomUI .tagcard,body.pianoon #rmHint,body.pianoon #inHint,body.pianoon #lookHint{visibility:hidden}
+.buycard .bdesc{margin:-2px 0 8px;font-size:14px;color:var(--pale);opacity:.9}
+.dsel .ddesc{display:block;flex-basis:100%;margin:2px 0 2px;font-size:12.5px;color:var(--pale);opacity:.8;font-weight:700}
 </style>
 <script src="config.js"></script>
 <script src="data/residents.js"></script>
@@ -957,31 +978,34 @@ body.bld #lookHint{display:block}
   "./js/econ-rules.js": "./js/econ-rules.js?v=d17a6231",
   "./js/game/account.js": "./js/game/account.js?v=57d8607a",
   "./js/game/avatar.js": "./js/game/avatar.js?v=0e1f032f",
-  "./js/game/camera.js": "./js/game/camera.js?v=9846f927",
+  "./js/game/camera.js": "./js/game/camera.js?v=e94d4446",
   "./js/game/cats.js": "./js/game/cats.js?v=725b94ff",
   "./js/game/coins.js": "./js/game/coins.js?v=1b04a6ef",
   "./js/game/complex.js": "./js/game/complex.js?v=0dbffd2d",
-  "./js/game/decor2.js": "./js/game/decor2.js?v=14b3b0bf",
+  "./js/game/decor2.js": "./js/game/decor2.js?v=d759fd3d",
   "./js/game/econ.js": "./js/game/econ.js?v=75cfa9b6",
-  "./js/game/house.js": "./js/game/house.js?v=d13f4327",
-  "./js/game/interior.js": "./js/game/interior.js?v=5e8767e5",
-  "./js/game/items3d.js": "./js/game/items3d.js?v=c217b380",
+  "./js/game/house.js": "./js/game/house.js?v=906f4c5c",
+  "./js/game/interior.js": "./js/game/interior.js?v=f7407756",
+  "./js/game/items3d.js": "./js/game/items3d.js?v=38f1eb2d",
   "./js/game/items3d2.js": "./js/game/items3d2.js?v=6517d9ca",
-  "./js/game/lobby.js": "./js/game/lobby.js?v=942af127",
+  "./js/game/items3d3.js": "./js/game/items3d3.js?v=6c19d7c1",
+  "./js/game/lobby.js": "./js/game/lobby.js?v=7bc12cf7",
   "./js/game/main.js": "./js/game/main.js?v=e89e6f8e",
   "./js/game/minigame.js": "./js/game/minigame.js?v=694b5b3d",
   "./js/game/minimap.js": "./js/game/minimap.js?v=d676b55c",
-  "./js/game/myroom.js": "./js/game/myroom.js?v=60026a64",
+  "./js/game/myroom.js": "./js/game/myroom.js?v=99670e90",
   "./js/game/net.js": "./js/game/net.js?v=94c3fc1c",
   "./js/game/office.js": "./js/game/office.js?v=6fb2e0c1",
   "./js/game/online.js": "./js/game/online.js?v=1aaeaf8e",
   "./js/game/parcel.js": "./js/game/parcel.js?v=200556eb",
+  "./js/game/persona.js": "./js/game/persona.js?v=1ec2fc85",
+  "./js/game/piano.js": "./js/game/piano.js?v=ccd3e756",
   "./js/game/places.js": "./js/game/places.js?v=717f746d",
   "./js/game/post.js": "./js/game/post.js?v=76a10726",
   "./js/game/recycle.js": "./js/game/recycle.js?v=3bc71634",
   "./js/game/save.js": "./js/game/save.js?v=905ee215",
-  "./js/game/sfx.js": "./js/game/sfx.js?v=91960095",
-  "./js/game/shop.js": "./js/game/shop.js?v=76d6239d",
+  "./js/game/sfx.js": "./js/game/sfx.js?v=7f44f3bd",
+  "./js/game/shop.js": "./js/game/shop.js?v=e905dc61",
   "./js/game/social.js": "./js/game/social.js?v=ca81d35d",
   "./js/game/stages.js": "./js/game/stages.js?v=ba4701c9",
   "./js/game/street.js": "./js/game/street.js?v=76a5237c",
@@ -990,7 +1014,7 @@ body.bld #lookHint{display:block}
   "./js/game/walk.js": "./js/game/walk.js?v=e6eea1e3",
   "./js/game/winview.js": "./js/game/winview.js?v=d2101f2e",
   "./js/reel-props.js": "./js/reel-props.js?v=d719d6b1",
-  "./js/room-items.js": "./js/room-items.js?v=523b1f64",
+  "./js/room-items.js": "./js/room-items.js?v=70b09069",
   "./js/room-style.js": "./js/room-style.js?v=9fb74fa4",
   "./js/save-data.js": "./js/save-data.js?v=1fe09eb0",
   "./js/world/decor.js": "./js/world/decor.js?v=3e2f8b23",

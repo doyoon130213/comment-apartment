@@ -167,7 +167,7 @@ export function createStage({ renderer, canvas, labels }){
   const scene = new THREE.Scene();
   const cam = new THREE.PerspectiveCamera(30, 1, .05, 160);
   const controls = new OrbitControls(cam, canvas);
-  Object.assign(controls, { enabled: false, enablePan: false, enableDamping: true, dampingFactor: .085, rotateSpeed: .5, zoomSpeed: .85 });
+  Object.assign(controls, { enabled: false, enablePan: false, enableDamping: true, dampingFactor: .06, rotateSpeed: .72, zoomSpeed: 1 });   // 부드럽게 미끄러지듯 (2026-12-08 '화면 돌리기 유연하게')
   controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
   controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
 
@@ -224,7 +224,8 @@ export function createStage({ renderer, canvas, labels }){
     controls.target.copy(set.target); cam.lookAt(set.target); cam.updateMatrixWorld();
   }
   function orbitLimits(){
-    controls.minAzimuthAngle = set.az - set.azRange; controls.maxAzimuthAngle = set.az + set.azRange;
+    const full = set.azRange >= Math.PI - 1e-6;   // 한 바퀴 다 (집 무대)
+    controls.minAzimuthAngle = full ? -Infinity : set.az - set.azRange; controls.maxAzimuthAngle = full ? Infinity : set.az + set.azRange;
     controls.minPolarAngle = Math.PI / 2 - set.elMax; controls.maxPolarAngle = Math.PI / 2 - set.elMin;
     controls.minDistance = fitD * (set.zoomIn || .5); controls.maxDistance = fitD * (set.zoomOut || 1.3);
   }
@@ -336,17 +337,17 @@ export function createStage({ renderer, canvas, labels }){
     p.x = e.clientX; p.y = e.clientY;
     if (ptrs.size === 1) {
       const k = .0042 * look.fov / 70;
-      look.yaw -= dx * k; look.pitch = clamp(look.pitch - dy * k, -55 * deg, 38 * deg);   // 손가락 쪽으로 고개 (단지 걷기와 같아요)
+      look.yaw -= dx * k; look.pitch = clamp(look.pitch - dy * k, -80 * deg, 70 * deg);   // 손가락 쪽으로 고개 (단지 걷기와 같아요)
       if (set.lookYaw) look.yaw = clamp(look.yaw, set.lookYaw[0], set.lookYaw[1]);
     } else if (ptrs.size === 2 && pinch) {
       const [a, b] = [...ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
-      look.fov = clamp(pinch.fov * pinch.d / Math.max(20, d), 42, 86);
+      look.fov = clamp(pinch.fov * pinch.d / Math.max(20, d), 36, 96);
     }
     setLook(look.pos, look.yaw, look.pitch, look.fov); moved = true;
   });
   const ptrEnd = e => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = null; };
   canvas.addEventListener('pointerup', ptrEnd); canvas.addEventListener('pointercancel', ptrEnd);
-  canvas.addEventListener('wheel', e => { if (st !== 'look') return; e.preventDefault(); look.fov = clamp(look.fov + Math.sign(e.deltaY) * 4, 42, 86); setLook(look.pos, look.yaw, look.pitch, look.fov); moved = true; }, { passive: false });
+  canvas.addEventListener('wheel', e => { if (st !== 'look') return; e.preventDefault(); look.fov = clamp(look.fov + Math.sign(e.deltaY) * 4, 36, 96); setLook(look.pos, look.yaw, look.pitch, look.fov); moved = true; }, { passive: false });
 
   const api = {
     scene, cam, controls,
@@ -523,7 +524,8 @@ export function createStage({ renderer, canvas, labels }){
         if (!controls.autoRotate && idleAt && now - idleAt > 7 && set.autoRotate !== false) { controls.autoRotate = true; }
         if (controls.autoRotate) {
           const az = controls.getAzimuthalAngle();
-          if (az > set.az + set.azRange - 2 * deg) autoDir = -1; else if (az < set.az - set.azRange + 2 * deg) autoDir = 1;
+          const ar = Math.min(set.autoRange || set.azRange, set.azRange), da = Math.atan2(Math.sin(az - set.az), Math.cos(az - set.az));
+          if (da > ar - 2 * deg) autoDir = -1; else if (da < -ar + 2 * deg) autoDir = 1;
           controls.autoRotateSpeed = .45 * autoDir;
           active = true;
         }

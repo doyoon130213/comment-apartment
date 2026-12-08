@@ -18,6 +18,8 @@ import { itemInfo, MAX_LV, ROOM2_ENUMS, ITEM_IDS, tidyRoom2, GEO } from '../room
 import { windowMask, drawClock, calendarTex } from './myroom.js';
 import { avatarParts } from './avatar.js';
 import { sfx } from './sfx.js';
+import { openPiano, closePiano } from './piano.js';
+import { personaOf, lineOf, boldify } from './persona.js';
 import { esc } from './ui.js';
 
 const PI = Math.PI, HP = PI / 2, deg = PI / 180;
@@ -129,7 +131,24 @@ const REACT = {
   scope: ['🔭 <b>별</b>이 잘 보여요', 'chime'], camptent: ['⛺ <b>아늑해요</b>', 'pop'], fountain: ['⛲ <b>졸졸졸</b>', 'bubble']
 };
 const hhmm = () => { const d = new Date(); return d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); };
-const PETS = { petcat: .45, petdog: .55 };   // 돌아다니는 반려동물 (빠르기)
+const INSTR = { upiano: 'piano', gpiano: 'piano', drumkit: 'drum' };   // 🎹 누르면 직접 쳐요 (piano.js)
+const PETS = { petcat: .45, petdog: .55 };
+// 🧸 아이템 움직임 (k = 0 → 1 · 끝나면 제자리) — persona.js 넷째 칸
+const MOTION_DUR = { bounce: .55, hop: .6, spin: .9, wiggle: .7, squash: .5, sway: 1.2, pulse: .9, nod: .6, shake: .5, float: 1.4 };
+function motion(kind, k, g, u){
+  const e = Math.sin(PI * k) * (1 - k * .4), s0 = u.s0;
+  g.scale.setScalar(s0); g.position.y = u.y0; g.rotation.set(u.rx0, u.ry0, u.rz0);
+  if (kind === 'hop') { g.position.y = u.y0 + .32 * Math.sin(PI * k); g.scale.set(s0 * (1 - .08 * e), s0 * (1 + .1 * e), s0 * (1 - .08 * e)); }
+  else if (kind === 'spin') g.rotation.y = u.ry0 + PI * 2 * (1 - Math.pow(1 - k, 3));
+  else if (kind === 'wiggle') g.rotation.y = u.ry0 + .28 * Math.sin(k * PI * 6) * (1 - k);
+  else if (kind === 'squash') g.scale.set(s0 * (1 + .14 * e), s0 * (1 - .2 * e), s0 * (1 + .14 * e));
+  else if (kind === 'sway') g.rotation.z = u.rz0 + .12 * Math.sin(k * PI * 4) * (1 - k);
+  else if (kind === 'pulse') g.scale.setScalar(s0 * (1 + .1 * Math.abs(Math.sin(k * PI * 3)) * (1 - k)));
+  else if (kind === 'nod') g.rotation.x = u.rx0 + .14 * Math.sin(k * PI * 2) * (1 - k);
+  else if (kind === 'shake') { g.rotation.z = u.rz0 + .06 * Math.sin(k * PI * 14) * (1 - k); g.position.y = u.y0 + .02 * Math.abs(Math.sin(k * PI * 7)) * (1 - k); }
+  else if (kind === 'float') { g.position.y = u.y0 + .22 * Math.sin(PI * k); g.rotation.y = u.ry0 + .3 * Math.sin(k * PI * 2); }
+  else g.scale.setScalar(s0 * (1 + .22 * e));
+}   // 돌아다니는 반려동물 (빠르기)
 // 스스로 빛나는 아이템 → 작은 불빛 (방마다 4개까지 · 불은 일렁여요)
 const GLOW = { chandelier: ['#ffd98f', 2.4, -.5, 0], campfire: ['#ff7a45', 2.6, .35, 1], fireplace: ['#ff7a45', 2.4, .5, 1], lantern: ['#ffcf7a', 1.1, .14, 0], aquarium: ['#a9c4ff', 1.0, .85, 0], jukebox: ['#ffc061', 1.0, 1.0, 0] };
 
@@ -233,10 +252,11 @@ export function buildHouseSet(r, opt = {}){
   wall(wallsMain, T, HM, (d.bed ? PART_Z : ZM) + 2, -2 - T / 2, HM / 2, (d.bed ? PART_Z : ZM) / 2 - 1);
   if (d.bed) wall(wallsBed, T, H1, BED_Z1 - PART_Z, -2 - T / 2, H1 / 2, (PART_Z + BED_Z1) / 2);
   // 걸레받이 · 벽 윗면
-  K.b(C.mold, mainW, .1, .04, (XR - 2) / 2, .05, -1.98); K.b(C.mold, .04, .1, (d.bed ? BED_Z1 : ZM) + 2, -1.98, .05, ((d.bed ? BED_Z1 : ZM) - 2) / 2);
-  K.b(C.mold, mainW + .16, .04, .2, (XR - 2) / 2 - .08, HM + .02, -2.08);
-  K.b(C.mold, .2, .04, (d.bed ? PART_Z : ZM) + 2, -2.08, HM + .02, ((d.bed ? PART_Z : ZM) - 2) / 2);
-  if (d.bed) K.b(C.mold, .2, .04, BED_Z1 - PART_Z, -2.08, H1 + .02, (PART_Z + BED_Z1) / 2);
+  const trims = [];   // 벽을 숨길 때 같이 숨겨요 ([모양, 바깥 방향 x, z])
+  trims.push([K.b(C.mold, mainW, .1, .04, (XR - 2) / 2, .05, -1.98), 0, -1], [K.b(C.mold, .04, .1, (d.bed ? BED_Z1 : ZM) + 2, -1.98, .05, ((d.bed ? BED_Z1 : ZM) - 2) / 2), -1, 0]);
+  trims.push([K.b(C.mold, mainW + .16, .04, .2, (XR - 2) / 2 - .08, HM + .02, -2.08), 0, -1]);
+  trims.push([K.b(C.mold, .2, .04, (d.bed ? PART_Z : ZM) + 2, -2.08, HM + .02, ((d.bed ? PART_Z : ZM) - 2) / 2), -1, 0]);
+  if (d.bed) trims.push([K.b(C.mold, .2, .04, BED_Z1 - PART_Z, -2.08, H1 + .02, (PART_Z + BED_Z1) / 2), -1, 0]);
   if (d.bal) {   // 베란다 뒤 낮은 벽 + 난간 · 퍼걸러
     K.b(C.cream, BAL_X1 - BAL_X0 + .2, 1.1, T, (BAL_X0 + BAL_X1) / 2 + .02, .5, -2 - T / 2);
     K.b(C.mold, BAL_X1 - BAL_X0 + .24, .05, .22, (BAL_X0 + BAL_X1) / 2 + .02, 1.07, -2.08);
@@ -449,6 +469,7 @@ export function buildHouseSet(r, opt = {}){
   sun.target.position.copy(winPos).addScaledVector(winN, 2.48).addScaledVector(up, -1.55);
   sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.radius = 3; sun.shadow.bias = -.0008; sun.shadow.normalBias = .02;
   sun.shadow.camera.near = .5; sun.shadow.camera.far = 14;
+  sun.shadow.camera.layers.enable(1); lamp.shadow.camera.layers.enable(1);   // 숨긴 벽(1번 층)도 그림자는 그대로 드리워요
   const glowLs = [];
   cu.items.forEach((p, i) => {
     const G0 = GLOW[p.k], g = placed[i]; if (!G0 || !g || glowLs.length >= 4) return;
@@ -611,7 +632,7 @@ export function buildHouseSet(r, opt = {}){
   function camFor(pos, yaw, pitch){
     if (!pov.on) return null;
     const foot = footOf2(pos), at = V(pos.x, foot + .45, pos.z);
-    const cp = clamp(pitch - 34 * deg, -70 * deg, -24 * deg);
+    const cp = clamp(pitch - 34 * deg, -86 * deg, -6 * deg);   // 내려다보기 ~ 거의 수평까지
     const inBed = d.bed && pos.z > PART_Z, onBal = d.bal && pos.x > GLASS_X, up = foot > LOFT_Y;
     const under = !up && d.loft && pos.z < LOFT_Z + .2;
     const y1 = (under ? LOFT_Y : onBal ? 2.42 : inBed ? H1 : d.HM) - .16;
@@ -652,9 +673,10 @@ export function buildHouseSet(r, opt = {}){
     } });
   const notes = [];   // 음표 (♪ 가 둥실 올라가요)
   const noteG = new THREE.SphereGeometry(.035, 8, 6), stemG = new THREE.BoxGeometry(.01, .09, .01), noteM = mat('*' + C.gold);
-  function playNotes(g, now){
+  let lastNow = 0;
+  function playNotes(g, now, cnt = 4){
     const b = new THREE.Box3().setFromObject(g), c = b.getCenter(V()); c.y = b.max.y;
-    for (let k = 0; k < 4; k++) {
+    for (let k = 0; k < cnt; k++) {
       const n = new THREE.Group(), h = new THREE.Mesh(noteG, noteM), st = new THREE.Mesh(stemG, noteM);
       h.scale.set(1.2, .9, .9); st.position.set(.03, .045, 0); n.add(h, st); n.userData.noPick = true; h.userData.noPick = st.userData.noPick = true;
       n.position.copy(c); root.add(n);
@@ -674,23 +696,36 @@ export function buildHouseSet(r, opt = {}){
     if (!stand) return null;
     return { pos: V(sp.x, fy + S0.y + .7, sp.z), yaw, stand, lvl };
   }
+  const tapN = new Map();   // 아이템마다 몇 번 눌렀나 (말이 돌아가며 바뀌어요)
   cu.items.forEach((p, i) => {
     const g = placed[i], info = g && g.userData.info;
     if (!g) return;
-    const seat = SEATS[p.k], re = REACT[p.k];
-    if (info.set === 'base' && !seat) return;
+    const seat = SEATS[p.k], re = REACT[p.k], pe = personaOf(p.k);
+    if (g === lamp0 || (info.set === 'base' && !seat && !pe)) return;   // 첫 스탠드는 💡 불 켜기 단추가 따로 있어요
     hotspots.push({ id: 'it-' + i, emoji: info.emoji, name: info.name, obj: g, at: anchorOf(g, .1), pad: .1, label: false,
       tap(S, now){
         if (seat && S.looking() && S.walkDo && S.walkDo(look => { if (walker.seated || walker.anim) return false; const st = seatOf(g, p, look); return st ? walker.sit(look, st) : false; })) {
           S.say(this.at, '<b>' + esc(info.emoji + ' ' + info.name) + '</b>에 앉았어요 · 움직이면 일어나요', 2000); return;
         }
-        bounce.set(g, now);
-        if (re) {
+        bounce.set(g, { t0: now, kind: pe ? pe[3] : 'bounce' });
+        if (INSTR[p.k]) {   // 🎹 🥁 직접 치기
+          openPiano({ kind: INSTR[p.k], title: info.name, onNote: () => { bounce.set(g, { t0: lastNow, kind: INSTR[p.k] === 'drum' ? 'shake' : 'nod' }); playNotes(g, lastNow, 1); } });
+          S.say(this.at, INSTR[p.k] === 'drum' ? '🥁 <b>패드를 두드려 보세요!</b>' : '🎹 <b>건반을 눌러 보세요!</b>', 1800);
+          return;
+        }
+        // 🧸 개성: 누를 때마다 다른 말 · 그 아이템만의 소리·움직임 (persona.js) · 특별한 반응(REACT)은 번갈아
+        const n = tapN.get(i) || 0; tapN.set(i, n + 1);
+        const useRe = re && (!pe || n % 2 === 0);
+        const hint = seat && !S.looking() ? ' · 👀 방 안에서 누르면 앉아요' : '';
+        if (useRe) {
           sfx.play(re[1]); if (re[2]) playNotes(g, now);
-          S.say(this.at, typeof re[0] === 'function' ? re[0]() : re[0]);
+          S.say(this.at, (typeof re[0] === 'function' ? re[0]() : re[0]) + hint);
+        } else if (pe) {
+          sfx.play(pe[2] || 'pop'); if (re && re[2]) playNotes(g, now);
+          S.say(this.at, esc(info.emoji) + ' ' + boldify(esc(lineOf(p.k, re ? n >> 1 : n))) + hint);
         } else {
           sfx.play('pop');
-          S.say(this.at, '<b>' + esc(info.emoji + ' ' + info.name) + '</b>' + (seat ? (S.looking() ? '' : ' · 👀 방 안에서 누르면 앉아요') : ''));
+          S.say(this.at, '<b>' + esc(info.emoji + ' ' + info.name) + '</b>' + hint);
         }
       } });
   });
@@ -737,11 +772,18 @@ export function buildHouseSet(r, opt = {}){
   const shadeLit = new Map(), shadeOff = new Map();
   lamps.forEach(g => g.traverse(o => { if (o.isMesh && o.material && o.material.isMeshBasicMaterial && !o.material.map) { shadeLit.set(o, o.material); shadeOff.set(o, smat(lampHex)); } }));
   let enclK = 0, lastShadowAt = 0;
+  /* ---------- 카메라 쪽 벽 숨기기 (방 보기를 한 바퀴 돌려도 안이 보여요 · 그림자·빛은 그대로) — 2026-12-08 '화면 돌리기 유연하게' ---------- */
+  const cut = [];
+  const cutAdd = (o, nx, nz) => o && cut.push({ o, nx, nz, hid: false });
+  [...wallsMain, ...wallsBed].forEach(m => { const q = m.position; if (Math.abs(q.z + 2 + T / 2) < .03) cutAdd(m, 0, -1); else if (Math.abs(q.x + 2 + T / 2) < .03) cutAdd(m, -1, 0); });
+  trims.forEach(([m, nx, nz]) => cutAdd(m, nx, nz));
+  wins.forEach((w, i) => { const df = wdefs[i]; if (df.z < -1.9) cutAdd(w.g, 0, -1); else if (df.x < -1.9) cutAdd(w.g, -1, 0); });
+  placed.forEach(g => { if (!g || !g.userData.info || g.userData.info.place !== 'wall') return; const q = g.position; if (q.z < -1.55) cutAdd(g, 0, -1); else if (q.x < -1.55) cutAdd(g, -1, 0); });
   const box = boxOf('all');
   const set = {
     id: 'house:' + r.key, group: root, box, target: box.getCenter(V()).add(V(0, -.2, 0)), names: false,
     house: { lv: d.lv, dims: d }, placed, edit: !!opt.edit, autoRotate: !opt.edit,
-    az: SPACE_CAM.all.az, el: SPACE_CAM.all.el, fov: 30, azRange: 45 * deg, elMin: 10 * deg, elMax: 64 * deg, zoomIn: .35, zoomOut: 1.3, zoom: 1,
+    az: SPACE_CAM.all.az, el: SPACE_CAM.all.el, fov: 30, azRange: PI, autoRange: 40 * deg, elMin: 4 * deg, elMax: 84 * deg, zoomIn: .25, zoomOut: 1.7, zoom: 1,   // 한 바퀴 다 돌려요 (카메라 쪽 벽은 숨김)
     look: lk, bloom: bloomCfg, exposure: 1, camFor,
     hotspots: opt.edit ? [] : hotspots,
     walk: walker,
@@ -798,8 +840,13 @@ export function buildHouseSet(r, opt = {}){
       people.forEach((q, id) => { if (!seen.has(id)) { peopleG.remove(q.g); if (q.el) q.el.remove(); people.delete(id); } });
     },
     tick(now, dt, cam, S){
+      lastNow = now;
       // 방 안(내 눈높이)이면 앞·오른쪽 벽과 천장이 닫혀요
       const p = cam.position, inside = p.x < XMAX && p.z < ZF && p.x > -2 && p.z > -2 && p.y < HM && p.y > -.2;
+      if (cut.length) {   // 밖에서 볼 때 카메라 쪽 벽(뒷벽·왼벽)과 그 벽의 창문·벽 장식은 숨겨요
+        const orb = S.state !== 'look' && S.state !== 'toLook', dx = p.x - set.target.x, dz = p.z - set.target.z, L = Math.hypot(dx, dz) || 1;
+        cut.forEach(c => { const h = orb && (c.nx * dx + c.nz * dz) / L > .2; if (h !== c.hid) { c.hid = h; c.o.traverse(o => o.layers.set(h ? 1 : 0)); } });
+      }
       const want = inside && (S.state === 'look' || S.state === 'toLook');
       const k0 = enclK;
       enclK = want ? Math.min(1, enclK + dt / .6) : Math.max(0, enclK - dt / .4);
@@ -835,11 +882,11 @@ export function buildHouseSet(r, opt = {}){
       fairy.tick(now, 1);
       wins.forEach(w => { const u = w.view.material.uniforms; u.camL.value.copy(w.view.worldToLocal(cam.position.clone())); if (u.time) u.time.value = now; });
       ticks.forEach(g => g.userData.tick(now));
-      bounce.forEach((t0, g) => {
-        const k = (now - t0) / .55;
-        if (k >= 1) { g.scale.setScalar(g.userData.s0 || 1); bounce.delete(g); return; }
-        if (g.userData.s0 == null) g.userData.s0 = g.scale.x;
-        g.scale.setScalar(g.userData.s0 * (1 + .22 * Math.sin(PI * k) * (1 - k)));
+      bounce.forEach((b, g) => {   // 🧸 아이템마다 다른 움직임 (persona.js 넷째 칸)
+        const kind = b.kind || 'bounce', dur = MOTION_DUR[kind] || .55, k = (now - b.t0) / dur, u = g.userData;
+        if (u.s0 == null) { u.s0 = g.scale.x; u.y0 = g.position.y; u.ry0 = g.rotation.y; u.rx0 = g.rotation.x; u.rz0 = g.rotation.z; }
+        if (k >= 1 || k < 0) { g.scale.setScalar(u.s0); g.position.y = u.y0; g.rotation.set(u.rx0, u.ry0, u.rz0); bounce.delete(g); return; }
+        motion(kind, k, g, u);
       });
       // 내 캐릭터 (3인칭 · 방 안에 들어갔을 때만)
       const L = S.lookAt && S.lookAt(), lookOn = !!L && (S.state === 'look' || S.state === 'toLook');
@@ -916,7 +963,7 @@ export function buildHouseSet(r, opt = {}){
     },
     warm(){ encl.visible = true; wallsG.position.y = 0; ceilG.position.y = 0; },
     dispose(){
-      disposeSet(root); fairy.dispose(); ownTex.forEach(t => t.dispose()); sparkG.dispose(); noteG.dispose(); stemG.dispose();
+      closePiano(); disposeSet(root); fairy.dispose(); ownTex.forEach(t => t.dispose()); sparkG.dispose(); noteG.dispose(); stemG.dispose();
       people.forEach(q => { if (q.el) q.el.remove(); }); people.clear(); if (tagBox) tagBox.remove(); if (povBtn) povBtn.remove();
     }
   };
