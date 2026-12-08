@@ -472,19 +472,29 @@ async function boot(){
   /* ---------- 들어갈 수 있는 장소 (편의점) ---------- */
   let shopSet = null, insidePlace = null;
   // 🔑 관리사무소장실 (@lanseon.apt) — 들어갈 때마다 숫자(입주민·동·일차)를 새로 그려요
-  function makeOfficeSet(){
+  // 🎨 관리자가 꾸민 모양 (rooms 'lanseon.apt' · 006_office.sql) — 없으면 기본 OFFICE_ROOM
+  let officeCustom = null, officeAt = 0;
+  async function loadOffice(){
+    if (!net || !net.room || Date.now() - officeAt < 15e3) return;
+    officeAt = Date.now();
+    try { const c = await Promise.race([net.room(OWNER_ID), new Promise(r => setTimeout(() => r(undefined), 1500))]); if (c !== undefined) officeCustom = c && c.v === 1 ? c : null; } catch (e) { /* 기본 모양 그대로 */ }
+  }
+  function makeOfficeSet({ custom, edit } = {}){
     if (officeSet) { try { officeSet.dispose(); } catch (e) { /* */ } }
     const ms = places.milestones, nx = ms.find(m => m.at > N);
     const R = ownerResident(core);
-    officeSet = addOffice(buildRoomSet(R, { core, unit: OFFICE_TITLE, dayNo, first: false, custom: OFFICE_ROOM }),
+    officeSet = addOffice(buildRoomSet(R, { core, unit: OFFICE_TITLE, dayNo, first: false, custom: custom || officeCustom || OFFICE_ROOM, edit: !!edit }),
       { n: N, day: dayNo, dongs: complex.ND, next: nx ? { name: nx.name, at: nx.at } : null, seed: core.hash('office') });
     return officeSet;
   }
+  // 🎨 관리사무소장실 꾸미기 버튼 — 관리자 계정이 장실 안에 있을 때만
+  const inOffice = () => mode === 'inside' && !!insidePlace && insidePlace.kind === 'office';
+  function ofDecorBtn(){ const b = $('ofDecorBtn'); if (b) b.hidden = !(inOffice() && social && social.me && social.me().admin); }
   const shopName = () => String(CFG.name || '랜선아파트').replace(/아파트$/, '').trim() + ' 편의점';
   const canEnter = p => !!(p && p.kind === 'office') || !!(p && p.kind === 'goal' && p.goal && p.goal.done && goalKind(p.goal.name).model === 'store');
   // 가게 문 (편의점 모양의 문 자리 → 단지 좌표)
   const doorOf = p => { const lx = .62, lz = .62, c = Math.cos(p.ry), s = Math.sin(p.ry); return new THREE.Vector3(p.x + lx * c + lz * s, .32, p.z - lx * s + lz * c); };
-  const insideArea = () => ({ top: $('iTop').getBoundingClientRect().bottom + 6, bottom: $('inHint').getBoundingClientRect().top - 6 });
+  const insideArea = () => document.body.classList.contains('decor') ? roomArea() : ({ top: $('iTop').getBoundingClientRect().bottom + 6, bottom: $('inHint').getBoundingClientRect().top - 6 });
   async function enterPlace(p){
     if (!canEnter(p) || mode === 'game') return;
     closeSheet(true);
@@ -497,10 +507,12 @@ async function boot(){
     ok = await rig.flyTo(rig.focus(D, W / 2, cy, .26, az), .38);
     if (!ok) { fade(0, .2); setMode('explore'); return; }
     const office = p.kind === 'office';
+    if (office) await loadOffice();
     if (!office && !shopSet) shopSet = buildShopSet({ name: shopName(), town: CFG.name });
     insidePlace = p;
     setMode('inside');
     $('inTitle').textContent = office ? '🔑 ' + OFFICE_TITLE : '🏪 ' + shopName();
+    ofDecorBtn();
     stage.show(office ? makeOfficeSet() : shopSet, insideArea(), nowS());
     setLook(stage.looking());   // 가게는 들어가자마자 눈높이로
     sfx.play('chime');          // 딩동~
@@ -734,7 +746,7 @@ async function boot(){
   function onTap(x, y){
     if (freeGame()) { runner.tap(x, y); return; }
     if (mode === 'street') { streetTap(x, y); return; }
-    if (mode === 'room' && social && social.decorActive()) { social.decorTap(x, y); return; }   // 꾸미는 중: 소품 고르기·옮기기
+    if ((mode === 'room' || mode === 'inside') && social && social.decorActive()) { social.decorTap(x, y); return; }   // 꾸미는 중: 소품 고르기·옮기기
     if ((mode === 'room' || mode === 'inside') && stage.on) { stage.tap(x, y); return; }
     if (mode !== 'explore' || rig.flying()) return;
     if (online) { const k = online.pick(x, y); if (k) { online.openProfile(k); return; } }   // 다른 사람 캐릭터 → 프로필 카드
@@ -749,7 +761,7 @@ async function boot(){
   }
   window.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
-    if (sheetOpen()) closeSheet(); else if (mode === 'street') leaveStreet(); else if (mode === 'room' && social && social.decorActive()) social.cancelDecor(); else if (mode === 'room') { if (stage.looking()) toggleLook(); else leaveRoom(); } else if (mode === 'inside') leaveInside(); else if (mode === 'game') runner.pause();
+    if (sheetOpen()) closeSheet(); else if (mode === 'street') leaveStreet(); else if (mode === 'room' && social && social.decorActive()) social.cancelDecor(); else if (mode === 'room') { if (stage.looking()) toggleLook(); else leaveRoom(); } else if (mode === 'inside' && social && social.decorActive()) social.cancelDecor(); else if (mode === 'inside') leaveInside(); else if (mode === 'game') runner.pause();
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'game') runner.pause(); });   // 다른 앱으로 가면 저절로 멈춰요
   document.addEventListener('gesturestart', e => e.preventDefault());   // 아이폰: 화면 전체가 확대되지 않게
@@ -831,6 +843,7 @@ async function boot(){
     const statusAll = st => {
       if (!st || st.offline) return;
       social.setStatus(st); account.setStatus(st); online.setStatus(st); document.body.classList.toggle('acct', st.v === 2);
+      ofDecorBtn();
       coins.refresh().then(() => { social.coinChanged(); return econ.refresh(); }).catch(() => {});   // 🪙 로그인·로그아웃·인증이 바뀌면 지갑도 새로
     };
     const openMyHouse = () => { const h = social.me && social.me().handle, r = h ? byKey.get(h) : null; if (r) { if (roomR === r && mode === 'room') social.enterDecor(); else openResident(r, () => social.enterDecor()); } else openModelHouse(); };
@@ -899,6 +912,11 @@ async function boot(){
       openResident: (r, after) => openResident(r, after),
       relayout: () => requestAnimationFrame(() => { if (mode === 'room' && stage.on) stage.setArea(roomArea(), true); }),
       // 같은 방을 다시 올려요 (꾸미는 중 · 저장 뒤) — 보던 방향 그대로
+      // 🔑 관리사무소장실 (관리자만 꾸며요)
+      office: () => (inOffice() ? { custom: officeCustom } : null),
+      remountOffice: ({ custom, edit, keep }) => { if (!inOffice()) return; stage.show(makeOfficeSet({ custom, edit }), insideArea(), nowS(), { intro: false, keep }); needs = true; },
+      unlook: () => { if (stage.on && stage.looking()) { stage.exitLook(nowS()); setLook(false); } },
+      setOffice: c => { officeCustom = c && c.v === 1 ? c : null; officeAt = Date.now(); },
       remount: ({ custom, edit, keep, focus }) => { if (!roomR) return; const s = makeRoomSet(roomR, { ...roomOpt(roomR, custom), edit }); if (focus && s.focus) s.focus(focus); stage.show(s, roomArea(), nowS(), { intro: false, keep }); needs = true; }
     } });
     account = createAccount({ net, byKey, G, hooks: {

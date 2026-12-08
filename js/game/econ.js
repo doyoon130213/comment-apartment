@@ -1,7 +1,7 @@
 /* 💰 경제 화면 — 💼 오늘 벌기 · 🏪 장터(주민끼리 사고팔기) · 🎰 행운 오락실 · 👍 방 좋아요 · 👀 이웃 방 구경 · 🪙 단지 동전
    · 숫자 규칙은 js/econ-rules.js 한 곳 (서버 supabase/004_economy.sql 이 같은 숫자) · 결과는 전부 서버가 정해요
    · 코인은 게임 안에서만 (진짜 돈·결제·현금 바꾸기·코인 보내기 없음) · 장터는 물건만 사고팔아요 (값은 상점 값의 50~150%)
-   · 오락실은 한 판·하루 한도가 있고 관리자가 ?admin 에서 바로 바꾸거나 꺼요 · 평균하면 조금씩 잃어요 (화면에도 써 둬요)
+   · 오락실은 한 판 한도만 있고(하루 한도 없음 · 2026-12-08) 관리자가 ?admin 에서 바로 바꾸거나 꺼요 · 평균하면 조금씩 잃어요 (화면에도 써 둬요)
    · 004 가 없는 서버면(err 'missing') 이 화면들은 숨어요 */
 import { kstHour, ECON, questsOf, marketRange, marketNet, sellPrice, tradeCheck, tradeValue, tradeItems } from '../econ-rules.js';
 import { fmtCoin, attendCoins } from '../coin-rules.js';
@@ -504,11 +504,11 @@ export function createEcon({ net, hooks }){
       main = '<div class="astage">' + stageHTML() + '</div>' + (AR.busy ? '<div class="ares dim">두근두근…</div>' : res) +
         '<div class="abets">' + betChips(a) + '</div>' +
         '<button class="btn primary big2" data-act="arPlay"' + (AR.busy ? ' disabled' : '') + '>' + GN[AR.g].emoji + ' ' + AR.bet + '🪙 걸고 시작</button>' +
-        '<p class="muted small center">오늘 건 코인 <b>' + fmtCoin(a.used || 0) + '/' + fmtCoin(a.day) + '</b> · 판 ' + (a.plays_used || 0) + '/' + a.plays + ' · 한 판 ' + a.min + '~' + a.max + '🪙</p>';
+        '<p class="muted small center">오늘 건 코인 <b>' + fmtCoin(a.used || 0) + (a.day > 0 ? '/' + fmtCoin(a.day) : '') + '</b> · ' + (a.plays_used || 0) + (a.plays > 0 ? '/' + a.plays : '') + '판 · 한 판 ' + a.min + '~' + a.max + '🪙' + (a.day > 0 || a.plays > 0 ? '' : ' · ♾️ 하루 한도 없음') + '</p>';
     }
     return '<h2>🎰 행운 오락실</h2><p class="muted center">내 코인 <b>' + (c ? fmtCoin(c.coins) : 0) + '🪙</b></p>' +
       '<div class="rtabs">' + tabs + '</div>' + main +
-      '<div class="arnote">⚠️ 코인은 진짜 돈이 아니에요 · 평균하면 건 코인보다 조금씩 잃게 돼 있어요 · 하루 한도가 있어요 · 진짜 돈으로 하는 도박은 하면 안 돼요</div>' +
+      '<div class="arnote">⚠️ 코인은 진짜 돈이 아니에요 · 평균하면 건 코인보다 조금씩 잃게 돼 있어요 (많이 할수록 줄어요) · 진짜 돈으로 하는 도박은 하면 안 돼요</div>' +
       (hooks.isAdmin() ? adminHTML() : '') +
       '<button class="btn ghost" data-close>닫기</button>';
   }
@@ -517,7 +517,7 @@ export function createEcon({ net, hooks }){
     const f = (k, n, v) => '<label class="aadm"><span>' + n + '</span><input type="number" inputmode="numeric" data-adm="' + k + '" value="' + v + '"></label>';
     return '<div class="aadmin"><b>🛠️ 오락실 관리 (관리자)</b>' +
       '<label class="aadm"><span>열기</span><input type="checkbox" data-adm="on"' + (a.on ? ' checked' : '') + '></label>' +
-      f('min', '한 판 최소', a.min) + f('max', '한 판 최대', a.max) + f('day', '하루 걸기 한도', a.day) + f('plays', '하루 판 수', a.plays) +
+      f('min', '한 판 최소', a.min) + f('max', '한 판 최대', a.max) + f('day', '하루 걸기 한도 (0 = 없음)', a.day) + f('plays', '하루 판 수 (0 = 없음)', a.plays) +
       '<button class="btn sm primary" data-act="arAdmin">저장</button>' +
       (t ? '<p class="muted small">오늘: ' + t.people + '명 · ' + t.plays + '판 · 건 코인 ' + fmtCoin(t.bet) + ' · 돌려준 코인 ' + fmtCoin(t.win) + '</p>' : '') + '</div>';
   }

@@ -28,7 +28,7 @@ end $f$;
 -- ▼ 자동 생성 (npm run sql): econ
 -- 경제 숫자 규칙 (js/econ-rules.js ECON)
 create or replace function public.econ_conf(k text) returns int language sql immutable as $f$
-  select ('{"visit_coin":6,"like_give":3,"like_get":12,"rent_base":30,"rent_per_lv":40,"pickup_n":12,"pickup_coin":10,"sell_pct":50,"quests_per_day":3,"market_min":50,"market_max":150,"market_fee":10,"market_list":5,"market_days":3,"market_buys":10,"arcade_on":1,"arcade_min":10,"arcade_max":100,"arcade_day":1000,"arcade_plays":60}'::jsonb ->> k)::int
+  select ('{"visit_coin":6,"like_give":3,"like_get":12,"rent_base":30,"rent_per_lv":40,"pickup_n":12,"pickup_coin":10,"sell_pct":50,"quests_per_day":3,"market_min":50,"market_max":150,"market_fee":10,"market_list":5,"market_days":3,"market_buys":10,"arcade_on":1,"arcade_min":10,"arcade_max":100,"arcade_day":0,"arcade_plays":0}'::jsonb ->> k)::int
 $f$;
 -- 오늘의 일거리 (순서 그대로 · 받은 일거리 비트도 이 순서)
 create or replace function public.econ_quest_ids() returns text[] language sql immutable as $f$
@@ -116,6 +116,10 @@ update public.app_settings set arcade_on = coalesce(arcade_on, public.econ_conf(
 -- 2026-12-07: 받는 코인을 올리면서 오락실 기본 한도도 올렸어요 → 예전 기본값(5·30·300·40) 그대로인 서버만 새 값으로 (관리자가 바꾼 값은 그대로)
 update public.app_settings set arcade_min = public.econ_conf('arcade_min'), arcade_max = public.econ_conf('arcade_max'), arcade_day = public.econ_conf('arcade_day'), arcade_plays = public.econ_conf('arcade_plays')
   where id = 1 and arcade_min = 5 and arcade_max = 30 and arcade_day = 300 and arcade_plays = 40;
+-- 2026-12-08: 오락실 하루 한도 없음 (0 = 없음) → 예전 기본값(하루 1,000 · 60판) 그대로인 서버만 한 번 0으로 (관리자가 바꾼 값·나중에 다시 건 한도는 그대로)
+alter table public.app_settings add column if not exists arcade_v int not null default 0;
+update public.app_settings set arcade_day = 0, arcade_plays = 0 where id = 1 and arcade_v < 2 and arcade_day = 1000 and arcade_plays = 60;
+update public.app_settings set arcade_v = 2 where id = 1 and arcade_v < 2;
 
 alter table public.econ_day enable row level security;
 alter table public.econ_visits enable row level security;
@@ -444,8 +448,9 @@ begin
   if g is null then return public.j(false, 'game'); end if;
   if p_bet is null or p_bet < (a ->> 'min')::int or p_bet > (a ->> 'max')::int then return jsonb_build_object('ok', false, 'err', 'bet', 'min', (a ->> 'min')::int, 'max', (a ->> 'max')::int); end if;
   e := public.econ_of(me);
-  if e.plays >= (a ->> 'plays')::int then return public.j(false, 'plays'); end if;
-  if e.bet + p_bet > (a ->> 'day')::int then return jsonb_build_object('ok', false, 'err', 'day', 'left', greatest(0, (a ->> 'day')::int - e.bet)); end if;
+  -- 하루 한도는 0이면 없음 (2026-12-08 기본) · 관리자가 숫자를 넣으면 그만큼
+  if (a ->> 'plays')::int > 0 and e.plays >= (a ->> 'plays')::int then return public.j(false, 'plays'); end if;
+  if (a ->> 'day')::int > 0 and e.bet + p_bet > (a ->> 'day')::int then return jsonb_build_object('ok', false, 'err', 'day', 'left', greatest(0, (a ->> 'day')::int - e.bet)); end if;
   w := public.wallet_of(me);
   if w.coins < p_bet then return jsonb_build_object('ok', false, 'err', 'coins', 'coins', w.coins); end if;
   r := random();

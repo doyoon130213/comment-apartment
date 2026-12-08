@@ -954,6 +954,13 @@ section('🎰 행운 오락실 — 한도 · 끄기 · 결과는 서버가');
   ok(coinsOf(K.A) === c0 - spent, '코인 = 처음 - 건 코인 + 받은 코인 (500판 합계 ' + (spent >= 0 ? '−' : '+') + Math.abs(spent) + ')');
   const rtpSlot = ECON.games.slot.table.reduce((a, [n, p]) => a + n / 1000 * p / 100, 0), rtpWheel = ECON.games.wheel.slots.reduce((a, x) => a + x, 0) / ECON.games.wheel.slots.length / 100;
   ok(rtpSlot < 1 && rtpWheel < 1 && ECON.games.coin.pay < 200, '평균하면 조금씩 잃어요 (돌려받는 비율 슬롯 ' + Math.round(rtpSlot * 1000) / 10 + '% · 룰렛 ' + Math.round(rtpWheel * 1000) / 10 + '% · 동전 ' + ECON.games.coin.pay / 2 + '%)');
+  // 2026-12-08: 하루 한도 없음 (0 = 없음) — 오늘 100만 코인·1만 판을 걸었어도 또 할 수 있어요 · 한 판 한도는 그대로
+  one(`select public.admin_arcade(true, ${ECON.arcade.minBet}, ${ECON.arcade.maxBet}, 0, 0)::text`, U.ADM);
+  setCoins(K.A, 1000);
+  psql(`update public.econ_day set bet = 1000000, plays = 10000 where uid = '${K.A}' and day = public.kst_day()`);
+  const u1 = call(K.A, 'arcade_play', 'coin', ECON.arcade.maxBet, 'h');
+  ok(ECON.arcade.dayBet === 0 && ECON.arcade.dayPlays === 0 && u1.ok && u1.plays === 10001 && u1.used === 1000000 + ECON.arcade.maxBet && call(K.A, 'arcade_play', 'coin', ECON.arcade.maxBet + 1, 'h').err === 'bet',
+    '하루 한도 없음 (오늘 100만 코인·1만 판 뒤에도 또) · 한 판 ' + ECON.arcade.maxBet + '까지는 그대로', u1);
   one('select public.admin_arcade(true, 5, 30, 30, 1000)::text', U.ADM);
   psql(`update public.econ_day set bet = 0, plays = 0 where uid = '${K.A}' and day = public.kst_day()`);
   const d1 = call(K.A, 'arcade_play', 'coin', 20, 'h'), d2 = call(K.A, 'arcade_play', 'coin', 20, 't');
@@ -970,6 +977,16 @@ section('🎰 행운 오락실 — 한도 · 끄기 · 결과는 서버가');
   psql(ECO);
   const nw = one('select public.arcade_set()::text', 'anon');
   ok(nw.min === ECON.arcade.minBet && nw.max === ECON.arcade.maxBet && nw.day === ECON.arcade.dayBet && nw.plays === ECON.arcade.dayPlays, '예전 기본 한도 → 새 기본 한도 (' + ECON.arcade.minBet + '~' + ECON.arcade.maxBet + ' · 하루 ' + ECON.arcade.dayBet + ')', nw);
+  // 2026-12-07 기본(하루 1,000 · 60판) 그대로인 서버 → 004 다시 붙이면 한 번만 0(한도 없음)으로 · 그 뒤 관리자가 다시 건 1,000·60은 그대로
+  one(`select public.admin_arcade(true, ${ECON.arcade.minBet}, ${ECON.arcade.maxBet}, 1000, 60)::text`, U.ADM);
+  psql('update public.app_settings set arcade_v = 0 where id = 1', 'super');
+  psql(ECO);
+  const nl = one('select public.arcade_set()::text', 'anon');
+  one(`select public.admin_arcade(true, ${ECON.arcade.minBet}, ${ECON.arcade.maxBet}, 1000, 60)::text`, U.ADM);
+  psql(ECO);
+  const kept = one('select public.arcade_set()::text', 'anon');
+  ok(nl.day === 0 && nl.plays === 0 && kept.day === 1000 && kept.plays === 60, '예전 하루 한도(1,000·60판) → 0(한도 없음) 한 번만 · 관리자가 다시 걸면 그대로', { nl, kept });
+  one(`select public.admin_arcade(true, ${ECON.arcade.minBet}, ${ECON.arcade.maxBet}, ${ECON.arcade.dayBet}, ${ECON.arcade.dayPlays})::text`, U.ADM);
   ok(/permission denied/.test(fails('select * from public.arcade_log', K.A)), '오락실 기록은 브라우저가 못 읽어요');
 }
 
@@ -1093,16 +1110,37 @@ section('🎁 관리사무소 선물 — 관리자가 코인 주기');
   ok(call(K.A, 'admin_gifts').err === 'admin', '주민은 선물·거래 목록을 못 봐요');
 }
 
+/* =====================================================================================================
+   6부: 006_office.sql — 🔑 관리사무소장실 꾸미기 (관리자만)
+   ===================================================================================================== */
+const OFFICE = readFileSync(join(root, 'supabase', '006_office.sql'), 'utf8');
+section('🔑 관리사무소장실 꾸미기 (006_office.sql)');
+{
+  psql(OFFICE); psql(OFFICE); ok(true, '006_office.sql 올리기 (두 번 붙여도 괜찮아요)');
+  const room = { v: 1, paper: 'stripe', wall: 'green', floor: 'tile', floorc: 'brown', rug: 'round', rugc: 'indigo', bed: 'indigo', curtain: 'gold', fairy: true, fairyc: 'gold', lamp: 'warm', win: 'star', winc: 'gold', props: [] };
+  ok(/permission denied/.test(fails(`select public.office_save(${jl(room)})`, 'anon')), '로그인 안 하면 못 불러요');
+  ok(one(`select public.office_save(${jl(room)})::text`, K.N).err === 'admin', '관리자가 아니면 못 꾸며요');
+  ok(/row-level security|permission denied/.test(fails(`insert into public.rooms (handle, data) values ('lanseon.apt', ${jl(room)})`, K.N)), '주민이 rooms 표에 직접 써도 막혀요');
+  const s1 = one(`select public.office_save(${jl(room)})::text`, U.ADM);
+  const got = one(`select data::text from public.rooms where handle = 'lanseon.apt'`, 'anon');
+  ok(s1.ok && got && got.paper === 'stripe' && got.win === 'star', '관리자가 저장 → 누구나 꾸민 관리사무소장실을 봐요', s1);
+  ok(one(`select public.office_save(${jl({ v: 1, paper: 'nope' })})::text`, U.ADM).err === 'shape', '이상한 모양은 거절');
+  psql(`update public.rooms set updated_at = now() - interval '5 seconds' where handle = 'lanseon.apt'`);
+  const s2 = one(`select public.office_save(null)::text`, U.ADM);
+  ok(s2.ok && +one(`select count(*) from public.rooms where handle = 'lanseon.apt'`) === 0, '처음 모양으로 돌리기 (지우기)');
+  one(`select public.office_save(${jl(room)})::text`, U.ADM);
+}
+
 section('다시 붙여넣기 (schema → 002 → 003 → 004) · 탈퇴하면 경제 기록도 같이');
 {
   const snap = () => one(`select json_build_object('e', (select count(*) from public.econ_day), 'l', (select count(*) from public.room_likes), 'm', (select count(*) from public.market),
     'a', (select count(*) from public.arcade_log), 's', public.arcade_set(), 'w', (select json_agg(coins order by uid) from public.wallets),
-    't', (select count(*) from public.trades), 'g', (select count(*) from public.coin_gifts))::text`);
+    't', (select count(*) from public.trades), 'g', (select count(*) from public.coin_gifts), 'o', (select data from public.rooms where handle = 'lanseon.apt'))::text`);
   one('select public.admin_arcade(true, 5, 25, 250, 30)::text', U.ADM);
   const before = snap();
-  psql(SCHEMA); psql(ACC); psql(COINS); psql(ECO); psql(TRADE);
+  psql(SCHEMA); psql(ACC); psql(COINS); psql(ECO); psql(TRADE); psql(OFFICE);
   const after = snap();
-  ok(JSON.stringify(before) === JSON.stringify(after) && after.s.max === 25, 'schema → 002 → 003 → 004 → 005 다시 붙여넣어도 좋아요·장터·오락실 설정·코인 그대로', after.s);
+  ok(JSON.stringify(before) === JSON.stringify(after) && after.s.max === 25, 'schema → 002 → 003 → 004 → 005 → 006 다시 붙여넣어도 좋아요·장터·오락실 설정·코인·관리사무소장실 그대로', after.s);
   ok(one('select public.account_delete()::text', K.A).ok, '하늘고양이 탈퇴');
   const left = one(`select json_build_object('e', (select count(*) from public.econ_day where uid = '${K.A}'), 'l', (select count(*) from public.room_likes where uid = '${K.A}'),
     'v', (select count(*) from public.econ_visits where uid = '${K.A}'), 'a', (select count(*) from public.arcade_log where uid = '${K.A}'))::text`);

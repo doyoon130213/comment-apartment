@@ -58,7 +58,8 @@
 - 🤝 주민 거래 제안(물건 ↔ 물건 · 물건 ↔ 코인 · 값 차이 50%까지 · 고르기만) · 🎁 관리사무소 코인 선물(관리자 → 한 명 · 모두 · ✅ 주민만) → `supabase/005_trade.sql` · 화면 `js/game/econ.js`(거래함·제안 만들기·선물함) · `js/game/social.js`(관리자 🪙 코인 탭 · 계정마다 🪙 코인 주기)
 - 2026-12-07 사용자 요청: 걷기 화면을 손가락으로 끌 때 시점 방향을 반대로(단지 `street.js` · 방 안 `interior.js`) · 코인을 2~3배 더 받게(`coin-rules.js` · `econ-rules.js`) · 디테일(코인 칩 숫자 올라가기 · 코인 튀어 오르기 · 슬롯 릴이 하나씩 멈춤 · 대박이면 꽃가루 · 바닥 동전 반짝임과 줍는 연출 · 걷는 중 '오늘 동전 n/12' · 오늘 벌기 맨 위 '오늘 모은 코인 · 아직 더 받을 수 있는 코인')
 - 2026-12-08 사용자 요청: 하루 코인 한도 없애기(게임 900·판 수·구경 15·좋아요 15/30 → 없음 · 바닥 동전은 1시간마다 새로 = econ_day.pick_hr·pick_cnt 열) · UI 업그레이드(index.html 맨 아래 '✨ UI 다듬기' CSS · 지갑 카드 · 거래 표 카드 · 오락실 테두리 · 금화 칩 · 아래 메뉴 · 꾸미기 물건 바닥 그림자 items3d.js) · .gbanner(게임 문제판)와 선물 띠가 같은 이름이라 게임 문제판이 한 줄로 찌그러지던 것 → 선물 띠를 .giftbar로 · 오락실 안내 .anote → .arnote
-- ⚠️ **사용자가 Supabase SQL Editor에 `003_coins.sql` → `004_economy.sql` → `005_trade.sql`을 이 순서로 붙여넣어야** 이 기능들이 켜져요. 안 붙이면 그 화면만 숨어요. 코인 숫자를 올렸으니 이미 붙였더라도 **003 → 004 → 005를 다시** 붙여야 해요.
+- 2026-12-08 사용자 요청 ②: 🔑 관리사무소장실 꾸미기(관리자만 · 장실 안 🎨 · `supabase/006_office.sql` office_save · social.js enterOfficeDecor · main.js makeOfficeSet/remountOffice) · 🎰 오락실 하루 한도 없음(econ-rules arcade dayBet·dayPlays 0 = 없음 · 004에 arcade_v 표시로 예전 기본값 1,000·60만 한 번 0으로)
+- ⚠️ **사용자가 Supabase SQL Editor에 `003_coins.sql` → `004_economy.sql` → `005_trade.sql` → `006_office.sql`을 이 순서로 붙여넣어야** 이 기능들이 켜져요. 안 붙이면 그 화면만 숨어요. 코인 숫자를 올렸으니 이미 붙였더라도 **003 → 004 → 005를 다시** 붙여야 해요.
 
 ### -lanseon-inbox (main)
 - 인스타 토큰을 연결했어요. Claude 답글 모드(`REPLY_MODE=claude`)가 켜져 있어요.
@@ -85,7 +86,7 @@
    - 12-07 오전에 가입 한도(같은 기기 하루 3개) 때문에 막혔어요.
    - `delete from public.signup_log;`로 가입 기록을 비우고, 새로 가입한 닉네임을 SQL로 `lanseon`으로 바꾸는 중이었어요.
    - 로그인되면 프로필에 ✅ 관리사무소장실이 보여요. 안 되면 README '5. 관리자 정하기'를 다시 봐요.
-5. **Supabase에 `003_coins.sql` → `004_economy.sql` → `005_trade.sql` 다시 붙여넣기** (2026-12-07 코인 숫자를 올렸고 🤝 거래 · 🎁 선물이 새로 생겼어요)
+5. **Supabase에 `003_coins.sql` → `004_economy.sql` → `005_trade.sql` → `006_office.sql` 다시 붙여넣기** (2026-12-07 코인 숫자를 올렸고 🤝 거래 · 🎁 선물이 새로 생겼어요)
 6. (선택) 꾸민 방을 릴스에도 쓰려면 `config.js`의 `reel.useCustomRooms`를 `true`로 바꿔요. 기본값은 `false`(댓글로 지어 준 원래 방)예요.
 
 ## 4. 다음에 할 것

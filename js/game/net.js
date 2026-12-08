@@ -247,6 +247,8 @@ function createReal(url, anonKey, { demoOn, emailDomain }){
     adminGiveAll: (amount, reason, verified) => rpc('admin_give_all', { p_amount: Math.round(+amount || 0), p_reason: reason || null, p_verified: !!verified }, 'acct'),
     adminGifts: () => rpc('admin_gifts', {}, 'acct'),
     resetRoom: h => rpc('reset_room', { p_handle: hNorm(h) }, W()),
+    // 🔑 관리사무소장실 꾸미기 (관리자만 · supabase/006_office.sql · null = 처음 모양)
+    saveOffice: async data => { const r = await rpc('office_save', { p_data: data }, W()); return r && r.detail && /office_save/.test(r.detail) ? { ok: false, err: 'missing' } : r; },
     /* ---------- 💬 동네 수다 ---------- */
     async messages(){ const d = await select(c => c.from('chat_messages').select('id,handle,body,created_at' + (v2 ? ',nick,pid' : '')).order('id', { ascending: false }).limit(100)); return d ? d.reverse() : null; },
     // 실시간: 새 글 · 숨김 · 잠금 → 멈추는 함수
@@ -660,6 +662,7 @@ function createMock({ qs, residents }){
     room: async h => later(120, S.rooms.get(hNorm(h)) || null),
     async saveRoom(h, data){ if (!owns(h)) return { ok: false, err: 'owner' }; if (!checkRoom(data)) return { ok: false, err: 'shape' }; S.rooms.set(hNorm(h), JSON.parse(JSON.stringify(data))); return later(350, { ok: true }); },
     async resetRoom(h){ if (!owns(h)) return { ok: false, err: 'owner' }; S.rooms.delete(hNorm(h)); return later(250, { ok: true }); },
+    async saveOffice(data){ if (!isAdmin()) return { ok: false, err: 'admin' }; if (data == null) S.rooms.delete('lanseon.apt'); else { if (!checkRoom(data) || data.v !== 1) return { ok: false, err: 'shape' }; S.rooms.set('lanseon.apt', JSON.parse(JSON.stringify(data))); } return later(300, { ok: true }); },
     messages: async () => later(150, S.msgs.filter(m => !m.hidden).slice(-100).map(pub)),
     subscribe(l){ listeners.add(l); return () => listeners.delete(l); },
     onSettings(cb){ setListeners.add(cb); return () => setListeners.delete(cb); },
@@ -1134,8 +1137,8 @@ function createMock({ qs, residents }){
       bet = Math.round(+bet || 0);
       if (bet < arc.min || bet > arc.max) return { ok: false, err: 'bet', min: arc.min, max: arc.max };
       const w = wal(a), e = ec(w);
-      if (e.plays >= arc.plays) return { ok: false, err: 'plays' };
-      if (e.bet + bet > arc.day) return { ok: false, err: 'day', left: Math.max(0, arc.day - e.bet) };
+      if (arc.plays > 0 && e.plays >= arc.plays) return { ok: false, err: 'plays' };
+      if (arc.day > 0 && e.bet + bet > arc.day) return { ok: false, err: 'day', left: Math.max(0, arc.day - e.bet) };
       if (w.coins < bet) return { ok: false, err: 'coins', coins: w.coins };
       const r = Math.random(), ri = n => Math.floor(Math.random() * n);
       let win = 0, result;

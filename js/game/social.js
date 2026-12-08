@@ -19,6 +19,7 @@ import { labelOf } from './econ.js';
 import { ECON } from '../econ-rules.js';
 import { $, esc, toast, showSheet, closeSheet, sheetOpen, copyLink, store } from './ui.js';
 import { sfx } from './sfx.js';
+import { OWNER_ID, OFFICE_ROOM } from './office.js';
 
 const hNorm = s => String(s == null ? '' : s).toLowerCase().trim().replace(/^@+/, '').replace(/\s+/g, '');
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -261,9 +262,28 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, coins = nu
     requestAnimationFrame(() => remount(true));
     toast('고르기만 하면 바로 바뀌어요 · 다 되면 💾 저장', 2600);
   }
+  // 🔑 관리사무소장실 꾸미기 (관리자만 · 006_office.sql office_save · 고르기만 · 예전 꾸미기 화면 그대로)
+  function enterOfficeDecor(){
+    const o = hooks.office && hooks.office();
+    if (!o) return;
+    if (!me.admin) { toast('관리사무소장실은 관리자만 꾸밀 수 있어요'); return; }
+    if (D || d2on()) return;
+    hooks.unlook();
+    const saved = o.custom && o.custom.v === 1 ? o.custom : null;
+    const draft = tidyRoom(clone(saved || OFFICE_ROOM));
+    D = { office: true, saved, r: { key: OWNER_ID }, draft, start: clone(draft), sel: -1, tab: 'wall', group: 'study', timer: 0, dirtyAt: 0 };
+    closeSheet(true);
+    $('dTitle').textContent = '🎨 관리사무소장실 꾸미기';
+    $('dFoot').innerHTML = '<button class="btn sm ghost" data-act="dReset">↺ 처음으로</button><span>처음 관리사무소장실로 돌아가요 · 저장하면 모든 주민에게 꾸민 장실로 보여요</span>';
+    document.body.classList.add('decor');
+    renderDecor();
+    requestAnimationFrame(() => remount(true));
+    toast('고르기만 하면 바로 바뀌어요 · 다 되면 💾 저장', 2600);
+  }
   function remount(keep){
     if (!D) return;
-    hooks.remount({ custom: tidyRoom(D.draft), edit: true, keep });
+    if (D.office) hooks.remountOffice({ custom: tidyRoom(D.draft), edit: true, keep });
+    else hooks.remount({ custom: tidyRoom(D.draft), edit: true, keep });
     const s = hooks.stage().set; if (s && s.select) s.select(D.sel);
   }
   function changed(){ clearTimeout(D.timer); D.timer = setTimeout(() => remount(true), 70); renderDecor(); }
@@ -362,8 +382,22 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, coins = nu
     const data = tidyRoom(D.draft);
     if (!checkRoom(data)) { toast('저장할 수 없는 모양이에요 · 처음으로 눌러 주세요'); return; }
     const btn = $('dSave'); btn.disabled = true; btn.textContent = '저장 중…';
-    const res = await net.saveRoom(D.r.key, data);
+    const office = D.office;
+    const res = office ? (net.saveOffice ? await net.saveOffice(data) : { ok: false, err: 'missing' }) : await net.saveRoom(D.r.key, data);
     btn.disabled = false; btn.textContent = '💾 저장';
+    if (!D) return;
+    if (office) {
+      if (!res || !res.ok) {
+        const e = res && res.err;
+        toast(e === 'slow' ? '잠깐만요 · 2초 뒤에 다시 눌러 주세요' : e === 'admin' || e === 'login' ? '관리자 계정으로 로그인해야 저장돼요' : e === 'missing' ? '서버에 supabase/006_office.sql을 먼저 붙여 넣어 주세요' : e === 'shape' ? '저장할 수 없는 모양이에요' : '연결이 잠깐 끊겼어요 · 다시 눌러 주세요', 3200);
+        return;
+      }
+      hooks.setOffice(data);
+      exitDecor(data);
+      sfx.play('ding');
+      toast('저장했어요! 모든 주민에게 꾸민 관리사무소장실로 보여요 🔑', 2800);
+      return;
+    }
     if (!res || !res.ok) {
       const e = res && res.err;
       toast(e === 'slow' ? '잠깐만요 · 2초 뒤에 다시 눌러 주세요' : e === 'owner' ? (v2() ? '이 방 주인으로 인증한 계정만 저장할 수 있어요' : '이 방 주인으로 인증한 기기에서만 저장할 수 있어요') : e === 'shape' ? '저장할 수 없는 모양이에요' : '연결이 잠깐 끊겼어요 · 다시 눌러 주세요', 3000);
@@ -376,9 +410,10 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, coins = nu
   }
   function exitDecor(custom){
     if (!D) return;
-    const r = D.r; D = null;
+    const r = D.r, office = D.office, saved = D.saved; D = null;
     document.body.classList.remove('decor');
     closeSheet(true);
+    if (office) { hooks.remountOffice({ custom: custom === undefined ? saved : custom, edit: false, keep: true }); return; }
     hooks.remount({ custom: custom === undefined ? rooms.get(r.key) || null : custom, edit: false, keep: true });
     refreshRoom();
   }
@@ -390,12 +425,25 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, coins = nu
       '<button class="btn primary" data-act="dSave">💾 저장하고 나가기</button><button class="btn" data-act="dDrop">그냥 나가기</button><button class="btn ghost" data-close>계속 꾸미기</button>');
   }
   function askReset(){
+    if (D && D.office) { showSheet('sheet', '<h2>↺ 처음 장실로 돌릴까요?</h2><p class="big">처음 관리사무소장실 모양으로 돌아가요</p><p class="muted">꾸민 모양은 지워져요 (언제든 다시 꾸밀 수 있어요)</p>' +
+      '<button class="btn primary" data-act="dResetGo">↺ 처음으로</button><button class="btn ghost" data-close>취소</button>'); return; }
     showSheet('sheet', '<h2>↺ 처음 방으로 돌릴까요?</h2><p class="big">댓글로 지어 준 원래 방으로 돌아가요</p><p class="muted">꾸민 방은 지워져요 (언제든 다시 꾸밀 수 있어요)</p>' +
       '<button class="btn primary" data-act="dResetGo">↺ 처음으로</button><button class="btn ghost" data-close>취소</button>');
   }
   async function doReset(){
     if (!D) return;
     closeSheet(true);
+    if (D.office) {
+      if (D.saved) {
+        const res = net.saveOffice ? await net.saveOffice(null) : { ok: false, err: 'missing' };
+        if (!res || !res.ok) { toast(res && (res.err === 'admin' || res.err === 'login') ? '관리자 계정으로 로그인해야 돌릴 수 있어요' : res && res.err === 'missing' ? '서버에 supabase/006_office.sql을 먼저 붙여 넣어 주세요' : '연결이 잠깐 끊겼어요 · 다시 해 주세요'); return; }
+      }
+      if (!D) return;
+      hooks.setOffice(null);
+      exitDecor(null);
+      toast('처음 관리사무소장실로 돌아갔어요', 2400);
+      return;
+    }
     if (rooms.get(D.r.key)) {
       const res = await net.resetRoom(D.r.key);
       if (!res || !res.ok) { toast(res && res.err === 'owner' ? (v2() ? '이 방 주인으로 인증한 계정만 돌릴 수 있어요' : '이 방 주인으로 인증한 기기에서만 돌릴 수 있어요') : '연결이 잠깐 끊겼어요 · 다시 해 주세요'); return; }
@@ -788,6 +836,7 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, coins = nu
       case 'vCopy': if (vReq) copyLink('인증 ' + vReq.code); return true;
       case 'vAgain': { if (vStop) { vStop(); vStop = null; } store.set('verify', null); vReq = null; clearInterval(vTimer); const r = hooks.room() || byKey.get(me.handle); showSheet('sheet', verifyStartHTML(r)); return true; }
       case 'decor': enterDecor(); return true;
+      case 'ofDecor': enterOfficeDecor(); return true;
       case 'dMine': { const r = byKey.get(me.handle); closeSheet(true); if (!r) return true; if (hooks.room() === r) enterDecor(); else hooks.openResident(r, () => enterDecor()); return true; }
       case 'dSave': closeSheet(true); if (d2on()) decor2.save(); else saveDecor(); return true;
       case 'dDrop': closeSheet(true); exitDecor(); return true;
@@ -813,7 +862,7 @@ export function createSocial({ net, CFG, residents, byKey, G, demoOn, coins = nu
   }
 
   return {
-    init, setStatus, click, tagInfo, refreshRoom, customFor, decorTap, decorActive, cancelDecor, openChat, openAdmin, enterDecor,
+    init, setStatus, click, tagInfo, refreshRoom, customFor, decorTap, decorActive, cancelDecor, openChat, openAdmin, enterDecor, enterOfficeDecor,
     isMine, me: () => me,
     // 👤 내 계정 → ✋ 내 방 연결하기 (방 밖에서도)
     startVerify(){ const r = hooks.room(); if (r && !verified.has(r.key)) openVerify(r); else openVerify(null); },

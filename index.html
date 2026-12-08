@@ -156,6 +156,7 @@ body[data-mode=room] #top,body[data-mode=inside] #top{display:none}
 .ititle{flex:1;min-width:0;text-align:center;font-size:15px;font-weight:900;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 2px 10px rgba(20,26,64,.95)}
 body[data-mode=room] #inTitle{visibility:hidden}
 body[data-mode=inside] #lampBtn{display:none}
+body:not([data-mode=inside]) #ofDecorBtn{display:none!important}
 .hs.e span{display:none}
 .ihint{position:fixed;left:0;right:0;bottom:calc(var(--menuH) + 14px);z-index:10;display:none;padding:0 16px;text-align:center;font-size:13px;color:var(--pale);text-shadow:0 2px 8px rgba(20,26,64,.95);pointer-events:none}
 body[data-mode=inside] #inHint{display:block}
@@ -356,7 +357,7 @@ body[data-mode=room] #top2,body[data-mode=inside] #top2,body[data-mode=game] #to
 /* 🎨 꾸미기 (방 보기 위) */
 #decorUI{display:none}
 body.decor #decorUI{display:block}
-body.decor #iTop,body.decor #roomUI,body.decor #menu,body.decor #ihs,body.decor #lookHint{display:none!important}
+body.decor #iTop,body.decor #roomUI,body.decor #menu,body.decor #ihs,body.decor #lookHint,body.decor #inHint{display:none!important}
 .dtop{position:fixed;left:0;right:0;top:0;z-index:22;display:flex;align-items:center;gap:6px;padding:calc(var(--safeT) + 8px) 10px 0;pointer-events:none}
 .dtop .save.dirty{background:var(--orange);border-color:var(--gold)}
 .dpanel{position:fixed;left:0;right:0;bottom:0;z-index:22;max-width:560px;margin:0 auto;height:min(46vh,380px);display:flex;flex-direction:column;padding:8px 10px calc(8px + var(--safeB));border-radius:22px 22px 0 0;background:rgba(20,26,64,.96);border-top:2px solid var(--gold);box-shadow:0 -10px 30px rgba(20,26,64,.55)}
@@ -928,6 +929,7 @@ body[data-mode=home] #toast{top:auto;bottom:calc(var(--menuH) + 232px)}
   <button id="sndBtn" class="tbtn ico" data-act="snd" aria-label="소리 켜기">🔈</button>
   <button id="lampBtn" class="tbtn ico" data-act="lamp" aria-label="스탠드 켜기·끄기">💡</button>
   <button id="lookBtn" class="tbtn" data-act="look">👀 방 안으로</button>
+  <button id="ofDecorBtn" class="tbtn ico" data-act="ofDecor" hidden aria-label="관리사무소장실 꾸미기">🎨</button>
 </section>
 <div id="rmLive" hidden></div>
 <div id="inHint" class="ihint">물건을 눌러 보세요 · 끌어서 둘러보기 · 두 손가락 확대</div>
