@@ -107,6 +107,14 @@ async function boot(){
   await loadStep('관리사무소 · 편의점 짓는 중…', .3);
   const places = buildPlaces(scene, complex, CFG, core);
   places.mountLabels($('plabels'));
+  // 🚪 동 현관 이름표 (단지 화면 · 누르면 그 동 1층 현관으로) — 2026-12-08 사용자 요청 '아파트에 안 들어가져'
+  const dongDoors = Array.from({ length: complex.ND }, (_, d) => {
+    const b = complex.dongBox(d), el = document.createElement('button');
+    el.className = 'plabel off bdoor'; el.dataset.bdong = d; el.setAttribute('aria-label', (d + 1) + '동 현관 들어가기');
+    el.innerHTML = '<i>🚪</i><span>' + (d + 1) + '동 <b>들어가기</b></span>';
+    $('plabels').appendChild(el);
+    return { el, a: new THREE.Vector3((b.min.x + b.max.x) / 2, b.min.y + .32, b.max.z + .05), lv: -1 };
+  });
   const rig = createRig(canvas);
   const { L } = complex;
   rig.setBounds({ x0: L.x - L.S / 2, x1: L.x + L.S / 2, z0: L.z - L.S / 2, z1: L.z + L.S / 2 });
@@ -451,11 +459,15 @@ async function boot(){
   // 걷다가 가까워진 장소 → 아래 버튼
   let nearPlace;
   let nearDong = -1;
-  // 동 입구 (앞면 가운데 · 1.3m 안)
+  // 동 가까이 (어느 벽이든 1.6m 안 · 가장 가까운 동) — 예전엔 앞면 가운데 좁은 칸만이라 찾기 어려웠어요
   function dongNear(){
     const s = street.pose();
-    for (let d = 0; d < complex.ND; d++) { const b = complex.dongBox(d), cx = (b.min.x + b.max.x) / 2; if (Math.abs(s.x - cx) < 1.1 && s.z > b.max.z - .2 && s.z < b.max.z + 1.4) return d; }
-    return -1;
+    let best = -1, bd = 1.6;
+    for (let d = 0; d < complex.ND; d++) {
+      const b = complex.dongBox(d), dx = Math.max(b.min.x - s.x, 0, s.x - b.max.x), dz = Math.max(b.min.z - s.z, 0, s.z - b.max.z), dd = Math.hypot(dx, dz);
+      if (dd < bd) { bd = dd; best = d; }
+    }
+    return best;
   }
   function streetNear(){
     const p = street.near(), dn = p ? -1 : dongNear();
@@ -1000,6 +1012,8 @@ async function boot(){
     if (mode === 'game' && e.target.closest('#menu')) { if (runner.pause() || runner.state() === 'pause') return; runner.exit(); }
     const en = e.target.closest('[data-enter]');
     if (en) { enterPlace(places.byId(en.dataset.enter)); return; }
+    const bdo = e.target.closest('[data-bdong]');
+    if (bdo) { enterBuilding(+bdo.dataset.bdong); return; }   // 🚪 동 현관 이름표 · 카드 버튼
     const pl = e.target.closest('[data-place]');
     if (pl) { const p = places.byId(pl.dataset.place); if (p) openPlace(p); return; }
     const pick = e.target.closest('[data-pick]');
@@ -1071,7 +1085,9 @@ async function boot(){
       return;
     }
     rig.flyTo(dongState(hit.d));   // 멀리서 건물을 누르면 그 동으로 날아가요
+    if (!doorTold) { doorTold = true; setTimeout(() => toast('🚪 ' + (hit.d + 1) + '동 아래 \'들어가기\'를 누르면 동 안으로 들어가요', 2800), 700); }
   }
+  let doorTold = false;
   window.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
     if (sheetOpen()) closeSheet(); else if (mode === 'street') leaveStreet(); else if (mode === 'room' && social && social.decorActive()) social.cancelDecor(); else if (mode === 'room') { if (stage.looking()) toggleLook(); else leaveRoom(); } else if (mode === 'inside' && social && social.decorActive()) social.cancelDecor(); else if (mode === 'inside') leaveInside(); else if (mode === 'game') runner.pause();
@@ -1125,8 +1141,23 @@ async function boot(){
     lastRender = ms; needs = false;
     if (mode === 'explore' && (active || mapDirty)) {
       const ins = insets();
-      minimap.draw(); places.updateLabels(rig, { x0: 0, x1: W, y0: ins.top, y1: ins.bottom }, true); mapDirty = false;
+      minimap.draw(); places.updateLabels(rig, { x0: 0, x1: W, y0: ins.top, y1: ins.bottom }, true); doorLabels(ins); mapDirty = false;
     } else if (freeGame() && (active || mapDirty)) { minimap.draw(); mapDirty = false; }
+  }
+
+  // 🚪 동 현관 이름표: 멀면 🚪만, 가까우면 'n동 들어가기'
+  function doorLabels(ins){
+    const ppm = rig.pxPerM(), lv = ppm >= 26 ? 2 : 1;
+    dongDoors.forEach((D, d) => {
+      let show = lv;
+      const s = rig.toScreen(D.a);
+      const m = lv === 2 ? 52 : 18;   // 이름표가 화면 밖으로 잘리지 않게
+      if (s.x < m || s.x > W - m || s.y < ins.top + 30 || s.y > ins.bottom - 4) show = 0;
+      else if (complex.dongs[d] && !complex.dongs[d].g.visible) show = 0;
+      else { const r = rig.ray(s.x, s.y), h = complex.pick(r); if (h && h.d !== d && h.dist < r.origin.distanceTo(D.a) - .2) show = 0; }   // 앞 동에 가려진 현관은 숨겨요
+      if (show) D.el.style.transform = 'translate(' + s.x.toFixed(1) + 'px,' + s.y.toFixed(1) + 'px) translate(-50%,-100%)';
+      if (show !== D.lv) { D.lv = show; D.el.classList.toggle('off', !show); D.el.classList.toggle('dot', show === 1); }
+    });
   }
 
   /* ---------- 시작 ---------- */

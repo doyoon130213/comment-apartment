@@ -937,6 +937,10 @@ body.bld #lookHint{display:block}
 .kpad.shake .kdots{animation:kshake .4s}
 @keyframes kshake{0%,100%{transform:none}20%{transform:translateX(-10px)}40%{transform:translateX(9px)}60%{transform:translateX(-6px)}80%{transform:translateX(4px)}}
 .lockbtn{margin-left:4px}
+/* 🚪 동 현관 이름표 (단지 화면 · 누르면 동 안으로) */
+.plabel.bdoor{border:2px solid var(--gold);background:linear-gradient(180deg,rgba(255,192,97,.28),rgba(20,26,64,.86))}
+.plabel.bdoor b{color:var(--gold)}
+.plabel.bdoor.dot{width:34px}
 </style>
 <script src="config.js"></script>
 <script src="data/residents.js"></script>
@@ -964,7 +968,7 @@ body.bld #lookHint{display:block}
   "./js/game/items3d.js": "./js/game/items3d.js?v=c217b380",
   "./js/game/items3d2.js": "./js/game/items3d2.js?v=6517d9ca",
   "./js/game/lobby.js": "./js/game/lobby.js?v=942af127",
-  "./js/game/main.js": "./js/game/main.js?v=a98d7c2a",
+  "./js/game/main.js": "./js/game/main.js?v=e89e6f8e",
   "./js/game/minigame.js": "./js/game/minigame.js?v=694b5b3d",
   "./js/game/minimap.js": "./js/game/minimap.js?v=d676b55c",
   "./js/game/myroom.js": "./js/game/myroom.js?v=60026a64",
@@ -1143,6 +1147,6 @@ body.bld #lookHint{display:block}
   setTimeout(function(){ if (!(window.GAME && window.GAME.started)) msg(); }, location.protocol === 'file:' ? 0 : 20000);
 })();
 </script>
-<script type="module" src="js/game/main.js?v=a98d7c2a"></script>
+<script type="module" src="js/game/main.js?v=e89e6f8e"></script>
 </body>
 </html>
