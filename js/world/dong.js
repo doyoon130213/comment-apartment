@@ -25,14 +25,16 @@ export function dongTexture(label){
 }
 
 // 🍖 옥상 바베큐장 (km_mj12 요청) — 카메라 쪽에 가장 가까운 동 옥상에만 · 기본 도형 (로고·글자 없음)
-//   y = 옥상 바닥 높이 (슬래브 윗면 = y + .14) · 옥탑·물탱크·안테나와 안 겹치게 앞쪽 가운데에 놓아요
+//   y = 옥상 바닥 높이 (슬래브 윗면 = y + .14) · 1.6배로 키워서 릴스 전경에서도 보여요 · 앞쪽 가운데 (옥탑·물탱크·안테나와 안 겹쳐요)
 export function addRooftopBBQ(K, y){
-  const ry = y + .14, gx = -.25, gz = .42, tx = .72, tz = .42;
-  K.b(C.dark, .62, .26, .36, gx, ry + .3, gz); K.b('*' + C.orange, .5, .03, .26, gx, ry + .445, gz);   // 숯불 그릴 (숯불은 빛나요)
-  K.c(C.gray, .03, .2, gx - .24, ry + .1, gz); K.c(C.gray, .03, .2, gx + .24, ry + .1, gz);             // 그릴 다리
-  K.c(C.cream, .3, .04, tx, ry + .36, tz); K.c(C.brown, .03, .32, tx, ry + .18, tz);                    // 테이블
-  K.c(C.coral, .11, .11, tx - .42, ry + .055, tz); K.c(C.gold, .11, .11, tx + .42, ry + .055, tz);      // 의자 둘
-  K.c(C.gray, .025, 1.1, tx, ry + .55, tz); K.c(C.orange, .5, .14, tx, ry + 1.2, tz, 0, 0, 0, 8);      // 파라솔 기둥 · 지붕
+  const S = 1.6, ry = y + .14, cx = .7, cz = .42;   // S = 배율 · (cx, cz) = 세트 가운데 (옥상 좌표)
+  const X = x => cx + x * S, Z = z => cz + z * S, Y = h => ry + h * S;   // 세트 안 좌표 → 옥상 좌표
+  const gx = -.6, tx = .37;   // 그릴 · 테이블 (세트 안 좌표)
+  K.b(C.dark, .62 * S, .26 * S, .36 * S, X(gx), Y(.3), Z(0)); K.b('*' + C.orange, .5 * S, .03 * S, .26 * S, X(gx), Y(.445), Z(0));   // 숯불 그릴 (숯불은 빛나요)
+  K.c(C.gray, .03 * S, .2 * S, X(gx - .24), Y(.1), Z(0)); K.c(C.gray, .03 * S, .2 * S, X(gx + .24), Y(.1), Z(0));                         // 그릴 다리
+  K.c(C.cream, .3 * S, .04 * S, X(tx), Y(.36), Z(0)); K.c(C.brown, .03 * S, .32 * S, X(tx), Y(.18), Z(0));                                 // 테이블
+  K.c(C.coral, .11 * S, .11 * S, X(tx - .42), Y(.055), Z(0)); K.c(C.gold, .11 * S, .11 * S, X(tx + .42), Y(.055), Z(0));                    // 의자 둘
+  K.c(C.gray, .025 * S, 1.1 * S, X(tx), Y(.55), Z(0)); K.c(C.orange, .7, .14 * S, X(tx), Y(1.1) + .07 * S, Z(0), 0, 0, 0, 8);            // 파라솔 기둥 · 지붕 (지붕은 옥상 가장자리 안)
 }
 // 카메라 쪽에 가장 가까운 동 (단지 전경과 같은 시점) — 릴스와 게임이 같은 동에 바베큐장을 놓아요
 export function frontDong(G, ND, az = 38.42 * Math.PI / 180){

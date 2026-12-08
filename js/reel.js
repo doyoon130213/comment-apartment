@@ -899,6 +899,20 @@ function teaseTagsAt(t, st){
     e.style.opacity = a.toFixed(3); e.style.visibility = 'visible';
   });
 }
+// 옥상 바베큐장 표시 (km_mj12 요청): 첫 장면 단지 전경 동안만, 카메라 쪽 동 파라솔 옆에 🍖 한 개 (글자 없이 · 자막 칩과 안 겹치게 오른쪽)
+const BBQ0 = 3.9, BBQ1 = 4.9;
+const bbqTag = document.createElement('div'); bbqTag.className = 'idtag crown'; bbqTag.textContent = '🍖';
+stage.insertBefore(bbqTag, el.hint);
+const bbqTop = () => dongPos(frontD).add(new THREE.Vector3(1.29, PL + FLOORS[frontD] * FH + 2.0, .42));   // 파라솔 꼭대기 근처 (addRooftopBBQ 와 같은 자리)
+function bbqTagAt(t, st){
+  const P = toScreen(bbqTop(), st), w = bbqTag.offsetWidth, h = bbqTag.offsetHeight;
+  const inView = P.x > 64 && P.x < 894 && P.y > 300 && P.y < 1420;   // 옥상이 화면 안에 있을 때만 (카메라가 아직 움직이는 동안엔 숨겨요)
+  const a = (inView ? 1 : 0) * easeOut(seg(t, BBQ0, BBQ0 + .25)) * (1 - seg(t, BBQ1 - .25, BBQ1));
+  if (a <= .001) { hideEl(bbqTag); return; }
+  const x = clamp(P.x + 40, 64, 894 - w), y = clamp(P.y - h / 2, 300, 1420 - h);
+  bbqTag.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) scale(' + (.6 + .4 * backOut(seg(t, BBQ0, BBQ0 + .25))).toFixed(3) + ')';
+  bbqTag.style.opacity = a.toFixed(3); bbqTag.style.visibility = 'visible';
+}
 // 꽃가루: 🥇 선착순 1호 방이 열릴 때 · 목표 시설이 생길 때 (터지는 자리 = 그때 화면에 보이는 시설 지붕)
 const CONF = [];
 // life: 날아가는 시간 배율 · before: 이 글자 뒤에 깔아요 (카드 글자를 가리지 않게)
@@ -1218,7 +1232,7 @@ function renderAt(tIn){
   if (mode) roomAt(t, mode); else if (rs) rs.use(false, bloom);
 
   // 글자
-  if (OPEN) openText(t, st); else { epText(t); funTagsAt(t, st); teaseTagsAt(t, st); }
+  if (OPEN) openText(t, st); else { epText(t); funTagsAt(t, st); teaseTagsAt(t, st); bbqTagAt(t, st); }
   let tagA = 0, tagK = -1;
   slots.forEach((s, k) => { const a = easeOut(seg(t, s.tagIn, s.tagIn + .25)) * (1 - seg(t, s.q0 - .05, s.q0 + .2)); if (a > tagA) { tagA = a; tagK = k; } });
   if (tagK >= 0) showTag(tagK);
