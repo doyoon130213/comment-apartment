@@ -850,6 +850,13 @@ function createMock({ qs, residents }){
             if (b.p && b.p.m === 'room' && el > 10) Object.assign(b.p, { rx: r1(-1.3 + Math.random() * 2.6), ry: 1.6, rz: r1(-1.2 + Math.random() * 2.4), ra: r1((Math.random() - .5) * 6) });
             b.until = Date.now() + (el > 10 ? 5000 : 7000); return;
           }
+          // ?mock=door: 두 명은 1동 안 (현관 · 1층 복도)을 걸어 다녀요
+          if (flags.has('door') && (b.i === 4 || b.i === 7)) {
+            const s = spot(), f = b.i === 4 ? 0 : 1;
+            b.p = { v: 1, n: b.f.nick, p: 'mock.' + b.key, m: 'bld', x: r1(s.x), z: r1(s.z), bd: 0, bf: f,
+              rx: r1(f ? -4 + Math.random() * 8 : -2 + Math.random() * 4), rz: r1(f ? .1 + Math.random() * .8 : -1.2 + Math.random() * 3), ra: r1((Math.random() - .5) * 6) };
+            b.until = Date.now() + 4000; return;
+          }
           // 처음 1분 가까이: 네 명은 공원에 모여 놀아요 (사람이 모인 모습 미리 보기)
           if ([1, 2, 5, 6].includes(b.i) && el < 50 && parkP()) { const s = parkP(); b.p = { v: 1, n: b.f.nick, p: 'mock.' + b.key, m: 'look', x: r1(s.x), z: r1(s.z) }; b.until = Date.now() + 9000; return; }
           const r = Math.random();

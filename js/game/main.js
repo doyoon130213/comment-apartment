@@ -243,7 +243,7 @@ async function boot(){
   }
 
   /* ---------- 모드: home(첫 화면) · explore(둘러보기) · toRoom(창문으로 가는 중) · room(방 보기) · game(미니게임) ---------- */
-  let roomList = [], peopleSet = null;   // 지금 방에 놀러 온 사람 (online.js → 집 무대)
+  let roomList = [], peopleSet = null, bldList = [];   // 지금 방에 놀러 온 사람 (online.js → 집 무대)
   let mode = 'loading', roomPrev = null, roomR = null, hinted = false, social = null, cloud = null, account = null, online = null, coins = null, econ = null;
   // 실내 위 줄의 🔈 (게임의 소리 버튼과 같은 소리 설정)
   function sndIcon(){ const b = $('sndBtn'); if (!b) return; b.textContent = sfx.on ? '🔊' : '🔈'; b.setAttribute('aria-label', sfx.on ? '소리 끄기' : '소리 켜기'); }
@@ -481,10 +481,13 @@ async function boot(){
     const me = myDong(), units = unitsOf(d, Math.max(1, floor));
     const inDong = clamp(N - d * G.PER_DONG, 0, G.PER_DONG);
     const set = buildBuildingSet({ kind: floor ? 'floor' : 'lobby', dong: d, floor, floors: floorsOf(d), title: (d + 1) + '동', town: CFG.name || '랜선아파트',
-      units, from, seed: core.hash('bld' + d) % 997, residents: inDong, mine: !!(me && me.d === d) });
+      units, from, seed: core.hash('bld' + d) % 997, residents: inDong, mine: !!(me && me.d === d),
+      onPerson: p => { if (online && p && p.k) online.openProfile(p.k); } });
     if (stage.set && (stage.set === shopSet || stage.set === officeSet)) stage.detach();
     if (social) social.leaveRoom();
+    const same = bld && bld.d === d && bld.floor === floor;
     bld = { d, floor, set, units };
+    if (same) set.setPeople(bldList); else bldList = [];   // 같은 층 그대로면 사람도 그대로 · 새 층이면 online.js가 다시 보내 줘요
     insidePlace = { kind: 'bld', d, floor };
     setMode('inside');
     $('inTitle').textContent = '🏢 ' + (d + 1) + '동 ' + (floor ? floor + '층' : '현관');
@@ -1229,6 +1232,13 @@ async function boot(){
       eye: () => (stage.on && stage.set && stage.set.walk ? stage.lookAt() : null),
       street: () => (mode === 'street' ? { ...street.pose(), az: street.az() } : null),   // 단지 걷는 중 → 내 발 자리   // 집 안을 걷는 중이면 그 자리를 보내요
       roomPeople: list => { roomList = list; peopleSet = null; },
+      // 🏢 동 안: 보낼 자리 (단지에선 그 동 현관 앞 · 같은 층 사람에겐 복도 안 자리) · 같은 층 사람 받기
+      bld: () => {
+        if (!bld || mode !== 'inside' || !insidePlace || insidePlace.kind !== 'bld') return null;
+        const b = complex.dongBox(bld.d), e = stage.lookAt();
+        return { d: bld.d, f: bld.floor, gx: (b.min.x + b.max.x) / 2, gz: b.max.z + .8, ...(e ? { x: e.x, z: e.z, yaw: e.yaw } : {}) };
+      },
+      bldPeople: list => { bldList = list; if (bld && bld.set && bld.set.setPeople) bld.set.setPeople(list); },
       blockedRefresh: () => account.refreshBlocked(),
       shop: () => (shopPlace ? doorOf(shopPlace) : null),
       canTrade: () => !!(econ && econ.tradeReady()),

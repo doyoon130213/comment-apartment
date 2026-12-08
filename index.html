@@ -889,6 +889,10 @@ body[data-mode=home] #toast{top:auto;bottom:calc(var(--menuH) + 232px)}
 /* 🏢 동 안 (현관·복도) · 🛗 엘리베이터 · 🔐 도어락 키패드 (2026-12-08) */
 body.walk.look[data-mode=inside] #joy{display:block}
 body.bld #lookBtn,body.bld #inHint,body.bld #lampBtn{display:none!important}
+/* 🏢 동 안에서도 위쪽 코인 · 🟢 지금 ○명 · 관리 줄을 보여요 (단지에서와 같은 자리) */
+body.bld[data-mode=inside]:not(.decor) #top2,body[data-mode=room]:not(.decor) #top2{display:flex!important}
+/* 방에서는 '이 방 구경 중'을 코인·접속 줄 아래로 */
+body[data-mode=room] #rmLive{top:calc(var(--safeT) + 114px)}
 body:not(.bld) #bdNear,body.decor #bdNear{display:none!important}
 body.bld #lookHint{display:block}
 .ride{position:fixed;inset:0;z-index:19;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;pointer-events:none;color:var(--pale);text-shadow:0 2px 12px rgba(20,26,64,.8)}

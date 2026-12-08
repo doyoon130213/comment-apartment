@@ -8,6 +8,8 @@ import * as THREE from 'three';
 import { C, SKY, kit, mergeStatic } from '../world/index.js';
 import { upgrade, canvasTex, textPlate, makeDust, disposeSet, FONT } from './interior.js';
 import { sfx } from './sfx.js';
+import { buildAvatar } from './house.js';
+import { esc } from './ui.js';
 
 const deg = Math.PI / 180, HP = Math.PI / 2, PI = Math.PI;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -320,6 +322,62 @@ export function buildBuildingSet(o){
     }
   };
 
+  /* 같은 동 같은 층에 있는 다른 사람 (online.js → main.js → setPeople) */
+  const people = new Map(), peopleG = new THREE.Group(); root.add(peopleG);
+  let tagBox = null;
+  const tagsEl = () => {
+    if (tagBox && tagBox.isConnected) return tagBox;
+    const host = document.getElementById('ihs'); if (!host) return null;
+    tagBox = document.createElement('div'); tagBox.className = 'ptags'; host.appendChild(tagBox);
+    people.forEach(q => { q.el = null; });
+    return tagBox;
+  };
+  const inRect = (x, z) => rects.some(([x0, x1, z0, z1]) => x >= x0 && x <= x1 && z >= z0 && z <= z1);
+  const spotFor = seed => {   // 자리를 안 보낸 사람: 아이디마다 정해진 자리
+    const [x0, x1, z0, z1] = rects[0], a = (seed % 1000) / 1000, b = ((seed >>> 10) % 1000) / 1000;
+    return { x: lerp(x0 + .3, x1 - .3, a), z: lerp(z0 + .2, z1 - .2, b), ra: (seed % 628) / 100 };
+  };
+  function setPeople(list){
+    const seen = new Set();
+    (list || []).slice(0, 12).forEach((p0, n) => {
+      const e = p0.eye, ok = e && [e.x, e.z].every(Number.isFinite) && inRect(e.x, e.z);
+      const q0 = ok ? { x: e.x, z: e.z, ra: e.yaw || 0 } : spotFor((p0.seed >>> 0) + n * 7);
+      seen.add(p0.id);
+      let q = people.get(p0.id);
+      if (!q || q.animal !== p0.animal || q.color !== p0.color) {
+        if (q) { peopleG.remove(q.g); if (q.el) q.el.remove(); }
+        const g = buildAvatar(p0.animal, p0.color); g.position.set(q0.x, 0, q0.z); g.rotation.y = q0.ra;
+        peopleG.add(g);
+        q = { g, animal: p0.animal, color: p0.color, el: null };
+        people.set(p0.id, q);
+      }
+      Object.assign(q, { to: V(q0.x, 0, q0.z), ra: q0.ra, nick: p0.nick || '', v: !!p0.v, raw: p0 });
+    });
+    people.forEach((q, id) => { if (!seen.has(id)) { peopleG.remove(q.g); if (q.el) q.el.remove(); people.delete(id); } });
+  }
+  function tickPeople(now, dt, cam){
+    if (!people.size) return false;
+    const host = tagsEl(), W = window.innerWidth, H = window.innerHeight;
+    people.forEach(q => {
+      q.g.position.lerp(q.to, 1 - Math.exp(-dt * 4));
+      q.g.rotation.y += Math.atan2(Math.sin(q.ra - q.g.rotation.y), Math.cos(q.ra - q.g.rotation.y)) * (1 - Math.exp(-dt * 8));
+      q.g.position.y = Math.abs(Math.sin(now * 7)) * .03 * Math.min(1, q.g.position.distanceTo(q.to) * 8);
+      if (!host) return;
+      if (!q.el) {
+        q.el = document.createElement('button'); q.el.className = 'ptag';
+        q.el.innerHTML = '<b>' + esc(q.nick) + '</b>' + (q.v ? '<i>✅</i>' : '');
+        q.el.addEventListener('click', ev => { ev.stopPropagation(); if (o.onPerson) o.onPerson(q.raw); });
+        host.appendChild(q.el);
+      }
+      const P = q.g.position.clone(); P.y += 1.15;
+      const s = P.project(cam);
+      const vis = s.z < 1 && s.x > -1.05 && s.x < 1.05 && s.y > -1.05 && s.y < 1.05;
+      q.el.style.display = vis ? '' : 'none';
+      if (vis) q.el.style.transform = 'translate(' + ((s.x + 1) / 2 * W).toFixed(1) + 'px,' + ((1 - s.y) / 2 * H).toFixed(1) + 'px) translate(-50%,-100%)';
+    });
+    return true;
+  }
+
   const box = new THREE.Box3(V(X0 - .2, -.3, Z0 - .2), V(X1 + .2, CEIL + .1, Z1 + .2));
   const set = {
     id: lobby ? 'lobby' : 'floor' + o.floor, kind: o.kind, floor: o.floor || 0, group: root, box, target: V(cx, 1.0, cz),
@@ -347,9 +405,11 @@ export function buildBuildingSet(o){
     tick(now, dt, cam){
       dust.material.uniforms.time.value = now; dust.material.uniforms.scale.value = cam.projectionMatrix.elements[5] * 600;
       const a = elev.tick(now, dt);
+      tickPeople(now, dt, cam);
       return a || true;
     },
-    dispose(){ disposeSet(root); }
+    setPeople,
+    dispose(){ people.forEach(q => { if (q.el) q.el.remove(); }); if (tagBox) tagBox.remove(); disposeSet(root); }
   };
   return set;
 }

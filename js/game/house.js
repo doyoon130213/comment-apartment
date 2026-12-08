@@ -158,7 +158,7 @@ function buildWindow(parent, w, cu, seed){
 
 /* ---------- 캐릭터 (같은 방에 놀러 온 사람) ---------- */
 const SPH = new THREE.IcosahedronGeometry(1, 1), CONE = new THREE.ConeGeometry(1, 1, 8);
-function buildAvatar(animal, color){
+export function buildAvatar(animal, color){
   const g = new THREE.Group(), { sph, cone } = avatarParts(animal, color);
   const put = (geo, [x, y, z, sx, sy, sz, c, rz = 0, rx = 0]) => { const m = new THREE.Mesh(geo, smat(c, { rough: .7 })); m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.rotation.set(rx, 0, rz); m.castShadow = true; g.add(m); };
   sph.forEach(p => put(SPH, p)); cone.forEach(p => put(CONE, p));

@@ -17,7 +17,7 @@ import { sfx } from './sfx.js';
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
 const num = v => typeof v === 'number' && Number.isFinite(v);
 const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100;
-const MODE_TEXT = { look: '둘러보는 중', home: '둘러보는 중', room: '방 구경 중', game: '게임 중', shop: '편의점 구경 중' };
+const MODE_TEXT = { look: '둘러보는 중', home: '둘러보는 중', room: '방 구경 중', game: '게임 중', shop: '편의점 구경 중', bld: '아파트 동 안' };
 const RECHECK = 5 * 60e3;      // 다른 사람 확인을 5분마다 새로
 const VISIT_AGAIN = 10 * 60e3; // 같은 사람 '놀러 왔어요' 알림은 10분에 한 번
 const hash = s => { let h = 2166136261; for (const ch of String(s)) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; } return h; };
@@ -112,12 +112,20 @@ export function createOnline({ net, CFG, scene, rig, complex, G, residents, byKe
     }
     const sw = m === 'street' && hooks.street ? hooks.street() : null;   // 🚶 단지 걷는 중 → 내 발 자리
     if (sw && num(sw.x) && num(sw.z)) return { v: 1, n: a.nick, p: pass.pass, m: 'look', x: r1(sw.x), z: r1(sw.z) };
+    // 🏢 동 안(현관·복도) → 단지에서는 그 동 현관 앞 · 같은 동 같은 층 사람에게는 복도 안 자리
+    const b = m === 'inside' && hooks.bld ? hooks.bld() : null;
+    if (b && [b.gx, b.gz, b.d, b.f].every(num)) {
+      const o = { v: 1, n: a.nick, p: pass.pass, m: 'bld', x: r1(b.gx), z: r1(b.gz), bd: b.d | 0, bf: b.f | 0 };
+      if ([b.x, b.z, b.yaw].every(num)) Object.assign(o, { rx: r1(clamp(b.x, -30, 30)), rz: r1(clamp(b.z, -5, 5)), ra: r1(Math.atan2(Math.sin(b.yaw), Math.cos(b.yaw))) });
+      return o;
+    }
     const d = m === 'inside' && hooks.shop ? hooks.shop() : null;   // 편의점 안 → 편의점 문 앞
     const g = d && num(d.x) && num(d.z) ? d : ground();
     return { v: 1, n: a.nick, p: pass.pass, m: m === 'game' ? 'game' : m === 'inside' ? 'shop' : m === 'home' ? 'home' : 'look', x: r1(g.x), z: r1(g.z) };
   }
-  const same = (a, b) => !!a && !!b && a.g === b.g && a.n === b.n && a.p === b.p && a.m === b.m && a.x === b.x && a.y === b.y && a.z === b.z && a.rx === b.rx && a.ry === b.ry && a.rz === b.rz && a.ra === b.ra;
-  const far = (a, b) => !a || !b || a.m !== b.m || a.g !== b.g || a.n !== b.n || a.p !== b.p || Math.hypot((a.x || 0) - (b.x || 0), (a.z || 0) - (b.z || 0), (a.y || 0) - (b.y || 0)) >= (a.m === 'room' ? .05 : MOVE)
+  const same = (a, b) => !!a && !!b && a.g === b.g && a.n === b.n && a.p === b.p && a.m === b.m && a.bd === b.bd && a.bf === b.bf && a.x === b.x && a.y === b.y && a.z === b.z && a.rx === b.rx && a.ry === b.ry && a.rz === b.rz && a.ra === b.ra;
+  const far = (a, b) => !a || !b || a.m !== b.m || a.g !== b.g || a.n !== b.n || a.p !== b.p || a.bd !== b.bd || a.bf !== b.bf || Math.hypot((a.x || 0) - (b.x || 0), (a.z || 0) - (b.z || 0), (a.y || 0) - (b.y || 0)) >= (a.m === 'room' ? .05 : MOVE)
+    || (a.m === 'bld' && Math.hypot((a.rx || 0) - (b.rx || 0), (a.rz || 0) - (b.rz || 0)) >= .3)
     || (a.m === 'room' && ((a.rx === undefined) !== (b.rx === undefined) || Math.hypot((a.rx || 0) - (b.rx || 0), (a.rz || 0) - (b.rz || 0), (a.ry || 0) - (b.ry || 0)) >= .3 || Math.abs((a.ra || 0) - (b.ra || 0)) > .5));
   function maybeSend(now){
     if (!ch) return;
@@ -249,6 +257,7 @@ export function createOnline({ net, CFG, scene, rig, complex, G, residents, byKe
     for (const k of [...people.keys()]) if (!seen.has(k)) people.delete(k);
     visitors();
     roomPeople(true);
+    bldPeople(true);
     dirty = true;
     hooks.needs && hooks.needs();
   }
@@ -288,6 +297,25 @@ export function createOnline({ net, CFG, scene, rig, complex, G, residents, byKe
     if (!force && sig === roomSig) return;
     roomSig = sig;
     if (hooks.roomPeople) hooks.roomPeople(list);
+  }
+  // 🏢 같은 동 같은 층(현관 = 0층)에 있는 사람 → 동 무대 (js/game/lobby.js setPeople)
+  let bldSig = '', bldAt = 0;
+  function bldPeople(force){
+    const now = performance.now();
+    if (!force && now - bldAt < 400) return;
+    bldAt = now;
+    const b = hooks.mode() === 'inside' && hooks.bld ? hooks.bld() : null;
+    const list = [];
+    if (b && enabled) people.forEach(P => {
+      const m = P.m;
+      if (m.m !== 'bld' || m.bd !== b.d || m.bf !== b.f) return;
+      const eye = [m.rx, m.rz].every(num) ? { x: m.rx, z: m.rz, yaw: num(m.ra) ? m.ra : 0 } : null;
+      list.push({ id: P.info.id, k: P.k, animal: P.info.a, color: P.info.c, nick: P.info.n, v: !!P.info.h, eye, seed: hash(P.info.id) });
+    });
+    const sig = (b ? b.d + ':' + b.f : '-') + '|' + list.map(q => q.id + (q.eye ? q.eye.x + ',' + q.eye.z + ',' + q.eye.yaw : '')).join(';');
+    if (!force && sig === bldSig) return;
+    bldSig = sig;
+    if (hooks.bldPeople) hooks.bldPeople(list);
   }
   function roomLive(){
     const el = $('rmLive'); if (!el) return;
@@ -421,6 +449,7 @@ export function createOnline({ net, CFG, scene, rig, complex, G, residents, byKe
     if (m !== lastMode) { lastMode = m; dirty = true; }
     if (visitLater && !visitBusy()) { visitLater = false; visitors(); }
     if (m === 'room') roomPeople(false);   // 방 무대가 바뀌어도 (옆집·다시 짓기) 다시 세워요
+    if (m === 'inside') bldPeople(false);   // 🏢 층을 옮겨도 다시 세워요
     if (!cam && !dirty && !animating && now - lastLabel < 500) return false;
     animating = draw(t, dt);
     if (animating || dirty || cam || now - lastLabel > 120) { labels(); lastLabel = now; }
@@ -460,7 +489,7 @@ export function createOnline({ net, CFG, scene, rig, complex, G, residents, byKe
     const n = Math.max(synced ? total : 0, 1), shownN = accts.length + (meVisible ? 1 : 0), others = Math.max(0, n - shownN);
     let h = '<div id="olist"><div class="unitchip">🟢 지금 접속 중</div><h2>지금 ' + n.toLocaleString('ko-KR') + '명이 단지에 있어요</h2>' +
       '<p class="muted">캐릭터가 보이는 계정 ' + shownN + '명' + (others ? ' · 구경꾼 ' + others + '명 (로그인 안 했거나 위치를 숨겼어요)' : '') + '</p>';
-    if (meVisible) h += row({ n: acct.nick, a: acct.animal, c: acct.color, h: st && st.handle, id: acct.id }, MODE_TEXT[hooks.mode() === 'room' ? 'room' : hooks.mode() === 'game' ? 'game' : hooks.mode() === 'inside' ? 'shop' : 'look'], ' data-act="acct"', true);
+    if (meVisible) h += row({ n: acct.nick, a: acct.animal, c: acct.color, h: st && st.handle, id: acct.id }, MODE_TEXT[hooks.mode() === 'room' ? 'room' : hooks.mode() === 'game' ? 'game' : hooks.mode() === 'inside' ? (hooks.bld && hooks.bld() ? 'bld' : 'shop') : 'look'], ' data-act="acct"', true);
     else if (acct) h += '<div class="onote">📍 ' + (acct.hide ? '내 위치를 숨겨서 나는 숫자에만 세요' : '지금은 내 캐릭터가 다른 사람에게 안 보여요') + '</div>';
     else h += '<div class="onote">👤 로그인하면 내 캐릭터도 단지에 보여요 <button class="btn sm primary" data-act="acct">👤 로그인</button></div>';
     h += accts.length ? accts.sort((a, b) => a.info.n.localeCompare(b.info.n, 'ko')).map(P => row(P.info, statusText(P), ' data-oprof="' + esc(P.k) + '"')).join('')
