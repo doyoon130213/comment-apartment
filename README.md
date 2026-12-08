@@ -48,7 +48,7 @@ Supabase 무료 요금제로 충분해요. 아래를 순서대로 한 번만 하
 
 ### 2. SQL 붙여넣기 (`schema.sql` → `002_accounts.sql` → `003_coins.sql` → `004_economy.sql` → `005_trade.sql` → `006_office.sql` → `007_doorlock.sql` 순서)
 
-> **한 번에 하기 (추천):** `supabase/all.sql` 하나만 **통째로** 붙여넣고 **Run** 하면 아래 1~8을 다 한 것과 같아요. 파일 7개를 순서대로 이어 붙인 거라(`npm run sql`이 자동으로 만들어요) 몇 번을 다시 붙여도 글·방·계정·코인 기록은 그대로예요. SQL Editor에 예전에 저장해 둔 쿼리 탭들은 지워도 데이터에는 아무 일 없어요.
+> **두 번에 하기 (추천):** **New query**에 `supabase/all-1.sql`을 **통째로** 붙여넣고 **Run** → 다시 **New query**에 `supabase/all-2.sql`을 **통째로** 붙여넣고 **Run**. 이러면 아래 1~8을 다 한 것과 같아요. 파일 7개를 순서대로 이어 반씩 나눈 거라(`all-1` = schema·002 · `all-2` = 003~007 · `npm run sql`이 자동으로 만들어요) 몇 번을 다시 붙여도 글·방·계정·코인 기록은 그대로예요. 꼭 **all-1 → all-2** 순서로요. SQL Editor에 예전에 저장해 둔 쿼리 탭들은 지워도 데이터에는 아무 일 없어요.
 > 아래는 파일을 하나씩 붙이는 방법이에요.
 
 1. 왼쪽 메뉴에서 **SQL Editor** → **New query**를 눌러요.

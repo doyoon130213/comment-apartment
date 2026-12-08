@@ -3,7 +3,7 @@
 //   002_accounts.sql ← 닉네임 규칙·캐릭터 js/account-rules.js
 //   003_coins.sql    ← 코인 규칙 js/coin-rules.js · 아이템·가격·집 단계 js/room-items.js
 //   004_economy.sql  ← 경제 규칙 js/econ-rules.js (일거리 · 장터 · 오락실)
-//   all.sql          ← 위 파일 7개(schema → 002 → … → 007)를 순서대로 이은 것 (한 번에 붙여넣기용)
+//   all-1.sql · all-2.sql ← 위 파일 7개를 순서대로 이어 반씩 나눈 것 (1 = schema·002 · 2 = 003~007 · 붙여넣기용)
 // 사용법: npm run sql   → 그다음 Supabase SQL 창에 바뀐 파일을 통째로 다시 붙여넣기 (순서 schema → 002 → 003 · 글·방·계정·코인 기록은 안 지워져요)
 //         npm run sql -- --check   → 바꿀 게 있는지만 확인 (테스트에서 써요)
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -300,21 +300,23 @@ for (const [file, blocks] of Object.entries(FILES)) {
   }
 }
 
-// 한 번에 붙여넣기용: 아래 순서대로 이어 붙인 supabase/all.sql (파일마다 다시 붙여도 데이터가 그대로라 한 번에 돌려도 같아요)
-const ORDER = ['schema.sql', '002_accounts.sql', '003_coins.sql', '004_economy.sql', '005_trade.sql', '006_office.sql', '007_doorlock.sql'];
-const all = '-- 랜선아파트 Supabase 전체 (자동 생성 · npm run sql) — 이 파일 하나만 SQL 창에 통째로 붙여넣고 Run 하면 돼요\n' +
-  '-- 고칠 때는 이 파일이 아니라 아래 원래 파일을 고치고 npm run sql 로 다시 만들어요 · 몇 번을 다시 붙여도 글·방·계정·코인 기록은 그대로예요\n' +
-  '-- 순서: ' + ORDER.join(' → ') + '\n\n' +
-  ORDER.map(f => '-- ==================== ' + f + ' ====================\n' + readFileSync(join(root, 'supabase', f), 'utf8').replace(/\s*$/, '\n')).join('\n');
-{
-  const path = join(root, 'supabase', 'all.sql');
+// 한 번에 붙여넣기용: 파일 7개를 순서대로 이어 붙인 것을 반씩 두 개로 (하나는 SQL 창에 너무 길어요)
+//   all-1.sql = schema → 002 · all-2.sql = 003 → 004 → 005 → 006 → 007 (1 다음에 2)
+// 파일마다 다시 붙여도 데이터가 그대로라 몇 번을 돌려도 같아요
+const PARTS = { 'all-1.sql': ['schema.sql', '002_accounts.sql'], 'all-2.sql': ['003_coins.sql', '004_economy.sql', '005_trade.sql', '006_office.sql', '007_doorlock.sql'] };
+Object.entries(PARTS).forEach(([name, files], k) => {
+  const all = '-- 랜선아파트 Supabase ' + (k + 1) + '/2 (자동 생성 · npm run sql) — all-1.sql 을 먼저, 그다음 all-2.sql 을 SQL 창에 통째로 붙여넣고 Run\n' +
+    '-- 고칠 때는 이 파일이 아니라 아래 원래 파일을 고치고 npm run sql 로 다시 만들어요 · 몇 번을 다시 붙여도 글·방·계정·코인 기록은 그대로예요\n' +
+    '-- 이 파일에 든 것: ' + files.join(' → ') + '\n\n' +
+    files.map(f => '-- ==================== ' + f + ' ====================\n' + readFileSync(join(root, 'supabase', f), 'utf8').replace(/\s*$/, '\n')).join('\n');
+  const path = join(root, 'supabase', name);
   let src = ''; try { src = readFileSync(path, 'utf8'); } catch {}
   if (check) {
-    if (all !== src) { console.error('❌ supabase/all.sql 이 원래 파일들과 달라요 → npm run sql'); bad++; }
-    else console.log('✅ all.sql 이 원래 파일 7개를 이은 것과 같아요');
+    if (all !== src) { console.error('❌ supabase/' + name + ' 이 원래 파일들과 달라요 → npm run sql'); bad++; }
+    else console.log('✅ ' + name + ' 이 원래 파일을 이은 것과 같아요');
   } else {
     if (all !== src) writeFileSync(path, all);
-    console.log(all === src ? 'all.sql 그대로 (바뀐 것 없음)' : '✅ supabase/all.sql 새로 만들었어요 → 이 파일 하나만 Supabase SQL 창에 통째로 붙여넣으면 돼요');
+    console.log(all === src ? name + ' 그대로 (바뀐 것 없음)' : '✅ supabase/' + name + ' 새로 만들었어요 → Supabase SQL 창에 all-1 → all-2 순서로 붙여넣어 주세요');
   }
-}
+});
 if (bad) process.exit(1);

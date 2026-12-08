@@ -1186,14 +1186,16 @@ section('다시 붙여넣기 (schema → 002 → 003 → 004) · 탈퇴하면 �
   psql(SCHEMA); psql(ACC); psql(COINS); psql(ECO); psql(TRADE); psql(OFFICE); psql(DOORSQL);
   const after = snap();
   ok(JSON.stringify(before) === JSON.stringify(after) && after.s.max === 25, 'schema → 002 → 003 → 004 → 005 → 006 → 007 다시 붙여넣어도 좋아요·장터·오락실 설정·코인·관리사무소장실·도어락 그대로', after.s);
-  psql(readFileSync(join(root, 'supabase', 'all.sql'), 'utf8')); psql(readFileSync(join(root, 'supabase', 'all.sql'), 'utf8'));
-  ok(JSON.stringify(snap()) === JSON.stringify(before), 'all.sql (전부 하나로) 두 번 붙여넣어도 오류 없고 기록 그대로');
-  // 처음 만드는 Supabase(빈 DB)에 all.sql 하나만 → 표·함수가 파일 7개를 따로 붙인 것과 같아요
+  const ALL = ['all-1.sql', 'all-2.sql'].map(f => readFileSync(join(root, 'supabase', f), 'utf8'));
+  ALL.forEach(x => psql(x)); ALL.forEach(x => psql(x));
+  ok(JSON.stringify(snap()) === JSON.stringify(before), 'all-1 → all-2 (반씩 둘) 두 번 붙여넣어도 오류 없고 기록 그대로');
+  // 처음 만드는 Supabase(빈 DB)에 all-1 → all-2 만 → 표·함수가 파일 7개를 따로 붙인 것과 같아요
   psql('create database fresh');
-  const fr = spawnSync('psql', ['-X', '-q', '-At', '-h', sock, '-p', port, '-U', 'postgres', '-d', 'fresh', '-f', '-'], { input: '\\set ON_ERROR_STOP on\n' + SUPA + readFileSync(join(root, 'supabase', 'all.sql'), 'utf8'), encoding: 'utf8' });
+  const frun = sql => spawnSync('psql', ['-X', '-q', '-At', '-h', sock, '-p', port, '-U', 'postgres', '-d', 'fresh', '-f', '-'], { input: '\\set ON_ERROR_STOP on\n' + sql, encoding: 'utf8' });
+  let fr = frun(SUPA); [0, 1].forEach(k => { if (fr.status === 0) fr = frun(ALL[k]); });   // 따로따로 두 번 Run (SQL 창처럼)
   const shape = db => spawnSync('psql', ['-X', '-q', '-At', '-h', sock, '-p', port, '-U', 'postgres', '-d', db, '-c',
     "select (select count(*) from pg_tables where schemaname = 'public') || '/' || (select count(*) from pg_proc where pronamespace = 'public'::regnamespace) || '/' || (select count(*) from pg_policies where schemaname = 'public')"], { encoding: 'utf8' }).stdout.trim();
-  ok(fr.status === 0 && shape('fresh') === shape('postgres'), '빈 Supabase에 all.sql 하나만 붙여도 표·함수·규칙(RLS)이 똑같아요', { err: fr.stderr.slice(0, 300), fresh: shape('fresh'), main: shape('postgres') });
+  ok(fr.status === 0 && shape('fresh') === shape('postgres'), '빈 Supabase에 all-1 → all-2 만 붙여도 표·함수·규칙(RLS)이 똑같아요', { err: fr.stderr.slice(0, 300), fresh: shape('fresh'), main: shape('postgres') });
   ok(one('select public.account_delete()::text', K.A).ok, '하늘고양이 탈퇴');
   const left = one(`select json_build_object('e', (select count(*) from public.econ_day where uid = '${K.A}'), 'l', (select count(*) from public.room_likes where uid = '${K.A}'),
     'v', (select count(*) from public.econ_visits where uid = '${K.A}'), 'a', (select count(*) from public.arcade_log where uid = '${K.A}'))::text`);
