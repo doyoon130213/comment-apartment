@@ -80,8 +80,7 @@ function ok(cond, name, extra){
 const section = s => console.log('\n■ ' + s);
 
 // ---------- Supabase 흉내 + schema.sql (두 번 올려서 다시 붙여넣어도 되는지도 봐요) ----------
-psql(`
-create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
+const SUPA = `
 grant usage on schema public to anon, authenticated, service_role;
 create schema auth; grant usage on schema auth to anon, authenticated, service_role;
 create table auth.users (id uuid primary key, email text unique, is_anonymous boolean not null default false, updated_at timestamptz);
@@ -97,7 +96,8 @@ grant execute on function auth.jwt() to anon, authenticated, service_role;
 alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
 alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
 alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
-`);
+`;
+psql('create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;' + SUPA);
 section('schema.sql 올리기');
 psql(SCHEMA); ok(true, 'schema.sql 한 번 올리기');
 psql(SCHEMA); ok(true, '다시 붙여넣어도 오류 없음 (두 번째)');
@@ -1186,6 +1186,14 @@ section('다시 붙여넣기 (schema → 002 → 003 → 004) · 탈퇴하면 �
   psql(SCHEMA); psql(ACC); psql(COINS); psql(ECO); psql(TRADE); psql(OFFICE); psql(DOORSQL);
   const after = snap();
   ok(JSON.stringify(before) === JSON.stringify(after) && after.s.max === 25, 'schema → 002 → 003 → 004 → 005 → 006 → 007 다시 붙여넣어도 좋아요·장터·오락실 설정·코인·관리사무소장실·도어락 그대로', after.s);
+  psql(readFileSync(join(root, 'supabase', 'all.sql'), 'utf8')); psql(readFileSync(join(root, 'supabase', 'all.sql'), 'utf8'));
+  ok(JSON.stringify(snap()) === JSON.stringify(before), 'all.sql (전부 하나로) 두 번 붙여넣어도 오류 없고 기록 그대로');
+  // 처음 만드는 Supabase(빈 DB)에 all.sql 하나만 → 표·함수가 파일 7개를 따로 붙인 것과 같아요
+  psql('create database fresh');
+  const fr = spawnSync('psql', ['-X', '-q', '-At', '-h', sock, '-p', port, '-U', 'postgres', '-d', 'fresh', '-f', '-'], { input: '\\set ON_ERROR_STOP on\n' + SUPA + readFileSync(join(root, 'supabase', 'all.sql'), 'utf8'), encoding: 'utf8' });
+  const shape = db => spawnSync('psql', ['-X', '-q', '-At', '-h', sock, '-p', port, '-U', 'postgres', '-d', db, '-c',
+    "select (select count(*) from pg_tables where schemaname = 'public') || '/' || (select count(*) from pg_proc where pronamespace = 'public'::regnamespace) || '/' || (select count(*) from pg_policies where schemaname = 'public')"], { encoding: 'utf8' }).stdout.trim();
+  ok(fr.status === 0 && shape('fresh') === shape('postgres'), '빈 Supabase에 all.sql 하나만 붙여도 표·함수·규칙(RLS)이 똑같아요', { err: fr.stderr.slice(0, 300), fresh: shape('fresh'), main: shape('postgres') });
   ok(one('select public.account_delete()::text', K.A).ok, '하늘고양이 탈퇴');
   const left = one(`select json_build_object('e', (select count(*) from public.econ_day where uid = '${K.A}'), 'l', (select count(*) from public.room_likes where uid = '${K.A}'),
     'v', (select count(*) from public.econ_visits where uid = '${K.A}'), 'a', (select count(*) from public.arcade_log where uid = '${K.A}'))::text`);

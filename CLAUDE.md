@@ -202,7 +202,7 @@
 - 확인: ?mock(=me · login · code · wait · night · locked · banned · hide · off · suspended · old · v1, &admin)으로 Supabase 없이 화면 확인 (가짜 접속자 10명이 단지를 돌아다님 · ?mock=login은 서버에 다른 폰 기록이 있는 계정). npm test = 금지어(test-chat) + 꾸미기(test-room) + 닉네임 규칙(test-account) + 기록 저장(test-save) + 진짜 PostgreSQL로 RLS·함수(test-db). 주민 기능을 바꾸면 이 다섯과 reel.html 그대로인지 매번 확인.
 
 ### 계정·온라인 표시 (supabase/002_accounts.sql · 개인정보를 받지 않는 것이 제일 중요)
-- 파일: supabase/002_accounts.sql(schema.sql 다음에 붙여넣기 · 다시 붙여도 데이터 유지 · schema.sql을 다시 붙이면 002도 꼭 이어서), js/account-rules.js(닉네임 규칙·숫자 규칙·캐릭터 목록 한 곳 → npm run sql), js/game/account.js(로그인·가입·프로필 화면), js/game/online.js(🟢 접속 표시·캐릭터·프로필 카드·신고·안 보기), js/game/avatar.js(동물 캐릭터 그림). 새 테이블·정책·함수는 supabase/ 아래 새 번호 파일(003_….sql)로, 이미 만든 데이터를 지우지 않게.
+- 파일: supabase/002_accounts.sql(schema.sql 다음에 붙여넣기 · 다시 붙여도 데이터 유지 · schema.sql을 다시 붙이면 002도 꼭 이어서), js/account-rules.js(닉네임 규칙·숫자 규칙·캐릭터 목록 한 곳 → npm run sql), js/game/account.js(로그인·가입·프로필 화면), js/game/online.js(🟢 접속 표시·캐릭터·프로필 카드·신고·안 보기), js/game/avatar.js(동물 캐릭터 그림). 새 테이블·정책·함수는 supabase/ 아래 새 번호 파일(003_….sql)로, 이미 만든 데이터를 지우지 않게. 새 번호 파일을 만들면 scripts/supabase-sql.mjs ORDER에 넣는다 → npm run sql이 전부 이은 supabase/all.sql(사용자는 이 파일 하나만 붙여넣기)을 다시 만든다 (2026-12-08 · 손으로 고치지 않는다 · test-db가 빈 DB에 all.sql만 붙여도 같은지 확인).
 - 가입은 닉네임 + 비밀번호 두 칸뿐. 이메일·전화번호·실명·나이·학교 같은 개인정보는 어떤 화면에서도 묻지 않는다. Supabase Auth용 이메일은 닉네임으로 만든 가짜 주소(u + 해시 @users.lanseon.invalid)이고 화면·우리 표·함수 결과 어디에도 나오지 않는다. Supabase는 Email 켜기 + Confirm email 끄기.
 - 닉네임: 2~12자, 한글·영문·숫자·_ 만, 숫자 2개까지, 중복 불가(대소문자 구분 없이), 채팅 금지어 전부 + 사칭(관리사무소·운영자·lanseon …) + 다른 앱 이름 + 학년 금지. 검사는 서버 함수(nick_check)가 기준, 브라우저는 미리 알려 주기만.
 - 비밀번호 6자 이상, 5번째 틀림부터 1분씩 기다리기. 가입은 같은 기기 하루 3개, 닉네임 바꾸기 하루 1번, 탈퇴 = 내 기록 지우기(서버 게임 기록 포함). 자동 로그인은 그 기기에만.
