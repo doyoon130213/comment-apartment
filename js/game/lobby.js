@@ -268,7 +268,7 @@ export function buildBuildingSet(o){
     else if (o.from === 'stairs-down') { lookFrom = { pos: V(X1 + 1.0, EYE + .6, Z0 + .62), yaw: -HP, pitch: -16 * deg, fov: 70 }; look = { pos: V(X1 - .6, EYE, mid + .2), yaw: -HP - 24 * deg, pitch: -3 * deg, fov: 84 }; }
     else if (/^unit:/.test(o.from || '')) {   // 집에서 나왔어요 → 방금 나온 문과 복도가 보이게
       const ux = (clamp(+o.from.slice(5) || 0, 0, PER - 1) - (PER - 1) / 2) * DOOR_W;
-      lookFrom = { pos: V(ux, EYE, Z0 + .15), yaw: 0, pitch: -2 * deg, fov: 70 }; look = { pos: V(ux + .75, EYE, Z0 + 1.45), yaw: 205 * deg, pitch: -3 * deg, fov: 84 };
+      lookFrom = { pos: V(ux, EYE, Z0 + .15), yaw: 0, pitch: -2 * deg, fov: 70 }; look = { pos: V(ux + .6, EYE, Z0 + 1.15), yaw: 220 * deg, pitch: -3 * deg, fov: 84 };
     }
     else { lookFrom = { pos: V(X0 - .25, EYE + .02, .05), yaw: HP, pitch: -4 * deg, fov: 70 }; look = { pos: V(X0 + .9, EYE, mid + .2), yaw: HP + 24 * deg, pitch: -3 * deg, fov: 84 }; }
   }
@@ -390,7 +390,7 @@ export function buildBuildingSet(o){
     // 지금 가까이 있는 곳 (발 기준 1.1m 안에서 가장 가까운 것)
     near(pos){
       let best = null;
-      near.forEach(q => { const d = Math.hypot(pos.x - q.p.x, pos.z - q.p.z); if (d < 1.25 && (!best || d < best.d)) best = { ...q, d }; });
+      near.forEach(q => { const d = Math.hypot(pos.x - q.p.x, pos.z - q.p.z); if (d < 1.4 && (!best || d < best.d)) best = { ...q, d }; });
       return best;
     },
     setLocks(map){

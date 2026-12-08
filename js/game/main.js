@@ -41,6 +41,24 @@ import { OWNER_ID, OFFICE_TITLE, OFFICE_ROOM, ownerResident, addOffice } from '.
 import { buildBuildingSet } from './lobby.js';
 import { DOOR, doorCodeOk, DOOR_MSG } from '../door-rules.js';
 
+// 새로 올린 게임이 있으면 한 번 새로고침해요 (휴대폰·인스타 앱 브라우저가 예전 index.html을 10분쯤 들고 있어서)
+//   index.html 속 main.js?v=… (npm run stamp) 가 지금 도는 것과 다르면 ?_v=새표 로 다시 열고, 열린 뒤엔 주소에서 _v를 지워요
+(function freshness(){
+  try {
+    const u = new URL(location.href);
+    if (u.searchParams.has('_v')) { u.searchParams.delete('_v'); history.replaceState(history.state, '', u.pathname + u.search + u.hash); }
+    const mine = new URL(import.meta.url).searchParams.get('v');
+    if (!mine || location.protocol === 'file:') return;
+    const check = () => fetch(new URL('index.html', location.href).href + '?fresh=' + Date.now(), { cache: 'no-store' }).then(r => (r.ok ? r.text() : '')).then(t => {
+      const m = t.match(/js\/game\/main\.js\?v=([0-9a-f]+)/), k = 'lanseon-fresh-' + (m && m[1]);
+      if (!m || m[1] === mine) return;
+      try { if (sessionStorage.getItem(k)) return; sessionStorage.setItem(k, '1'); } catch (e) { return; }
+      const go = new URL(location.href); go.searchParams.set('_v', m[1]); location.replace(go.href);
+    }).catch(() => {});
+    setTimeout(check, 1500);   // 들어올 때 한 번만 (게임 중에 갑자기 새로고침하지 않게)
+  } catch (e) { /* */ }
+})();
+
 const CFG = Object.assign({ name: '랜선아파트', startDate: '', instagram: '', milestones: [], gamtuDate: '', reel: {} }, window.APT_CONFIG || {});
 const core = window.AptCore;
 const qs = new URLSearchParams(location.search);
@@ -316,8 +334,8 @@ async function boot(){
   async function mountRoom(r, intro, custom = null){
     if (social) social.leaveRoom();
     roomR = r;
-    setLook(false);
     setMode('room');
+    setLook(false);   // 방 모드가 된 뒤에 (가게·동 안에서 바로 와도 '👀 방 안으로'로)
     fillTag(r, roomInfo(r));
     lockBtn(r);
     if (social) social.refreshRoom();
@@ -333,7 +351,7 @@ async function boot(){
     closeSheet();
     const customP = social ? social.customFor(r) : Promise.resolve(null);   // 창문으로 날아가는 동안 꾸민 방을 받아 둬요
     if (stage.on && (mode === 'room' || mode === 'inside')) {   // 방(가게) 안에서 옆집·다른 집으로: 살짝 덮었다가 바로
-      if (mode === 'inside') roomPrev = insidePlace ? placeState(insidePlace) : wideState(AZ0);
+      if (mode === 'inside') { roomPrev = insidePlace && insidePlace.pts ? placeState(insidePlace) : wideState(AZ0); if (bld) { bld = null; doorBack = null; document.body.classList.remove('bld'); } }   // 🏢 동 안에서 다른 집으로 (검색·내 집)
       await fade(1, .2, 'warm');
       await mountRoom(r, false, await customP);
       fade(0, .38);

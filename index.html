@@ -893,6 +893,11 @@ body.bld #lookBtn,body.bld #inHint,body.bld #lampBtn{display:none!important}
 body.bld[data-mode=inside]:not(.decor) #top2,body[data-mode=room]:not(.decor) #top2{display:flex!important}
 /* 방에서는 '이 방 구경 중'을 코인·접속 줄 아래로 */
 body[data-mode=room] #rmLive{top:calc(var(--safeT) + 114px)}
+/* 👤 로그인·내 계정 버튼도 동 안·방 안에서 보여요 (코인 줄 왼쪽) */
+body.bld[data-mode=inside]:not(.decor) #top,body[data-mode=room]:not(.decor) #top{display:flex!important;justify-content:flex-start;padding:calc(var(--safeT) + 62px) 10px 0}
+body.bld[data-mode=inside] #top .pill,body[data-mode=room] #top .pill{display:none}
+body.bld[data-mode=inside] #acctBtn,body[data-mode=room] #acctBtn{margin-left:0;height:44px;min-width:44px}
+body.bld[data-mode=inside] #acctBtn.me,body[data-mode=room] #acctBtn.me{width:44px}
 body:not(.bld) #bdNear,body.decor #bdNear{display:none!important}
 body.bld #lookHint{display:block}
 .ride{position:fixed;inset:0;z-index:19;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;pointer-events:none;color:var(--pale);text-shadow:0 2px 12px rgba(20,26,64,.8)}
@@ -928,7 +933,64 @@ body.bld #lookHint{display:block}
 <script src="data/excluded.js"></script>
 <script src="js/apt-core.js"></script>
 <script type="importmap">
-{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+{ "imports": {
+  "three": "./vendor/three/three.module.js",
+  "three/addons/": "./vendor/three/addons/",
+  "./js/account-rules.js": "./js/account-rules.js?v=cc78283e",
+  "./js/chat-rules.js": "./js/chat-rules.js?v=6081de15",
+  "./js/coin-rules.js": "./js/coin-rules.js?v=a06d0744",
+  "./js/door-rules.js": "./js/door-rules.js?v=8045dda3",
+  "./js/econ-rules.js": "./js/econ-rules.js?v=d17a6231",
+  "./js/game/account.js": "./js/game/account.js?v=57d8607a",
+  "./js/game/avatar.js": "./js/game/avatar.js?v=0e1f032f",
+  "./js/game/camera.js": "./js/game/camera.js?v=9846f927",
+  "./js/game/cats.js": "./js/game/cats.js?v=725b94ff",
+  "./js/game/coins.js": "./js/game/coins.js?v=1b04a6ef",
+  "./js/game/complex.js": "./js/game/complex.js?v=0dbffd2d",
+  "./js/game/decor2.js": "./js/game/decor2.js?v=5234e1a1",
+  "./js/game/econ.js": "./js/game/econ.js?v=75cfa9b6",
+  "./js/game/house.js": "./js/game/house.js?v=3b5ef95e",
+  "./js/game/interior.js": "./js/game/interior.js?v=3562dbd5",
+  "./js/game/items3d.js": "./js/game/items3d.js?v=acb1ec69",
+  "./js/game/lobby.js": "./js/game/lobby.js?v=942af127",
+  "./js/game/main.js": "./js/game/main.js?v=dbd73d5b",
+  "./js/game/minigame.js": "./js/game/minigame.js?v=694b5b3d",
+  "./js/game/minimap.js": "./js/game/minimap.js?v=d676b55c",
+  "./js/game/myroom.js": "./js/game/myroom.js?v=60026a64",
+  "./js/game/net.js": "./js/game/net.js?v=cb2e1a3c",
+  "./js/game/office.js": "./js/game/office.js?v=6fb2e0c1",
+  "./js/game/online.js": "./js/game/online.js?v=ba308170",
+  "./js/game/parcel.js": "./js/game/parcel.js?v=200556eb",
+  "./js/game/places.js": "./js/game/places.js?v=717f746d",
+  "./js/game/post.js": "./js/game/post.js?v=76a10726",
+  "./js/game/recycle.js": "./js/game/recycle.js?v=3bc71634",
+  "./js/game/save.js": "./js/game/save.js?v=905ee215",
+  "./js/game/sfx.js": "./js/game/sfx.js?v=5bdd9ca5",
+  "./js/game/shop.js": "./js/game/shop.js?v=76d6239d",
+  "./js/game/social.js": "./js/game/social.js?v=527d99a1",
+  "./js/game/stages.js": "./js/game/stages.js?v=ba4701c9",
+  "./js/game/street.js": "./js/game/street.js?v=76a5237c",
+  "./js/game/surfaces.js": "./js/game/surfaces.js?v=08390fb3",
+  "./js/game/ui.js": "./js/game/ui.js?v=af5a9403",
+  "./js/game/walk.js": "./js/game/walk.js?v=e6eea1e3",
+  "./js/game/winview.js": "./js/game/winview.js?v=d2101f2e",
+  "./js/reel-props.js": "./js/reel-props.js?v=d719d6b1",
+  "./js/room-items.js": "./js/room-items.js?v=27969db0",
+  "./js/room-style.js": "./js/room-style.js?v=9fb74fa4",
+  "./js/save-data.js": "./js/save-data.js?v=1fe09eb0",
+  "./js/world/decor.js": "./js/world/decor.js?v=3e2f8b23",
+  "./js/world/dong.js": "./js/world/dong.js?v=dac74bb7",
+  "./js/world/facility.js": "./js/world/facility.js?v=4f798715",
+  "./js/world/ground.js": "./js/world/ground.js?v=17561c31",
+  "./js/world/index.js": "./js/world/index.js?v=6ac877ac",
+  "./js/world/iso.js": "./js/world/iso.js?v=7f63efa5",
+  "./js/world/kit.js": "./js/world/kit.js?v=c3e0eb3a",
+  "./js/world/layout.js": "./js/world/layout.js?v=08679328",
+  "./js/world/palette.js": "./js/world/palette.js?v=e3b4c0e6",
+  "./js/world/render.js": "./js/world/render.js?v=bbcaa808",
+  "./js/world/residents.js": "./js/world/residents.js?v=932f8736",
+  "./js/world/sky.js": "./js/world/sky.js?v=f52829a0"
+} }
 </script>
 </head>
 <body data-mode="loading">
@@ -1070,6 +1132,6 @@ body.bld #lookHint{display:block}
   setTimeout(function(){ if (!(window.GAME && window.GAME.started)) msg(); }, location.protocol === 'file:' ? 0 : 20000);
 })();
 </script>
-<script type="module" src="js/game/main.js"></script>
+<script type="module" src="js/game/main.js?v=dbd73d5b"></script>
 </body>
 </html>
