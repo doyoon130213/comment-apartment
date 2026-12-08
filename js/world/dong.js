@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { C, DARK } from './palette.js';
 import { kit, mat, mergeStatic } from './kit.js';
 import { FH, PL, BD, UW } from './layout.js';
+import { basis } from './iso.js';
 
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
 
@@ -23,9 +24,26 @@ export function dongTexture(label){
   return t;
 }
 
+// 🍖 옥상 바베큐장 (km_mj12 요청) — 카메라 쪽에 가장 가까운 동 옥상에만 · 기본 도형 (로고·글자 없음)
+//   y = 옥상 바닥 높이 (슬래브 윗면 = y + .14) · 옥탑·물탱크·안테나와 안 겹치게 앞쪽 가운데에 놓아요
+export function addRooftopBBQ(K, y){
+  const ry = y + .14, gx = -.25, gz = .42, tx = .72, tz = .42;
+  K.b(C.dark, .62, .26, .36, gx, ry + .3, gz); K.b('*' + C.orange, .5, .03, .26, gx, ry + .445, gz);   // 숯불 그릴 (숯불은 빛나요)
+  K.c(C.gray, .03, .2, gx - .24, ry + .1, gz); K.c(C.gray, .03, .2, gx + .24, ry + .1, gz);             // 그릴 다리
+  K.c(C.cream, .3, .04, tx, ry + .36, tz); K.c(C.brown, .03, .32, tx, ry + .18, tz);                    // 테이블
+  K.c(C.coral, .11, .11, tx - .42, ry + .055, tz); K.c(C.gold, .11, .11, tx + .42, ry + .055, tz);      // 의자 둘
+  K.c(C.gray, .025, 1.1, tx, ry + .55, tz); K.c(C.orange, .5, .14, tx, ry + 1.2, tz, 0, 0, 0, 8);      // 파라솔 기둥 · 지붕
+}
+// 카메라 쪽에 가장 가까운 동 (단지 전경과 같은 시점) — 릴스와 게임이 같은 동에 바베큐장을 놓아요
+export function frontDong(G, ND, az = 38.42 * Math.PI / 180){
+  const dir = basis(az).d;
+  let best = 0, bv = -Infinity;
+  for (let d = 0; d < ND; d++) { const v = G.dongPos(d).dot(dir); if (v > bv) { bv = v; best = d; } }
+  return best;
+}
 // 동 하나: 로비(고정) + 몸통(층수만큼 늘어남) + 옥상(몸통 꼭대기를 따라감) + 층마다 창문
-// f0 → f1 로 층수가 안 변하는 동은 전부 한 덩어리로 합쳐요 (그리기 횟수를 줄여서 휴대폰에서 가볍게)
-export function buildDong(parent, d, G, S, f0, f1){
+// f0 → f1 로 층수가 안 변하는 동은 전부 한 덩어리로 합쳐요 (그리기 횟수를 줄여서 휴대폰에서 가볍게) · opt.bbq = 옥상에 바베큐장
+export function buildDong(parent, d, G, S, f0, f1, opt = {}){
   const { FMAX, PER, PER_DONG, BW } = G;
   const g = new THREE.Group(); g.position.copy(G.dongPos(d)); parent.add(g);
   const grows = f0 !== f1, hFix = f1 * FH;
@@ -46,7 +64,8 @@ export function buildDong(parent, d, G, S, f0, f1){
     K.b(C.mold, .1, .3, BD + .2, BW / 2 + .05, y + .29, 0); K.b(C.mold, .1, .3, BD + .2, -BW / 2 - .05, y + .29, 0);
     K.b(C.cream, 1.3, .75, 1.0, -BW / 2 + 1.2, y + .52, -.2); K.b(C.gray, 1.4, .1, 1.1, -BW / 2 + 1.2, y + .94, -.2);
     K.c(C.lilac, .32, .5, BW / 2 - 1.0, y + .45, -.3, 0, 0, 0, 10); K.c(C.gray, .34, .06, BW / 2 - 1.0, y + .73, -.3, 0, 0, 0, 10);
-    K.b(C.gray, .03, .7, .03, BW / 2 - .5, y + .5, .5); K.s('*' + C.orange, .045, BW / 2 - .5, y + .87, .5); }
+    K.b(C.gray, .03, .7, .03, BW / 2 - .5, y + .5, .5); K.s('*' + C.orange, .045, BW / 2 - .5, y + .87, .5);
+    if (opt.bbq) addRooftopBBQ(K, y); }
   mergeStatic(base); if (grows) { mergeStatic(body); mergeStatic(top); }
   const label = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 1.31), new THREE.MeshLambertMaterial({ map: dongTexture((d + 1) + '동') }));
   label.rotation.y = Math.PI / 2; g.add(label);

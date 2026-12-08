@@ -3,7 +3,7 @@
    opts.belt = 앞·오른쪽에 붙이는 '앞마당' 띠 폭(m). 릴스 섬(동·나무)은 그대로 두고, 그 띠에 관리사무소·목표 시설 같은 장소를 지어요 */
 import * as THREE from 'three';
 import { C, DARK, boost, litColorOf, litValue, makeDongShared, buildDong, setFloors, buildGround, placeGround, makeDeco,
-  makeClouds, placeClouds, addRibbons, FH, PL, BD, UW } from '../world/index.js';
+  makeClouds, placeClouds, addRibbons, frontDong, FH, PL, BD, UW } from '../world/index.js';
 
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
 const SPARK = boost(new THREE.Color(C.pale), 2.4), GOLD = boost(new THREE.Color(C.gold), 2.4), BAD = boost(new THREE.Color(C.orange), 2.4);
@@ -13,7 +13,8 @@ export function buildComplex(scene, G, residents, core, opts = {}){
   const { PER, PER_DONG, BW } = G;
   const SH = makeDongShared();
   const dongs = [];
-  for (let d = 0; d < ND; d++) { const D = buildDong(scene, d, G, SH, F[d], F[d]); setFloors(D, F[d], G); dongs.push(D); }
+  const frontD = frontDong(G, ND);   // 옥상 바베큐장 = 카메라 쪽에 가장 가까운 동 (릴스와 같아요)
+  for (let d = 0; d < ND; d++) { const D = buildDong(scene, d, G, SH, F[d], F[d], { bbq: d === frontD }); setFloors(D, F[d], G); dongs.push(D); }
   addRibbons(dongs, G, residents);   // 댓글로 약속한 창문 리본 (config.decor) — 릴스와 같아요
   const B = Math.max(0, +opts.belt || 0);
   const Lr = G.layoutFor(ND);   // 릴스 섬

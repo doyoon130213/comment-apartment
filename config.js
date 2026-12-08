@@ -41,6 +41,7 @@ window.APT_CONFIG = {
   // 댓글로 약속한 꾸미기 (아이디: [꾸미기, ...]) — 릴스·게임 방에 같이 나와요
   //   ribbon = 창문 리본 (건물 밖에서도 보여요) · plush = 인형 가득 · kitsch = 알록달록 키치 방
   //   bag = 창턱에 손가방 장식 (건물 밖에서도 보여요) + 방에 가방 더미 (로고 없이)
+  //   tent = 방 안 바닥의 캠핑 텐트 (릴스·게임 같이 · 5일차 편 km_mj12·gnoeyrez)
   decor: {
     gohyane1205: ['ribbon', 'plush'],
     gimjiyu161210: ['kitsch'],
@@ -52,7 +53,9 @@ window.APT_CONFIG = {
     'y.2uxnn': ['plush'], 'sjdj.f2': ['plush'], 'a.9so1_': ['plush'], 'lee.soyul0819': ['plush'], s0y1_33: ['plush'], k_yej1: ['plush'],
     jsusu84740197: ['plush'], axuzrm: ['plush'], sings_ongi: ['plush'], jis09_13: ['plush'], bxhkuo: ['plush'],
     // 4일차 편
-    'uu.jxu': ['ribbon'], dontlet_world_change_yoursmile: ['plush'], shu031236: ['plush'], iiyui566: ['plush'], '_r.ur1x': ['plush'], only_your42: ['kitsch']
+    'uu.jxu': ['ribbon'], dontlet_world_change_yoursmile: ['plush'], shu031236: ['plush'], iiyui566: ['plush'], '_r.ur1x': ['plush'], only_your42: ['kitsch'],
+    // 5일차 편
+    km_mj12: ['tent'], gnoeyrez: ['tent']
   },
 
   // 릴스 장면 단지: 한 동 = 최대 20층 × 한 층 5세대. 처음엔 1동이 주민 수에 맞게 낮게 시작해서

@@ -873,6 +873,21 @@ export function buildRoom(r, rand, custom = null){
     });
   }
   base.props = base.props.filter(Boolean);
+  // 댓글로 약속한 텐트 (config.decor 'tent' · 방 안 바닥 캠핑 텐트): 가구·소품과 안 겹치는 빈 바닥 중 카메라 쪽 모서리 (x+z가 가장 큰 자리)
+  if (hasDecor(r, 'tent') && !cu) {
+    const TR = .6, bedW = Math.abs(Math.sin(L.bed[2])) > .5 ? [1.05, .7] : [.7, 1.05];
+    const freeAt = (x, z, gap) => !(Math.abs(x - L.bed[0]) < bedW[0] + TR && Math.abs(z - L.bed[1]) < bedW[1] + TR)   // 침대
+      && Math.hypot(x - L.desk[0], z - L.desk[1]) > 1.05 + TR && Math.hypot(x - L.lamp[0], z - L.lamp[1]) > .4 + TR   // 책상 · 스탠드
+      && base.props.every(p => Math.hypot((mirror ? z : x) - p.x, (mirror ? x : z) - p.z) > gap);   // 이미 놓은 소품 (방 기준 좌표)
+    // 소품이 두어 개만 있어도 처음 간격(1.1)이면 자리가 없을 수 있어서, 간격을 조금씩 줄여 꼭 한 자리 찾아요 (처음 간격에서 찾으면 그대로)
+    let best = null;
+    for (const gap of [.5 + TR, .9, .75, .6]) {
+      let bs = -Infinity;
+      for (let x = -1.1; x <= 1.11; x += .2) for (let z = -1.1; z <= 1.11; z += .2) if (freeAt(x, z, gap) && x + z > bs) { bs = x + z; best = [x, z]; }
+      if (best) break;
+    }
+    if (best) { const tent = makeProp('tent'); tent.scale.multiplyScalar(.8); place(tent, best[0], 0, best[1], 0); tent.rotation.y = PI / 4; note(tent, 'tent'); }
+  }
   // 꾸민 방 소품: 고른 자리(방 기준 x·z)에. 책상·침대 위에 놓인 작은 소품은 그 위로, 바닥에 놓인 작은 소품은 작은 받침대 위에
   const placed = [];
   if (cu) {
