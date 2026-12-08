@@ -62,13 +62,13 @@ window.APT_CONFIG = {
   // 주민이 늘면 층이 올라가고, 꽉 차면 다음 동이 지어져요 (불 켜진 창이 늘 절반 이상)
   // useCustomRooms: true 면 릴스에도 주민이 게임에서 꾸민 방이 나와요 (기본 false = 댓글로 지어 준 원래 방)
   //   opener = 첫 4초 모양 (한 편에 하나만 바꿔서 비교해요)
-  //     'comment' (기본) = 댓글 카드 → 그 사람 방이 뽁 → 방 안으로 쑥 → 창문 밖으로 단지 전경
-  //     'room' = 예전처럼 마지막 주인공 방부터 (자막은 hook2) · 'numbers' = 예전처럼 방부터 + 숫자 자막(hook)
+  //     'comment' = 댓글 카드 → 그 사람 방이 뽁 → 방 안으로 쑥 → 창문 밖으로 단지 전경
+  //     'room' (6일차~ 시험 중) = 예전처럼 마지막 주인공 방부터 (자막은 hook2) · 'numbers' = 예전처럼 방부터 + 숫자 자막(hook)
   //   hook2 = 'comment'·'room' 첫 자막 (/ 는 줄 바꿈, [ ]는 노란 글씨)
   //   gamePromo = 2/3과 3/3 사이 1.6초 '게임 맛보기' (✅ 인증 → 🎨 꾸미기 → 💬 수다) · promoOnline = 맛보기 '🟢 지금 ○명' 숫자 (비우면 '🟢 지금 접속 중')
   //   next = 끝부분 '다음 편 예고' 한 줄 (명단 뒤 약 1.5초 · [ ]는 노란 글씨, / 뒤는 작은 둘째 줄) · 비우면 감투 발표일(gamtuDate) 전 편에 저절로 감투 예고 · 'off' = 예고 없음
   //     예) next: '다음 편: [단지 축제] 오픈 🎉 / 1,000세대가 되는 날'
-  reel: { floors: 20, perFloor: 5, useCustomRooms: false, opener: 'comment', hook2: '댓글 한 줄 썼더니 / [이런 방]이 생겼어요', gamePromo: true, promoOnline: '', next: '' },
+  reel: { floors: 20, perFloor: 5, useCustomRooms: false, opener: 'room', hook2: '댓글 한 줄 썼더니 / [이런 방]이 생겼어요', gamePromo: true, promoOnline: '', next: '' },
 
   // 동네 수다(채팅) · 내 방 인증 · 내 방 꾸미기 · 👤 간단 계정 · 🟢 온라인 표시 — Supabase 무료 프로젝트 (README의 'Supabase 만들기' 참고)
   //   url = Project URL (https://○○○.supabase.co), anonKey = anon public 키. 둘 다 비어 있으면 이 기능들은 숨고 게임은 지금처럼 돌아요
