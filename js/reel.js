@@ -17,6 +17,7 @@ const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
 const clamp01 = x => clamp(x, 0, 1);
 const seg = (t, a, b) => clamp01((t - a) / (b - a));
 const smr = x => x * x * x * (x * (x * 6 - 15) + 10);
+const whip = x => x < .5 ? 16 * x ** 5 : 1 - 16 * (1 - x) ** 5;   // 🎥 휙: 처음·끝은 느리고 가운데서 확 (방 → 방 전환)
 const easeOut = x => 1 - Math.pow(1 - x, 3);
 const backOut = x => { const c1 = 1.0, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };   // 4%만 살짝 튕겨요
 const fadeWin = (t, a, b, fi = .3, fo = .3) => Math.min(seg(t, a, a + fi), 1 - seg(t, b - fo, b));
@@ -515,8 +516,11 @@ function nearWin(close, P, d, t, zoom){
   return lerpSt(close, focusState(P, lerp(q.x, W / 2, .35), lerp(q.y, 1000, .35), D.H, D.az), w);
 }
 // 하이라이트 창문: F = 창문 앞으로 다가감, R = 방이 나왔을 때 (조금 물러나서 건물이 뒤에 보이게)
-const Fst = (s, t) => nearWin(focusState(winWorld(s.r.i), W / 2, 960, 3.0, azAt(t)), winWorld(s.r.i), dongOf(s.r.i), t, .9);
-const Rst = (s, t) => nearWin(focusState(winWorld(s.r.i), W / 2, 700, 5.4 * (1 - .025 * seg(t, s.p1, s.q1)), azAt(t)), winWorld(s.r.i), dongOf(s.r.i), t, .96 - .03 * seg(t, s.p1, s.q1));
+// 🎥 화면이 멈춰 있지 않게: 방마다 창문을 축으로 천천히 돌아요 (방향은 번갈아 · 다가갈 때부터 물러날 때까지 SWAY만큼) + 방이 나와 있는 동안 조금씩 다가가요
+const SWAY = 8 * deg;
+const swayAz = (s, t) => azAt(t) + (s.k % 2 ? -1 : 1) * SWAY * (smr(seg(t, s.mv0, s.q1)) - .5);
+const Fst = (s, t) => nearWin(focusState(winWorld(s.r.i), W / 2, 960, 3.0, swayAz(s, t)), winWorld(s.r.i), dongOf(s.r.i), t, .9);
+const Rst = (s, t) => nearWin(focusState(winWorld(s.r.i), W / 2, 700, 5.4 * (1 - .09 * smr(seg(t, s.p0, s.q1))), swayAz(s, t)), winWorld(s.r.i), dongOf(s.r.i), t, .96 - .06 * seg(t, s.p0, s.q1));
 // 첫 장면 (0초부터 천천히 다가가요 · 끝에서는 음수 시간으로 같은 움직임을 이어서 루프) · 다음 입주 자리 빈 창문
 const hookSt = t => { const P = winWorld(HK.r.i); return nearWin(focusState(P, W / 2, 1060, 5.2 * (1 - .035 * Math.min(t, 1.6)), azAt(t)), P, dongOf(HK.r.i), t, .96); };
 const ctaSt = t => { const P = winWorld(emptyIdx), d = dongOf(emptyIdx); return nearWin(focusState(P, W / 2, 1010, 2.6 * (1 - .05 * seg(t, T_CTA, T3)), azAt(t)), P, d, t, 1 - .04 * seg(t, T_CTA, T3)); };
@@ -551,7 +555,7 @@ function camEp(t, wide){
       : zoomSt(wide, hookSt(t - DUR), smr(seg(t, OUT0 + OUT_HOLD, DUR - .3)));
   }
   if (t >= Ls.q0) return zoomSt(Rst(Ls, t), wide, smr(seg(t, Ls.q0, ROLL0 + .8)));   // 명단: 뒤로 물러나 전경 (다음 편 예고도 전경에서)
-  if (t >= Ls.mv0) return t < Ls.arrive ? zoomSt(preLast(t), Fst(Ls, t), smr(seg(t, Ls.mv0, Ls.arrive)))
+  if (t >= Ls.mv0) return t < Ls.arrive ? zoomSt(preLast(t), Fst(Ls, t), whip(seg(t, Ls.mv0, Ls.arrive)))
     : lerpSt(Fst(Ls, t), Rst(Ls, t), smr(seg(t, Ls.p0, Ls.p1 + .3)));
   if (GAMTU && t >= GAMTU0 - .05) return gamtuCam(t, wide);
   if (EVENT && t >= EV0 - .05) return zoomSt(PANO_LEN ? (miles.length ? facSt(t) : panoSt(t)) : prevSlot ? Rst(prevSlot, t) : OPC ? wide : ctaSt(t), wide, smr(seg(t, EV0 - .05, EV0 + .6)));   // 오늘의 사건: 전경
@@ -564,7 +568,7 @@ function camEp(t, wide){
   for (let k = nH - 2; k >= 0; k--) {
     const s = slots[k];
     if (t < s.mv0) continue;
-    if (t < s.arrive) return zoomSt(k ? Rst(slots[k - 1], t) : OPC ? wide : ctaSt(t), Fst(s, t), smr(seg(t, s.mv0, s.arrive)));
+    if (t < s.arrive) return zoomSt(k ? Rst(slots[k - 1], t) : OPC ? wide : ctaSt(t), Fst(s, t), whip(seg(t, s.mv0, s.arrive)));
     return lerpSt(Fst(s, t), Rst(s, t), smr(seg(t, s.p0, s.p1 + .3)));
   }
   if (OPC) return t < OC.cut ? winClose(t) : zoomSt(winClose(t), wide, smr(seg(t, OC.cut, OC.wide)));   // 창문 밖으로 빠지며 전경
@@ -1243,6 +1247,26 @@ function openText(t, st){
 
 /* ================= 한 장면 그리기 ================= */
 let curT = 0, winsShown = 0;
+// 🎥 화면 전환 느낌: 카메라가 빨리 움직이는 순간만 살짝 흐리게 (모션 블러) · 방이 열리거나 사건이 터지는 순간 화면이 '쿵' 하고 살짝 튀어요
+//   (글자는 캔버스 밖이라 또렷해요 · 프레임은 화면째 찍으니 mp4에도 들어가요) · ?fx=0 → 끄기
+const CAMFX = !OPEN && qs.get('fx') !== '0';
+const BUMPS = CAMFX ? [...epSlots.map(s => s.p0), ...(EVENT ? [FX0] : []), ...(GAMTU ? [GPOP] : [])] : [];
+let fxKey = '';
+function camFx(t, st){
+  if (!CAMFX) return;
+  const t0 = Math.max(0, t - 1 / 30), w0 = wideState(t0), p = camEp(t0, w0), k = pxK(st), B = basis(st.az);
+  const D = st.T.clone().sub(p.T), mv = Math.hypot(D.dot(B.r), D.dot(B.u)) / k + Math.abs(Math.log(st.H / p.H)) * 300 + Math.abs(st.az - p.az) * 700;   // 한 프레임에 화면이 움직인 px (줌은 덜 쳐요)
+  const roomOn = slots.some(s => t >= s.p0 - .05 && t < s.q1) || (HK && t < HK.q1) || (HKo && t >= HKo.p0 - .05);   // 방이 나와 있으면 흐리지 않아요
+  const blur = roomOn ? 0 : clamp((mv - 22) * .1, 0, 5);
+  let bump = 0;
+  BUMPS.forEach(b => { const a = t - b; if (a >= 0 && a < .4) bump = Math.max(bump, Math.sin(Math.PI * Math.min(1, a / .12)) * (a < .12 ? 1 : Math.exp(-(a - .12) * 14)) ); });
+  const sc = 1 + .035 * bump;
+  const key = blur.toFixed(2) + '|' + sc.toFixed(4);
+  if (key === fxKey) return;
+  fxKey = key;
+  canvas.style.filter = blur > .2 ? 'blur(' + blur.toFixed(2) + 'px)' : '';
+  canvas.style.transform = sc > 1.0005 ? 'scale(' + sc.toFixed(4) + ')' : '';
+}
 function renderAt(tIn){
   const t = clamp(+tIn || 0, 0, DUR);
   curT = t;
@@ -1302,6 +1326,7 @@ function renderAt(tIn){
   // 카메라
   const wide = wideState(t), st = OPEN ? camOpen(t, wide) : camEp(t, wide);
   applyCam(st);
+  camFx(t, st);
   if (!OPEN) hideOccluders(st, wide, t);
   placeClouds(clouds, LAY, cloudT(t), Math.PI / 2 - st.az);   // 카메라 쪽 방향 (땅 위에서 잰 각도)
 
