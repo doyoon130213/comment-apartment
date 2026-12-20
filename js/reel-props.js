@@ -500,6 +500,33 @@ Object.assign(PROPS, {
     K.s(C.orange, .07, -.08, .06, .38, 1, .85, 1, 0, 0, 0, 1); K.s(C.orange, .07, .58, .06, -.14, 1, .85, 1, 0, 0, 0, 1);
     return 'floor';
   },
+  snacks(K, v){   // 🍪 먹을 거 가득: 과자 봉지 · 컵라면 · 캔 음료 · 도넛 상자 · 피자 (로고·글자 없이) · v = '가득'일 때 더 놓는 한 무더기
+    const chips = (x, z, c, ry = 0, s = 1) => { const b = K.sub(x, 0, z, 0, ry, 0, s);   // 빵빵한 과자 봉지 (윗단 접힘 + 앞 창)
+      b.b(c, .24, .3, .1, 0, .15, 0, -.1); b.b(C.cream, .25, .035, .105, 0, .295, -.03, -.1); b.b(C.pale, .12, .1, .006, 0, .15, .052, -.1); b.s(C.gold, .03, 0, .155, .058, 1, 1, .3); };
+    const ramen = (x, z, s = 1) => { const b = K.sub(x, 0, z, 0, 0, 0, s);   // 컵라면 (뚜껑이 살짝 들려요)
+      b.ct(C.cream, .085, .065, .13, 0, .065, 0, 0, 0, 0, 12); b.ct(C.coral, .087, .079, .045, 0, .075, 0, 0, 0, 0, 12);
+      b.c(C.pale, .088, .012, 0, .136, 0, 0, 0, 0, 12); b.b(C.pale, .07, .006, .06, .07, .16, .03, 0, 0, .6); };
+    const can = (x, z, c, lie = 0) => lie ? K.c(c, .036, .12, x, .036, z, 0, lie, HP, 10)
+      : (K.c(c, .036, .12, x, .06, z, 0, 0, 0, 10), K.c(C.gray, .034, .008, x, .124, z, 0, 0, 0, 10));
+    const donuts = (x, z, ry = 0) => { const b = K.sub(x, 0, z, 0, ry, 0);   // 열린 도넛 상자 + 도넛 여섯 개
+      b.b(C.pale, .4, .05, .3, 0, .025, 0); b.b(C.pale, .4, .012, .3, 0, .13, -.2, -1.2);
+      [[-.12, -.07, C.coral], [0, -.07, C.plum], [.12, -.07, C.blue], [-.12, .07, C.cream], [0, .07, C.coral], [.12, .07, C.gold]].forEach(([dx, dz, c]) => {
+        b.t(C.peach, .043, .021, dx, .07, dz, HP); b.t(c, .043, .016, dx, .084, dz, HP); }); };
+    const pizza = (x, z, ry = 0) => { const b = K.sub(x, 0, z, 0, ry, 0);   // 상자 위 피자 한 판
+      b.b(C.peach, .46, .03, .46, 0, .015, 0); b.c(C.gold, .2, .02, 0, .04, 0, 0, 0, 0, 16); b.c(C.orange, .175, .012, 0, .053, 0, 0, 0, 0, 16);
+      [[.08, .04], [-.07, .1], [-.05, -.09], [.11, -.08], [-.12, .0], [.0, .0]].forEach(([px, pz]) => b.c(C.coral, .032, .012, px, .063, pz, 0, 0, 0, 8)); };
+    if (v === 'chips') { chips(-.1, 0, C.coral, .4); chips(.13, .06, C.lg, -.3, .9); can(.02, .22, C.gold); return 'floor'; }
+    if (v === 'ramen') { ramen(-.1, 0); ramen(.09, .06, .9); ramen(0, -.15, .85); return 'floor'; }
+    if (v === 'soda') { can(-.08, 0, C.coral); can(.02, -.06, C.blue); can(.08, .07, C.lg); can(-.05, .16, C.gold, .7); return 'floor'; }
+    if (v === 'donut') { donuts(0, 0, .3); return 'floor'; }
+    if (v === 'pizza') { pizza(0, 0, .2); can(.28, .2, C.blue); return 'floor'; }
+    // 한 무더기: 과자 봉지 셋 + 컵라면 둘 + 캔 셋 + 쿠키
+    chips(-.2, -.12, C.orange, .3); chips(.08, -.22, C.blue, -.2, .9); chips(.32, .04, C.gold, .9, .85);
+    ramen(-.34, .2); ramen(-.18, .32, .9);
+    can(.04, .2, C.coral); can(.14, .3, C.lg); can(.3, .3, C.blue, .4);
+    K.s(C.peach, .055, -.02, .02, .4, 1, .35, 1); K.s(C.brown, .012, -.03, .04, .41); K.s(C.brown, .012, .0, .04, .38);
+    return 'floor';
+  },
   agent(K){   // 킬러·용병·요원 — 총·칼 없이 코믹하게: 검은 정장 + 서류가방 + 선글라스 + 비밀 서류
     K.c(C.dark, .17, .03, -.25, .015, -.1, 0, 0, 0, 12); K.c(C.gray, .02, 1.45, -.25, .74, -.1);
     const s = K.sub(-.25, 1.12, -.1);
@@ -665,7 +692,7 @@ put(['🏄', '🌊', '🤿'], 'board'); MAP['🏂'] = MAP['⛷️'] = MAP['⛸�
 put(['💃'], 'disco'); MAP['💖'] = ['fandom']; put(['😴'], 'teddy'); put(['🧸'], 'goods'); put(['💐', '🌸'], 'flowers'); put(['🕯️'], 'candles');
 put(['🥊'], 'punch'); put(['⛰️'], 'backpack'); MAP['🎒'] = ['backpack', 'school']; put(['🎓'], 'mortarboard');
 put(['🔬'], 'microscope'); MAP['🥋'] = ['dojang']; MAP['🦖'] = MAP['🦕'] = ['dino']; MAP['🍊'] = ['tangerine']; MAP['🕶️'] = ['agent']; put(['💄', '💅', '✂️'], 'vanity'); put(['👗', '🛍️'], 'rack');
-MAP['🐴'] = ['pony']; MAP['👜'] = ['bags']; MAP['🍨'] = ['mintchoco'];
+MAP['🐴'] = ['pony']; MAP['👜'] = ['bags']; MAP['🍨'] = ['mintchoco']; MAP['🍪'] = ['snacks'];
 const JOB_ONLY = { '📚': ['chalkboard'] };   // 직업이 선생님·강사면 책더미 대신 칠판
 
 const clean = e => String(e || '').replace(/️/g, '');
@@ -675,9 +702,9 @@ export function propFor(emoji, isJob){
   if (isJob) { const j = Object.entries(JOB_ONLY).find(([k]) => clean(k) === e); if (j) return j[1]; }
   return MAPC[e] || null;
 }
-const PROP_SCALE = { pony: 1.35, mintchoco: 1.6 };
+const PROP_SCALE = { pony: 1.35, mintchoco: 1.6, snacks: 1.4 };
 // '가득'이면 여러 개 놓는 소품 → 더 놓을 때 쓸 변형 (털 색 · 화분 종류)
-const MANY = { dog: ['cream', 'brown', 'gray', 'pale', 'peach'], cat: [undefined], plant: [undefined, 'wheat'], flowers: [undefined] };
+const MANY = { dog: ['cream', 'brown', 'gray', 'pale', 'peach'], cat: [undefined], plant: [undefined, 'wheat'], flowers: [undefined], snacks: ['donut', 'pizza', 'ramen', 'chips', 'soda'] };
 const BURNT = /망하|망한|망친|망함|태우|태운|태워|탄다|탔|불\s?내/;   // 요리가 맨날 망하면 → 탄 프라이팬 + 연기   // 방 안에서 주인공처럼 보이게 조금 크게
 export function makeProp(name, variant){
   const g = new THREE.Group();

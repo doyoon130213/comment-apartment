@@ -99,7 +99,7 @@ async function main() {
 
   const meta = await page.evaluate(() => { const R = window.REEL;
     return { duration: R.duration, open: R.open, residents: R.residents, newToday: R.newToday, day: R.day, demo: R.demo, highlights: R.highlights, first: R.first || '',
-      slots: R.timeline.slots, emptyUnit: R.emptyUnit, nextGoal: R.nextGoal, next: R.next || '', gamtu: R.gamtu || null, sections: R.sections }; });
+      slots: R.timeline.slots, emptyUnit: R.emptyUnit, nextGoal: R.nextGoal, next: R.next || '', gamtu: R.gamtu || null, sections: R.sections, cues: R.cues || [] }; });
   const summary = meta.duration + '초 · ' + (meta.open ? '오픈 편(주민 0명)' : '주민 ' + meta.residents + '명') + ' · ' + meta.day + '일차' + (meta.demo ? ' · 가짜 주민(demo=' + meta.demo + ')' : '');
 
   try {
@@ -123,7 +123,8 @@ async function main() {
         if (r.status === 0) console.log('🧩 ' + rel(sheet) + ' (' + ts.join(', ') + '초 나란히)');
       }
     } else {   // ---------- mp4 ----------
-      const fps = opt.fps, total = Math.round(meta.duration * fps) + 1;   // 0초 ~ 마지막 장면까지
+      // 0초 ~ 마지막 장면 바로 앞까지 (마지막 장면 = 첫 장면이라 빼요 → 반복 재생 때 같은 그림이 두 번 안 나와요 · 오픈 편은 끝 장면까지)
+      const fps = opt.fps, total = Math.round(meta.duration * fps) + (meta.open ? 1 : 0);
       const date = kstDate();
       const outFile = path.resolve(opt.out || path.join(OUT, 'episode-' + date + '.mp4'));
       await mkdir(path.dirname(outFile), { recursive: true });
@@ -155,6 +156,8 @@ async function main() {
         const code = await new Promise(ok => ff.on('close', ok));
         if (code !== 0) throw new Error('ffmpeg 실패: ' + ffErr.join('').trim());
         const mb = ((await stat(outFile)).size / 1048576).toFixed(1);
+        // 효과음 자리·구간표 → mp4 옆 .json (npm run bgm 이 읽어요)
+        await writeFile(outFile.replace(/\.mp4$/, '.json'), JSON.stringify({ duration: total / fps, cues: meta.cues, sections: meta.sections }, null, 1));
         console.log('✅ ' + rel(outFile) + ' (' + mb + 'MB · ' + (total / fps).toFixed(1) + '초 · ' + W + '×' + H + ' · ' + fps + 'fps · ' + fmtSec((Date.now() - t0) / 1000) + ' 걸림)');
       } else {
         console.log('✅ 프레임 ' + total + '장 저장. 나중에 이렇게 붙여요:\n   ffmpeg -framerate ' + fps + ' -i ' + rel(frameDir) + '/%05d.png -c:v libx264 -crf 17 -pix_fmt yuv420p ' + rel(outFile));
