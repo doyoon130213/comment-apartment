@@ -82,13 +82,13 @@ em{font-style:normal;color:#ffc061}
 #cmt .txt{font-size:72px;font-weight:900;letter-spacing:-.02em;line-height:1.15}
 #no1{background:#ff7a45;border-color:#ffe3a6;font-weight:900}
 /* 첫 4초 (config.reel.opener = 'comment'): 댓글 카드 → 방 위 이름표 · 방 안 자막 + 프로필 링크 칩 · 창문 통과 빛 · 작은 자막 */
-#ocard{position:absolute;left:0;top:0;width:max-content;max-width:830px;box-sizing:border-box;padding:28px 40px 34px;border-radius:46px;background:rgba(20,26,64,.92);border:5px solid #ffc061;box-shadow:0 18px 44px rgba(20,26,64,.55);color:#fff;visibility:hidden;opacity:0;transform-origin:50% 50%;will-change:transform,opacity}
-#ocard .oh{display:flex;align-items:center;gap:20px;margin-bottom:14px;white-space:nowrap}
-#ocard .av{width:92px;height:92px;flex:none;border-radius:50%;box-shadow:inset 0 0 0 8px rgba(20,26,64,.92)}   /* 프로필 자리: 팔레트 동그라미 (사진·로고 없음) */
-#ocard .oid{flex:none;width:max-content;font-size:46px;font-weight:800;color:#ffe3a6;line-height:1.2;white-space:nowrap}
-#ocard .ochip{flex:none;margin-left:auto;padding:6px 20px;border-radius:999px;border:3px solid #ffc061;background:rgba(255,192,97,.16);color:#ffc061;font-size:34px;font-weight:800;line-height:1.2}
-#ocard .otx{font-weight:900;letter-spacing:-.02em;line-height:1.2}
-#ocard .otx div{width:max-content;white-space:nowrap}
+#ocard,#evCard{position:absolute;left:0;top:0;width:max-content;max-width:830px;box-sizing:border-box;padding:28px 40px 34px;border-radius:46px;background:rgba(20,26,64,.92);border:5px solid #ffc061;box-shadow:0 18px 44px rgba(20,26,64,.55);color:#fff;visibility:hidden;opacity:0;transform-origin:50% 50%;will-change:transform,opacity}
+#ocard .oh,#evCard .oh{display:flex;align-items:center;gap:20px;margin-bottom:14px;white-space:nowrap}
+#ocard .av,#evCard .av{width:92px;height:92px;flex:none;border-radius:50%;box-shadow:inset 0 0 0 8px rgba(20,26,64,.92)}   /* 프로필 자리: 팔레트 동그라미 (사진·로고 없음) */
+#ocard .oid,#evCard .oid{flex:none;width:max-content;font-size:46px;font-weight:800;color:#ffe3a6;line-height:1.2;white-space:nowrap}
+#ocard .ochip,#evCard .ochip{flex:none;margin-left:auto;padding:6px 20px;border-radius:999px;border:3px solid #ffc061;background:rgba(255,192,97,.16);color:#ffc061;font-size:34px;font-weight:800;line-height:1.2}
+#ocard .otx,#evCard .otx{font-weight:900;letter-spacing:-.02em;line-height:1.2}
+#ocard .otx div,#evCard .otx div{width:max-content;white-space:nowrap}
 #otag{position:absolute;left:0;top:0;visibility:hidden;opacity:0;padding:12px 30px;border-radius:999px;background:rgba(20,26,64,.86);border:4px solid #ffc061;color:#fff;font-size:50px;font-weight:800;white-space:nowrap;box-shadow:0 8px 22px rgba(20,26,64,.5);will-change:transform,opacity}
 #otag b{color:#ffc061;font-weight:900;margin-right:14px}
 #otag .nim{color:#ffe3a6;font-weight:700}
@@ -106,6 +106,10 @@ em{font-style:normal;color:#ffc061}
 .idtag.crown{padding:6px 20px;font-size:44px;font-weight:900;background:rgba(20,26,64,.84)}
 /* 감투 발표: 입주자대표 카드 (아래 1390px에 맞춰요) · 동대표 표 */
 #gCard{bottom:530px}
+/* 📢 오늘의 사건: 베스트 댓글 카드(#ocard와 같은 모양) · 사건 이모지 */
+#evCard .ochip{font-size:32px}
+.evfx.dot{border-radius:50%;filter:none}
+.evfx{position:absolute;left:0;top:0;line-height:1;white-space:nowrap;visibility:hidden;opacity:0;pointer-events:none;filter:drop-shadow(0 10px 24px rgba(20,26,64,.55));will-change:transform,opacity}
 #gTop{display:flex;align-items:center;gap:12px;margin-bottom:12px;white-space:nowrap}
 #gTop span{display:inline-block;padding:8px 24px;border-radius:999px;font-size:42px;font-weight:900;letter-spacing:-.01em;line-height:1.2}
 #gTop .gold{background:#ffc061;color:#141a40}
@@ -167,6 +171,11 @@ em{font-style:normal;color:#ffc061}
   <div class="ov cap small" id="gCapS"></div>
   <div class="ov" id="gCard"><div class="card gold"><div id="gTop"><span class="gold">👑 입주자대표</span><span class="unit" id="gUnit"></span></div><div id="gName"></div><div id="gChips"></div></div></div>
   <div class="ov cap" id="gCap2"></div>
+  <div class="ov cap" id="evCap"></div>
+  <div class="ov cap small" id="evCapS"></div>
+  <div id="evCard"><div class="oh"><i class="av" id="evAv"></i><div class="oid" id="evId"></div><span class="ochip">🏆 베스트 댓글</span></div><div class="otx" id="evTx"></div></div>
+  <div class="ov cap" id="evCap2"></div>
+  <div class="ov cap small" id="evCap2S"></div>
   <div class="ov" id="gBoard"><div class="card" id="gRows"></div></div>
   <!-- 이번 편 끝: 오늘 입주 명단 → 다음 편 예고 -->
   <div class="ov cap" id="rollHead"></div>
