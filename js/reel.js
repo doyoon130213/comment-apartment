@@ -82,6 +82,8 @@ const prevDates = residents.filter(r => !isNew(r)).map(r => r.date).filter(Boole
 const prevLast = prevDates.length ? prevDates[prevDates.length - 1] : '';   // 지난 편 날짜
 const GAMTU_ANN = !OPEN && (qG === '1' || qG !== '0' && !!GD && !!lastDate && GD <= lastDate && (!prevLast || GD > prevLast));
 const gDays = GD && lastDate ? Math.round((dayMs(GD) - dayMs(lastDate)) / 864e5) : NaN;   // 이번 편에서 발표일까지 며칠
+const gapDays = prevLast && lastDate ? Math.round((dayMs(lastDate) - dayMs(prevLast)) / 864e5) : 1;   // 지난 편 → 이번 편 며칠
+const SINCE_TXT = gapDays <= 1 ? '하루 만에' : '새 주민 ' + newOnes.length + '명';   // 동 증가·시설 오픈 첫 줄 (하루 넘게 걸린 편은 날짜 대신 새 주민 수 · 2026-12-20)
 const mdOf = s => { const d = new Date(dayMs(s)); return (d.getUTCMonth() + 1) + '월 ' + d.getUTCDate() + '일'; };
 // 다음 편 예고 (끝부분 한 줄 · config.reel.next): 적으면 그 글 ([ ]는 노란 글씨, / 뒤는 작은 둘째 줄) · 'off' = 없음
 //   비우면 감투 발표일이 이번 편 뒤일 때 저절로 "다음 편: [첫 감투 발표] 👑 / 친구 태그 많은 순 → 입주자대표 · 동대표"
@@ -242,7 +244,7 @@ const POP_AT = miles.map((g, k) => OPEN0 + .35 + k * .25);   // 시설이 뿅 �
 const flashT = new Float32Array(N).fill(-1), flashH = new Float32Array(N).fill(-1), flashF = new Float32Array(N).fill(-1);
 const FUN_POP = funList.map((r, j) => FUN0 + .2 + j * (funList.length <= 3 ? .2 : .12));   // 재미 포인트 창문이 하나씩 탁, 탁
 const flashAmp = new Float32Array(N).fill(1.6);   // 반짝일 때 얼마나 더 밝게
-const SPK0 = OPC ? 3.5 : DIVE ? 2.55 : 1.6, SPK1 = OPC ? 4.1 : DIVE ? 3.2 : 2.4, spark = [];   // 'comment': 단지 전경이 자리 잡는 3.5~4.1초에 오늘 입주한 창문이 탁탁탁 (칩 숫자도 같이 올라가요)
+const SPK0 = OPC ? 3.5 : DIVE ? 2.55 : 1.6, SPK1 = OPC ? 4.1 : DIVE ? 2.9 : 2.4, spark = [];   // 'comment': 단지 전경이 자리 잡는 3.5~4.1초에 오늘 입주한 창문이 탁탁탁 (칩 숫자도 같이 올라가요) · 'dive': 2.55~2.9초 (칩이 3.18초부터 걷혀서 마지막 숫자가 0.3초 또렷하게 · 2026-12-20)
 const riseDone = RISE_AT.map(a => a >= 0 ? a + RISE : -1);
 if (!OPEN) {
   const order = (FEW ? residents : today).slice().sort((a, b) => (core ? core.hash('on|' + a.key) - core.hash('on|' + b.key) : a.i - b.i)).slice(0, FEW ? 36 : Infinity);   // FEW: 단지 곳곳 36집
@@ -801,8 +803,8 @@ function setCaptions(){
   }
   if (GAMTU) setGamtu();
   if (EVENT) setEvent();
-  if (GROW) setCaption(el.grow, '하루 만에', growLine, 112, true);
-  if (miles.length) setCaption(el.opened, '하루 만에', openLine, 112, true);
+  if (GROW) setCaption(el.grow, SINCE_TXT, growLine, 112, true);
+  if (miles.length) setCaption(el.opened, SINCE_TXT, openLine, 112, true);
   setCaption(el.note2, '이 방 마음에 들면 ❤️', '', SMALL);
   setCaption(el.rollHead, '빨라요! 멈춰서 [찾아보세요] 👀', '', 72);
   setCaption(el.note3, '이웃 될 [친구]에게 보내기 ✈️', '', 72);
@@ -1516,8 +1518,8 @@ const sections = OPEN ? [
   ...slots.map(s => Object.assign({ from: r2(s.s0), to: r2(s.s0 + s.dur),
     what: '방 공개 ' + (s.k + 1) + '/' + nH + (isNo1(s.r) ? ' · 🥇 선착순 1호 입주자 (꽃가루)' : '') + (s === Ls ? ' · 0초 첫 장면의 그 방 · 작은 자막 "이 방 마음에 들면 ❤️"' : ''),
     unit: unitName(s.r.i), job: s.r.job || '', hobby: s.r.hobby || '' }, isNo1(s.r) ? { first: true } : {})),
-  ...(GROW ? [{ from: r2(GROW0), to: r2(GROW1), what: '단지 전경: 지난 편 모습(' + Nprev + '세대)에서 동이 차례로 쑥쑥 · "하루 만에 ' + growLine.replace(/[\[\]]/g, '') + '"' }] : []),
-  ...(miles.length ? [{ from: r2(OPEN0), to: r2(PANO1), what: miles.map(g => g.name).join('·') + ' 뿅 (꽃가루) · "하루 만에 ' + openLine.replace(/[\[\]]/g, '') + '"' +
+  ...(GROW ? [{ from: r2(GROW0), to: r2(GROW1), what: '단지 전경: 지난 편 모습(' + Nprev + '세대)에서 동이 차례로 쑥쑥 · "' + SINCE_TXT + ' ' + growLine.replace(/[\[\]]/g, '') + '"' }] : []),
+  ...(miles.length ? [{ from: r2(OPEN0), to: r2(PANO1), what: miles.map(g => g.name).join('·') + ' 뿅 (꽃가루) · "' + SINCE_TXT + ' ' + openLine.replace(/[\[\]]/g, '') + '"' +
     (nextGoal ? ' · 다음 목표 ' + nextGoal.at + '세대 ' + nextGoal.name + ' 게이지 (' + (nextGoal.at - N) + '세대 남음)' : '') }] : []),
   ...(PROMO ? [{ from: r2(PROMO0), to: r2(PROMO1), what: '게임 맛보기: ✅ 내 방 인증 → 🎨 내 방 꾸미기 (벽지·소품) → 💬 동네 수다 (🟢 ' + ONLINE + ' · 가짜 말풍선) · 자막 "내 방 직접 꾸미고 / 이웃이랑 수다 🎨"' }] : []),
   ...(EVENT ? [

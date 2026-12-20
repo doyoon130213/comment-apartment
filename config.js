@@ -24,12 +24,12 @@ window.APT_CONFIG = {
 
   // 릴스에서 방을 공개할 주민 인스타 아이디 (최대 3명, 순서대로). 비워두면 이번 편 새 주민 중 친구태그 많은 순
   // 선착순 1호(명단 첫 줄)가 이번 편 새 주민이면 어디에 적어도 마지막(3/3)에 🥇로 나와요. 마지막(3/3) 방이 0초 첫 장면이에요
-  highlight: ['marin_daram_1018', 'sksksksksksk1225', 'km_mj12'],
+  highlight: ['ru9a_70', 'sowywb', 'hyy__daily'],
 
   // 이번 편 새 주민 → "오늘 입주 ○명" 칩 · 반짝이는 창문 · 마지막 명단 · 🥇 1호 · 단지가 쑥쑥 올라가는 장면. 편마다 새로 적어요
   //   날짜(YYYY-MM-DD) = 그 날짜부터 입주한 주민 (비워두면 가장 최근 입주일 하루만)
   //   아이디 = 명단에서 그 주민부터 아래 전부 (지난 편 주민과 입주일이 겹칠 때: 이번 편 첫 주민 아이디를 적어요)
-  newFrom: '2026-12-08',
+  newFrom: '2026-12-20',
 
   // 릴스 첫 자막 — reel.opener 가 'numbers' 일 때만 써요: / 는 줄 바꿈, [ ]는 노란 글씨, {day} = ○일차, {n} = 총 입주민 수. 비워두면 "댓글 한 줄이면 / 내 방이 생겨요"
   hook: '{day}일 만에 [{n}명] 입주 🏢 / [공룡 먹이]까지 🦖',
@@ -73,7 +73,7 @@ window.APT_CONFIG = {
   //   event = 📢 오늘의 사건: 지난 편 베스트 댓글(좋아요 1등)이 이번 편에 진짜로 일어나요 (마지막 방 앞 4초 · 이 편은 게임 맛보기 대신) · 없으면 null
   //     예) event: { by: '아이디', text: '옥상에서 단지 불꽃놀이 해요! / 다 같이 보게', title: '[단지 불꽃놀이] 🎆', emoji: '🎆', fx: 'burst' }
   //     fx: 'burst' 불꽃처럼 터져요 · 'rain' 하늘에서 쏟아져요 (emoji가 비처럼) · 'giant' emoji가 단지에 거대하게 쿵
-  reel: { floors: 20, perFloor: 5, useCustomRooms: false, opener: 'dive', hook2: '댓글 한 줄 썼더니 / [이런 방]이 생겼어요', gamePromo: true, promoOnline: '', next: '', event: null },
+  reel: { floors: 20, perFloor: 5, useCustomRooms: false, opener: 'dive', hook2: '댓글 한 줄 썼더니 / [이런 방]이 생겼어요', gamePromo: false, promoOnline: '', next: '', event: null },
 
   // 동네 수다(채팅) · 내 방 인증 · 내 방 꾸미기 · 👤 간단 계정 · 🟢 온라인 표시 — Supabase 무료 프로젝트 (README의 'Supabase 만들기' 참고)
   //   url = Project URL (https://○○○.supabase.co), anonKey = anon public 키. 둘 다 비어 있으면 이 기능들은 숨고 게임은 지금처럼 돌아요

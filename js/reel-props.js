@@ -554,6 +554,44 @@ Object.assign(PROPS, {
   }
 });
 Object.assign(PROPS, {
+  critter(K, v){   // 🦔 고슴도치 (기본) · 🐹 햄스터 (v = 'hamster' · 쳇바퀴와 해바라기씨 그릇) — 2026-12-20 '직업: 고슴도치' 편
+    if (v === 'hamster') {
+      K.s(C.gold, .17, 0, .17, 0, 1.15, .95, 1); K.s(C.cream, .12, .07, .13, 0, 1.1, .9, 1.25);   // 몸 · 배
+      K.s(C.gold, .12, .15, .25, 0); K.s(C.cream, .08, .22, .22, 0, 1, .85, 1.3);                   // 머리 · 볼
+      K.s(C.peach, .045, .23, .2, -.08); K.s(C.peach, .045, .23, .2, .08);                          // 빵빵한 볼
+      K.s(C.peach, .04, .09, .36, -.08, 1, 1, .6); K.s(C.peach, .04, .09, .36, .08, 1, 1, .6);      // 귀
+      K.s(C.dark, .02, .25, .29, -.055); K.s(C.dark, .02, .25, .29, .055); K.s(C.coral, .014, .29, .24, 0);
+      K.s(C.cream, .035, .15, .03, -.08); K.s(C.cream, .035, .15, .03, .08);
+      // 쳇바퀴 (세운 바퀴 + 받침 · 바퀴살 넷)
+      const w = K.sub(-.2, 0, -.22);
+      w.t(C.gray, .19, .018, 0, .24, 0); w.t(C.gray, .19, .018, 0, .24, .1);
+      for (let i = 0; i < 4; i++) w.b(C.gray, .36, .014, .014, 0, .24, .05, 0, 0, i * PI / 4);
+      w.b(C.dark, .05, .26, .05, 0, .12, -.04); w.b(C.dark, .26, .03, .14, 0, .015, -.02);
+      K.c(C.coral, .07, .04, .24, .02, .2, 0, 0, 0, 12); K.s(C.pale, .05, .24, .045, .2, 1, .4, 1);   // 해바라기씨 그릇
+      return 'floor';
+    }
+    K = K.sub(0, 0, 0, 0, 0, 0, 1.35);   // 고슴도치는 고양이만 하게 (주인공 소품이라 잘 보이게)
+    K.s(C.brown, .2, -.02, .17, 0, 1.35, .85, 1.05);   // 몸 (가시 아래 둥근 등)
+    // 가시: 등 둘레에 원뿔을 촘촘히 (얼굴 쪽 +x는 비우고 · 몸 바깥으로 조금 뒤로 눕혀요)
+    for (let r = 0; r < 4; r++) {
+      const e = .3 + r * .32, n = 10 - r * 2;   // e: 옆 → 위 (rad) · 위로 갈수록 적게
+      for (let i = 0; i < n; i++) {
+        const az = PI * .38 + (i + (r % 2) * .5) / n * PI * 1.24;
+        const ux = Math.cos(e) * Math.cos(az), uy = Math.sin(e), uz = Math.cos(e) * Math.sin(az);
+        let dx = ux - .3, dy = uy + .1, dz = uz; const m = Math.hypot(dx, dy, dz); dx /= m; dy /= m; dz /= m;
+        const sp = K.sub(-.02 + ux * .25, .17 + uy * .15, uz * .19, Math.atan2(dz, dy), 0, -Math.asin(dx));
+        sp.k((r + i) % 3 ? C.dark : C.mold, .04, .15, 0, .06, 0);
+      }
+    }
+    K.s(C.peach, .11, .2, .14, 0, 1.05, .9, .95);                       // 얼굴
+    K.k(C.peach, .06, .13, .31, .12, 0, 0, 0, -HP);                     // 뾰족한 코끝
+    K.s(C.dark, .026, .38, .12, 0);                                     // 코
+    K.s(C.dark, .022, .25, .2, -.07); K.s(C.dark, .022, .25, .2, .07);  // 눈
+    K.s(C.peach, .035, .15, .26, -.09); K.s(C.peach, .035, .15, .26, .09);   // 귀
+    [[-.13, -.11], [-.13, .11], [.12, -.1], [.12, .1]].forEach(([x, z]) => K.s(C.peach, .04, x, .03, z, 1, .7, 1));   // 발
+    K.c(C.coral, .07, .035, .3, .018, .2, 0, 0, 0, 12); K.s(C.green, .03, .3, .045, .2); K.s(C.orange, .028, .33, .045, .17);   // 밥그릇 (사과·당근 한 조각)
+    return 'floor';
+  },
   pony(K){   // 고삐 풀린 망아지: 앞발을 번쩍 든 망아지 + 바닥까지 늘어진 고삐 + 건초 더미 + 말굽
     const P = K.sub(0, 0, 0, 0, 0, .12);   // 몸을 살짝 들어 올려요 (앞이 위로)
     P.s(C.peach, .2, 0, .5, 0, 1.6, 1, .85);
@@ -693,6 +731,7 @@ put(['💃'], 'disco'); MAP['💖'] = ['fandom']; put(['😴'], 'teddy'); put(['
 put(['🥊'], 'punch'); put(['⛰️'], 'backpack'); MAP['🎒'] = ['backpack', 'school']; put(['🎓'], 'mortarboard');
 put(['🔬'], 'microscope'); MAP['🥋'] = ['dojang']; MAP['🦖'] = MAP['🦕'] = ['dino']; MAP['🍊'] = ['tangerine']; MAP['🕶️'] = ['agent']; put(['💄', '💅', '✂️'], 'vanity'); put(['👗', '🛍️'], 'rack');
 MAP['🐴'] = ['pony']; MAP['👜'] = ['bags']; MAP['🍨'] = ['mintchoco']; MAP['🍪'] = ['snacks'];
+MAP['🦔'] = ['critter']; MAP['🐹'] = ['critter', 'hamster'];   // 2026-12-20: 고슴도치 · 햄스터 (예전엔 액자 그림)
 const JOB_ONLY = { '📚': ['chalkboard'] };   // 직업이 선생님·강사면 책더미 대신 칠판
 
 const clean = e => String(e || '').replace(/️/g, '');
@@ -702,7 +741,7 @@ export function propFor(emoji, isJob){
   if (isJob) { const j = Object.entries(JOB_ONLY).find(([k]) => clean(k) === e); if (j) return j[1]; }
   return MAPC[e] || null;
 }
-const PROP_SCALE = { pony: 1.35, mintchoco: 1.6, snacks: 1.4 };
+const PROP_SCALE = { pony: 1.35, mintchoco: 1.6, snacks: 1.4, critter: 1.25 };
 // '가득'이면 여러 개 놓는 소품 → 더 놓을 때 쓸 변형 (털 색 · 화분 종류)
 const MANY = { dog: ['cream', 'brown', 'gray', 'pale', 'peach'], cat: [undefined], plant: [undefined, 'wheat'], flowers: [undefined], snacks: ['donut', 'pizza', 'ramen', 'chips', 'soda'] };
 const BURNT = /망하|망한|망친|망함|태우|태운|태워|탄다|탔|불\s?내/;   // 요리가 맨날 망하면 → 탄 프라이팬 + 연기   // 방 안에서 주인공처럼 보이게 조금 크게
