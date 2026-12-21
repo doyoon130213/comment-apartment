@@ -8,6 +8,7 @@
     node scripts/render.mjs --info                  주민 수·일차·구간표(나레이션용)만 보여줘요
     node scripts/render.mjs --query demo=150        가짜 주민 150명으로 (실제 명단은 그대로)
     node scripts/render.mjs --fps 30 --out out/test.mp4
+    node scripts/render.mjs --page build            '방 짓기' 릴스 (build.html) → out/episode-YYYY-MM-DD-build.mp4 (--shots · --info 도 같이 써요)
 
   필요한 것: Node 18+, playwright(크로미움), ffmpeg.
     · playwright가 없으면:  npm i -D playwright && npx playwright install chromium
@@ -27,7 +28,7 @@ const W = 1080, H = 1920;
 
 // ---------- 옵션 ----------
 const argv = process.argv.slice(2);
-const opt = { fps: 30, shots: null, info: false, query: '', out: '' };
+const opt = { fps: 30, shots: null, info: false, query: '', out: '', page: 'reel' };
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i], next = () => argv[++i];
   if (a === '--fps') opt.fps = Math.max(1, Math.min(60, parseInt(next(), 10) || 30));
@@ -35,12 +36,13 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === '--info') opt.info = true;
   else if (a === '--query') opt.query = String(next() || '').replace(/^[?&]/, '');
   else if (a === '--out') opt.out = next();
+  else if (a === '--page') { opt.page = String(next() || 'reel').replace(/\.html$/, ''); if (!['reel', 'build'].includes(opt.page)) { console.error('--page 는 reel · build 중 하나예요'); process.exit(2); } }
   else if (a === '-h' || a === '--help') { console.log(readHelp()); process.exit(0); }
   else { console.error('모르는 옵션이에요: ' + a + '\n'); console.log(readHelp()); process.exit(2); }
 }
 function readHelp() {
   return ['사용법:', '  node scripts/render.mjs                 mp4 만들기 (out/episode-날짜.mp4)', '  node scripts/render.mjs --shots [1,6,12] 캡처만', '  node scripts/render.mjs --info            구간표·주민 수만',
-    '  옵션: --fps 30 · --out 파일.mp4 · --query demo=150'].join('\n');
+    '  옵션: --fps 30 · --out 파일.mp4 · --query demo=150 · --page build (방 짓기 릴스)'].join('\n');
 }
 const kstDate = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const fmtSec = s => s >= 60 ? Math.floor(s / 60) + '분 ' + Math.round(s % 60) + '초' : Math.round(s) + '초';
@@ -84,7 +86,7 @@ async function main() {
   const hasFF = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0;
 
   const srv = await serve();
-  const base = 'http://127.0.0.1:' + srv.address().port + '/reel.html?t=0' + (opt.query ? '&' + opt.query : '');
+  const base = 'http://127.0.0.1:' + srv.address().port + '/' + opt.page + '.html?t=0' + (opt.query ? '&' + opt.query : '');
   let browser;
   try { browser = await launch(pw); }
   catch (e) { srv.close(); console.error('❌ 크로미움을 열지 못했어요 → npx playwright install chromium  (또는 CHROME_PATH=크롬경로)\n   ' + String(e.message).split('\n')[0]); process.exit(4); }
@@ -99,7 +101,8 @@ async function main() {
 
   const meta = await page.evaluate(() => { const R = window.REEL;
     return { duration: R.duration, open: R.open, residents: R.residents, newToday: R.newToday, day: R.day, demo: R.demo, highlights: R.highlights, first: R.first || '',
-      slots: R.timeline.slots, emptyUnit: R.emptyUnit, nextGoal: R.nextGoal, next: R.next || '', gamtu: R.gamtu || null, sections: R.sections, cues: R.cues || [] }; });
+      slots: R.timeline.slots, emptyUnit: R.emptyUnit, nextGoal: R.nextGoal, next: R.next || '', gamtu: R.gamtu || null, sections: R.sections, cues: R.cues || [],
+      page: R.page || 'reel', bpm: R.bpm || 0, music: R.music || '', downbeat: R.downbeat || 0 }; });
   const summary = meta.duration + '초 · ' + (meta.open ? '오픈 편(주민 0명)' : '주민 ' + meta.residents + '명') + ' · ' + meta.day + '일차' + (meta.demo ? ' · 가짜 주민(demo=' + meta.demo + ')' : '');
 
   try {
@@ -126,7 +129,7 @@ async function main() {
       // 0초 ~ 마지막 장면 바로 앞까지 (마지막 장면 = 첫 장면이라 빼요 → 반복 재생 때 같은 그림이 두 번 안 나와요 · 오픈 편은 끝 장면까지)
       const fps = opt.fps, total = Math.round(meta.duration * fps) + (meta.open ? 1 : 0);
       const date = kstDate();
-      const outFile = path.resolve(opt.out || path.join(OUT, 'episode-' + date + '.mp4'));
+      const outFile = path.resolve(opt.out || path.join(OUT, 'episode-' + date + (opt.page === 'build' ? '-build' : '') + '.mp4'));
       await mkdir(path.dirname(outFile), { recursive: true });
       let ff = null, frameDir = '';
       const ffErr = [];
@@ -157,7 +160,7 @@ async function main() {
         if (code !== 0) throw new Error('ffmpeg 실패: ' + ffErr.join('').trim());
         const mb = ((await stat(outFile)).size / 1048576).toFixed(1);
         // 효과음 자리·구간표 → mp4 옆 .json (npm run bgm 이 읽어요)
-        await writeFile(outFile.replace(/\.mp4$/, '.json'), JSON.stringify({ duration: total / fps, cues: meta.cues, sections: meta.sections }, null, 1));
+        await writeFile(outFile.replace(/\.mp4$/, '.json'), JSON.stringify({ duration: total / fps, page: meta.page, bpm: meta.bpm, music: meta.music, downbeat: meta.downbeat, cues: meta.cues, sections: meta.sections }, null, 1));
         console.log('✅ ' + rel(outFile) + ' (' + mb + 'MB · ' + (total / fps).toFixed(1) + '초 · ' + W + '×' + H + ' · ' + fps + 'fps · ' + fmtSec((Date.now() - t0) / 1000) + ' 걸림)');
       } else {
         console.log('✅ 프레임 ' + total + '장 저장. 나중에 이렇게 붙여요:\n   ffmpeg -framerate ' + fps + ' -i ' + rel(frameDir) + '/%05d.png -c:v libx264 -crf 17 -pix_fmt yuv420p ' + rel(outFile));

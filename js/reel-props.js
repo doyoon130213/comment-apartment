@@ -787,6 +787,15 @@ function artTexture(rand){
   return t;
 }
 
+// 방 레이아웃 세 가지 (논리 좌표: 뒷벽 z=-2 · 왼벽 x=-2 · 거울 배치면 x·z를 맞바꿔요)
+//   bed·desk = [x, z, 돌림] · lamp·rug·hob·jobFloor = [x, z] · win = 뒷벽 x · frame·shelf = [벽 'L'왼벽|'B'뒷벽, 자리]
+//   릴스 '방 짓기'(js/reel-build.js)가 가구 자리를 찾을 때도 써요
+export const ROOM_LAYOUTS = [
+  { bed: [-1.3, -.95, 0], desk: [.85, -1.62, 0], lamp: [-.2, -1.7], win: .85, frame: ['L', .9], shelf: ['L', -.95], rug: [.55, .55], hob: [.6, .6], jobFloor: [-1.15, 1.3] },
+  { bed: [.8, -1.3, HP], desk: [-1.62, .55, HP], lamp: [-1.65, -1.65], win: -.75, frame: ['B', 1.0], shelf: ['L', .55], rug: [.3, .95], hob: [.3, 1.0], jobFloor: [1.45, -.05] },
+  { bed: [-.95, -1.3, HP], desk: [-1.62, .95, HP], lamp: [.45, -1.75], win: 1.15, frame: ['L', -.35], shelf: ['B', -.95], rug: [.75, .5], hob: [.85, .5], jobFloor: [1.45, -1.1] }
+];
+
 /* 방 만들기
    r: { jobList, hobList, jobL, hobL }  rand: 아이디로 정해지는 주사위
    custom: 게임 '내 방 꾸미기'로 꾸민 방 (js/room-style.js 모양 · 없으면 댓글로 지어 준 원래 방 — 릴스는 늘 원래 방)
@@ -824,12 +833,8 @@ export function buildRoom(r, rand, custom = null){
   K.b(C.mold, 4.16, .04, .2, -.08, 2.62, -2.08); K.b(C.mold, .2, .04, 4, -2.08, 2.62, 0);
   K.b(C.mold, 4, .1, .04, 0, .05, -1.98); K.b(C.mold, .04, .1, 4, -1.98, .05, 0);
 
-  // 레이아웃별 자리 (논리 좌표)
-  const L = [
-    { bed: [-1.3, -.95, 0], desk: [.85, -1.62, 0], lamp: [-.2, -1.7], win: .85, frame: ['L', .9], shelf: ['L', -.95], rug: [.55, .55], hob: [.6, .6], jobFloor: [-1.15, 1.3] },
-    { bed: [.8, -1.3, HP], desk: [-1.62, .55, HP], lamp: [-1.65, -1.65], win: -.75, frame: ['B', 1.0], shelf: ['L', .55], rug: [.3, .95], hob: [.3, 1.0], jobFloor: [1.45, -.05] },
-    { bed: [-.95, -1.3, HP], desk: [-1.62, .95, HP], lamp: [.45, -1.75], win: 1.15, frame: ['L', -.35], shelf: ['B', -.95], rug: [.75, .5], hob: [.85, .5], jobFloor: [1.45, -1.1] }
-  ][layout];
+  // 레이아웃별 자리 (논리 좌표 · ROOM_LAYOUTS)
+  const L = ROOM_LAYOUTS[layout];
 
   // 댓글로 약속한 꾸미기 (config.decor) — 주사위는 더 굴리지 않아요 (다른 집 방은 그대로)
   //   꾸민 방이면: 벽·러그·이불·창문은 고른 대로 (키치 무늬·리본 대신), 침대 위 인형·창가 가방은 그대로

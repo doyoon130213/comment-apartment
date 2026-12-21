@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#141a40">
+<title>랜선아파트 릴스 · 방 짓기</title>
+<!--
+  🏗️ 방 짓기 릴스 (2026-12-21~ · 사용자 "영상이 재미없다 / 유치하다" → 예쁜 방을 짓는 과정을 보여 주는 편)
+  · 0초 다 지어진 주인공 방 + "이 방, 댓글 한 줄로 지었어요" → 방 셋을 빈 방부터 하나씩 지어요 (가구가 박자마다 하나씩 · 마지막에 불이 켜져요)
+    → 밤 단지 전경 + "이번 편 ○세대 입주" → 이번 편 입주 명단 → "원하는 방을 댓글로 주문하세요" → 첫 장면으로 (반복 재생이 이어져요)
+  · 방 설계는 data/rooms-designed.js (주민 아이디 → 벽지·바닥·가구·창밖·특수효과) · 하이라이트 순서는 config.js highlight
+  · 주소 끝 ?t=8 → 8초 장면 · window.renderAt(초) · mp4: node scripts/render.mjs --page build
+  · 예전 형식(방 공개 · 단지 전경)은 reel.html 그대로예요
+-->
+<style>
+@font-face{font-family:Pretendard;font-weight:500;font-display:block;src:url(vendor/pretendard/Pretendard-Medium.subset.woff2) format('woff2')}
+@font-face{font-family:Pretendard;font-weight:700;font-display:block;src:url(vendor/pretendard/Pretendard-Bold.subset.woff2) format('woff2')}
+@font-face{font-family:Pretendard;font-weight:800;font-display:block;src:url(vendor/pretendard/Pretendard-ExtraBold.subset.woff2) format('woff2')}
+@font-face{font-family:Pretendard;font-weight:900;font-display:block;src:url(vendor/pretendard/Pretendard-Black.subset.woff2) format('woff2')}
+html,body{margin:0;height:100%;overflow:hidden;background:#141a40}
+body{font-family:Pretendard,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+#wrap{position:fixed;left:0;top:0;right:0;bottom:0;overflow:hidden}
+#stage{position:absolute;left:0;top:0;width:1080px;height:1920px;transform-origin:0 0;overflow:hidden;background:#141a40;cursor:pointer}
+#gl{position:absolute;left:0;top:0;width:1080px;height:1920px;display:block}
+/* 글자 자리: 위 14%(269px)·아래 25%(1440px~)·오른쪽 15%(918px~)는 비워요 → 왼쪽 64px ~ 894px, 세로 290px ~ 1420px */
+.ov{position:absolute;left:64px;width:830px;visibility:hidden;opacity:0;color:#fff;will-change:opacity,transform}
+.ln{white-space:nowrap;line-height:1.16}
+em{font-style:normal;color:#ffc061}
+.cap{top:300px;font-weight:900;letter-spacing:-.03em;text-shadow:0 4px 0 rgba(20,26,64,.45),0 10px 30px rgba(20,26,64,.7)}
+.small{font-weight:800}
+/* 주문서 (방을 짓는 동안 위에) */
+#order{top:300px}
+#order .card{display:inline-block;max-width:830px;box-sizing:border-box;padding:24px 34px 28px;border-radius:38px;background:rgba(20,26,64,.78);border:3px solid rgba(255,192,97,.6);box-shadow:0 16px 40px rgba(20,26,64,.45)}
+#oHead{display:flex;align-items:center;gap:14px;white-space:nowrap;font-size:40px;font-weight:800;color:#ffe3a6;line-height:1.2}
+#oHead .k{padding:4px 18px;border-radius:999px;background:#ffc061;color:#141a40;font-weight:900;font-size:34px}
+#oHead .u{color:#ffc061;font-weight:900}
+#oText{margin-top:12px;font-weight:900;letter-spacing:-.025em;line-height:1.2}
+#oText div{white-space:nowrap}
+#oDone{display:inline-block;margin-top:16px;padding:8px 24px;border-radius:999px;background:#ff7a45;color:#fff;font-size:40px;font-weight:900;white-space:nowrap;line-height:1.2}
+#stat{top:300px}
+.pill{display:inline-block;padding:20px 38px;border-radius:999px;background:rgba(20,26,64,.72);border:4px solid #ffc061;font-size:50px;font-weight:700;letter-spacing:-.02em;box-shadow:0 10px 30px rgba(20,26,64,.45);white-space:nowrap}
+.pill b{font-weight:900;color:#ffc061}
+#veil{position:absolute;left:0;top:0;width:1080px;height:1920px;background:linear-gradient(180deg,rgba(20,26,64,.9) 0%,rgba(20,26,64,.8) 55%,rgba(20,26,64,.6) 100%);opacity:0;pointer-events:none}
+#roll{position:absolute;left:64px;top:470px;width:830px;height:940px;overflow:hidden;visibility:hidden;opacity:0;-webkit-mask-image:linear-gradient(180deg,transparent 0,#000 56px,#000 calc(100% - 84px),transparent 100%);mask-image:linear-gradient(180deg,transparent 0,#000 56px,#000 calc(100% - 84px),transparent 100%)}
+#rollIn{position:absolute;left:0;top:0;width:100%;display:grid;grid-auto-flow:row dense;column-gap:24px;row-gap:4px;will-change:transform}
+.rid{white-space:nowrap;color:#fff;font-weight:800;letter-spacing:-.01em;line-height:1.32;text-shadow:0 3px 12px rgba(20,26,64,.7)}
+.rid.hl{color:#ffc061}
+.rid.wide{grid-column:span 2}
+#flash{position:absolute;left:0;top:0;width:1080px;height:1920px;background:radial-gradient(circle at 50% 50%,#ffe3a6 0%,#ffd98f 45%,#ffc061 100%);opacity:0;pointer-events:none}
+#hint{position:absolute;left:0;right:0;bottom:120px;text-align:center;color:#ffe3a6;font-size:42px;font-weight:800;opacity:0;transition:opacity .4s}
+.ready #hint{opacity:.95}
+</style>
+<script src="config.js"></script>
+<script src="data/residents.js"></script>
+<script src="data/excluded.js"></script>
+<script src="data/rooms-designed.js"></script>
+<script src="js/apt-core.js"></script>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+</script>
+</head>
+<body>
+<div id="wrap"><div id="stage">
+  <canvas id="gl" width="1080" height="1920"></canvas>
+  <div id="veil"></div>
+  <div id="flash"></div>
+  <div class="ov cap" id="hook"></div>
+  <div class="ov" id="order"><div class="card"><div id="oHead"><span class="k">💬 댓글 주문</span><span class="u" id="oUser"></span></div><div id="oText"></div><div id="oDone"></div></div></div>
+  <div class="ov" id="stat"></div>
+  <div class="ov cap" id="rollHead"></div>
+  <div id="roll"><div id="rollIn"></div></div>
+  <div class="ov cap" id="cta"></div>
+  <div class="ov cap small" id="ctaS"></div>
+  <div id="hint">▶ 화면을 누르면 장면이 시작돼요</div>
+</div></div>
+<script type="module" src="js/reel-build.js"></script>
+</body>
+</html>

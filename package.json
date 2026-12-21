@@ -2,12 +2,14 @@
   "name": "lanseon-apt",
   "private": true,
   "type": "module",
-  "description": "랜선아파트 — 댓글 참여형 아파트 (index.html 앱 화면, reel.html 릴스 장면)",
+  "description": "랜선아파트 — 댓글 참여형 아파트 (index.html 앱 화면, reel.html 릴스 장면, build.html 방 짓기 릴스)",
   "scripts": {
     "vendor": "node scripts/vendor.mjs",
     "render": "node scripts/render.mjs",
     "bgm": "node scripts/bgm.mjs",
     "shots": "node scripts/render.mjs --shots",
+    "render:build": "node scripts/render.mjs --page build",
+    "shots:build": "node scripts/render.mjs --page build --shots",
     "sql": "node scripts/supabase-sql.mjs",
     "stamp": "node scripts/stamp.mjs",
     "test": "node scripts/stamp.mjs --check && node scripts/test-chat.mjs && node scripts/test-room.mjs && node scripts/test-account.mjs && node scripts/test-save.mjs && node scripts/test-db.mjs"

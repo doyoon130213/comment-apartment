@@ -10,6 +10,9 @@
      · 효과음: mp4 옆 .json(npm run render 가 만들어요)의 cues → 휙(카메라) · 뽁(방) · 쿵(왕관) · 반짝 · 탁(창문) · 띵(마지막 글자)
        .json 이 없으면 브금만 입혀요
      · 가장 큰 소리 약 -1.5dB
+   방 짓기 릴스(.json music 'lofi' · npm run render -- --page build):
+     · .json 의 bpm(96)·downbeat(첫 마디 초) 그대로 · 로파이 화음 9마디 (Fmaj7–Em7–Dm7–Cmaj9 …) · 붐뱁 드럼 · 레코드 잡음 아주 작게
+     · note(가구가 놓일 때) = 마림바 한 음씩 (도레미솔라 · 큰 가구는 나무 '톡') · chime(불 켜짐) = 반짝 종소리 · whoosh = 부드러운 휙
    필요한 것: ffmpeg · ffprobe */
 import { spawn, spawnSync } from 'node:child_process';
 import { readdirSync, statSync, renameSync, readFileSync, existsSync } from 'node:fs';
@@ -39,10 +42,11 @@ try {
 } catch { /* 아래에서 알려요 */ }
 if (!(dur > 0)) { console.error('영상 길이를 못 읽었어요 (ffprobe 확인): ' + (probe.stderr || probe.error || '')); process.exit(1); }
 
-// 효과음 자리 (mp4 옆 .json)
+// 효과음 자리 (mp4 옆 .json) · 방 짓기 릴스(page build)는 music 'lofi' · bpm · downbeat(첫 마디 시작 초)도 들어 있어요
 const cueFile = input.replace(/(\.bgm-tmp)?\.mp4$/, '.json');
-let cues = [];
-if (existsSync(cueFile)) { try { cues = (JSON.parse(readFileSync(cueFile, 'utf8')).cues || []).filter(c => c && Number.isFinite(+c.t) && c.k); } catch { cues = []; } }
+let cues = [], meta = {};
+if (existsSync(cueFile)) { try { meta = JSON.parse(readFileSync(cueFile, 'utf8')) || {}; cues = (meta.cues || []).filter(c => c && Number.isFinite(+c.t) && c.k); } catch { cues = []; meta = {}; } }
+const LOFI = meta.music === 'lofi' && +meta.bpm > 0;
 
 // ---------- 준비 ----------
 const N = Math.round(dur * SR);
@@ -126,11 +130,11 @@ function padChord(t, len, tones, amp){
   }));
 }
 
-// ---------- 곡 ----------
+// ---------- 곡 (빠른 팝 · 예전 릴스) ----------
 const ARP = [0, 1, 2, 1, 2, 0, 1, 2];   // 아르페지오 순서 (화음 안의 음 번호)
 const BASS = [0, 0, 12, 0, 0, 7, 12, 0];   // 8분음표 베이스 (근음 · 옥타브 · 5도)
 const STAB = [0, 3, 6];   // 엇박 화음 (8분음표 자리: 1박 · 2박 반 · 4박)
-for (let bi = 0; bi < bars; bi++) {
+if (!LOFI) for (let bi = 0; bi < bars; bi++) {
   const t0 = bi * BAR, ch = PROG[bi % 4], fill = bi % 4 === 3;
   if (bi % 4 === 0) crash(t0, bi === 0 ? .32 : .2);   // 4마디마다 (0초엔 조금 더 크게)
   for (let b = 0; b < 4; b++) {
@@ -145,6 +149,92 @@ for (let bi = 0; bi < bars; bi++) {
   }
   STAB.forEach(e => ch.tones.forEach((m, j) => pluck(t0 + e * E8, m, E8 * 1.6, .11, (j - 1) * .35, .11, .55)));
   padChord(t0, BAR, ch.tones.map(m => m - 12), .02);
+}
+
+// ---------- 곡 (로파이 · 방 짓기 릴스) ----------
+// 96 BPM 같은 느린 박 · 첫 마디는 downbeat 초부터 (훅 2박이 마지막 마디의 뒤 절반 → 반복 재생 때 그대로 이어져요)
+// 부드러운 전자 피아노 화음 + 따뜻한 베이스 + 붐뱁 드럼(스윙 하이햇) + 아주 작은 레코드 잡음 · 전체를 살짝 어둡게(저역 통과)
+// 화음 9마디: Fmaj7 Em7 Dm7 Cmaj9 | Fmaj7 Em7 Am7 Dm7→G13 | Cmaj9 (방 하나 = 2마디 · 전경 = Am7 · 명단 = Dm7→G13 · 주문 안내·훅 = Cmaj9)
+const LOFI_PROG = [
+  { r: 41, v: [53, 57, 60, 64] }, { r: 40, v: [52, 55, 59, 62] }, { r: 38, v: [53, 57, 60, 62] }, { r: 36, v: [52, 55, 59, 62] },
+  { r: 41, v: [53, 57, 60, 64] }, { r: 40, v: [52, 55, 59, 62] }, { r: 45, v: [55, 57, 60, 64] }, { r: 38, v: [53, 57, 60, 62], r2: 43, v2: [53, 55, 59, 64] }
+];
+const LOFI_HOME = { r: 36, v: [52, 55, 59, 62] };
+function kickL(t, amp){
+  let ph = 0, lp = 0;
+  add(music, t, .5, 0, (tl) => {
+    const f = 46 + 70 * Math.exp(-tl / .035); ph += 2 * Math.PI * f / SR;
+    lp += (noise() - lp) * lpK(900);
+    return amp * (Math.min(1, tl / .003) * Math.exp(-tl / .2) * Math.sin(ph) + .25 * lp * Math.exp(-tl / .012));
+  });
+}
+function snareL(t, amp){
+  let lp = 0, lp2 = 0, ph = 0;
+  add(music, t, .4, .08, (tl) => {
+    const x = noise(); lp += (x - lp) * lpK(3800); lp2 += (lp - lp2) * lpK(900);
+    ph += 2 * Math.PI * 185 / SR;
+    return amp * Math.min(1, tl / .002) * (1.4 * (lp - lp2) * Math.exp(-tl / .12) + .45 * Math.sin(ph) * Math.exp(-tl / .05));
+  });
+}
+function hatL(t, amp, open){
+  let lp = 0, prev = 0, hp = 0;
+  add(music, t, open ? .35 : .1, .35, (tl) => {
+    const x = noise(); lp += (x - lp) * lpK(7500); const h = .85 * (hp + lp - prev); prev = lp; hp = h;
+    return amp * h * Math.exp(-tl / (open ? .14 : .03));
+  });
+}
+function rhodes(t, m, len, amp, pan){
+  const f = midi(m), L = len + .5;
+  add(music, t, L, pan, (tl) => {
+    const e = Math.min(1, tl / .006) * Math.exp(-tl / 1.8) * Math.min(1, Math.max(0, L - tl) / .5);
+    const a = 2 * Math.PI * f * tl, trem = 1 + .1 * Math.sin(2 * Math.PI * 4.5 * tl);
+    return amp * e * trem * (Math.sin(a + 1.1 * Math.exp(-tl / .18) * Math.sin(a)) + .15 * Math.sin(2 * a) * Math.exp(-tl / .5));
+  });
+}
+function bassL(t, m, len, amp){
+  const f = midi(m);
+  add(music, t, len, 0, (tl) => {
+    const e = Math.min(1, tl / .012) * Math.exp(-tl / 1.1) * Math.min(1, Math.max(0, len - tl) / .04);
+    const a = 2 * Math.PI * f * tl;
+    return amp * e * (Math.sin(a) + .4 * Math.sin(2 * a) + .12 * Math.sin(3 * a));
+  });
+}
+function padL(t, len, tones, amp){
+  tones.forEach((m, j) => [-1, 1].forEach(dt => {
+    const f = midi(m) * (1 + dt * .003), L = len + .8;
+    add(music, t, L, dt * .6, (tl) => amp * Math.min(1, tl / .6) * Math.min(1, Math.max(0, L - tl) / .8) * Math.sin(2 * Math.PI * f * tl + j * 1.7));
+  }));
+}
+let lofiBars = 0;
+if (LOFI) {
+  const B = 60 / +meta.bpm, BARL = 4 * B, off = +meta.downbeat || 0, swing = .58;
+  lofiBars = Math.max(1, Math.round(dur / BARL));
+  for (let k = 0; k < lofiBars; k++) {
+    const t0 = off + k * BARL, ch = k === lofiBars - 1 ? LOFI_HOME : LOFI_PROG[k % LOFI_PROG.length];
+    kickL(t0, .55); kickL(t0 + 1.5 * B, .4); if (k % 2) kickL(t0 + 2.75 * B, .28);
+    snareL(t0 + B, .3); snareL(t0 + 3 * B, .3);
+    for (let e = 0; e < 8; e++) hatL(t0 + (Math.floor(e / 2) + (e % 2 ? swing : 0)) * B, e % 2 ? .045 : .07, e === 7 && k % 2 === 1);
+    const hit = (t, v, len, amp) => v.forEach((m, j) => rhodes(t + j * .012, m, len, amp * (j === v.length - 1 ? 1.15 : 1), (j - 1.5) * .25));
+    if (ch.v2) {
+      hit(t0, ch.v, 1.9 * B, .07); hit(t0 + 2 * B, ch.v2, 1.9 * B, .07);
+      bassL(t0, ch.r, 1.8 * B, .21); bassL(t0 + 2 * B, ch.r2, 1.8 * B, .21);
+    } else {
+      hit(t0, ch.v, 2.3 * B, .075); hit(t0 + 2.5 * B, ch.v, 1.3 * B, .05);
+      bassL(t0, ch.r, 1.8 * B, .22); bassL(t0 + 2.5 * B, ch.r + 7, .9 * B, .15); bassL(t0 + 3.5 * B, ch.r + 12, .45 * B, .11);
+    }
+    padL(t0, BARL, ch.v, .007);
+  }
+  // 레코드 잡음 (아주 작게): 쉬익 + 가끔 타닥
+  let lp = 0, click = 0;
+  for (let i = 0; i < N; i++) {
+    lp += (noise() - lp) * .25;
+    if (rnd() < 7 / SR) click = (rnd() * .6 + .4) * (rnd() < .5 ? -1 : 1) * .06;
+    const v = lp * .0035 + click; click *= .55;
+    music[0][i] += v; music[1][i] += v * .9;
+  }
+  // 전체를 살짝 어둡게 (두 번 돌려서 처음·끝이 이어지게)
+  const k5 = lpK(5200);
+  for (let c = 0; c < 2; c++) { let y = 0; for (let pass = 0; pass < 2; pass++) for (let i = 0; i < N; i++) { y += (music[c][i] - y) * k5; if (pass) music[c][i] = y; } }
 }
 
 // ---------- 효과음 ----------
@@ -184,11 +274,35 @@ const sparkle = (t, amp) => [84, 88, 91, 93, 96, 100].forEach((m, j) => bell(t +
 const tick = (t, amp) => bell(t, 98 + Math.round(rnd() * 2) * 2, amp, (rnd() - .5) * .8, .035);
 const chime = (t, amp) => { bell(t, 79, amp, -.25, .5); bell(t + .09, 84, amp * .9, .25, .6); };
 const clamp01 = x => x < 0 ? 0 : x > 1 ? 1 : x;
+// 방 짓기: 가구가 놓일 때마다 마림바 한 음 (도·레·미·솔·라 두 옥타브를 올라갔다 내려와요) · 큰 가구는 나무 '톡'
+const PENT2 = [0, 2, 4, 7, 9, 12, 14, 16, 19];
+function mallet(t, m, amp, pan){
+  const f = midi(m);
+  add(sfx, t, .6, pan, (tl) => {
+    const e = Math.min(1, tl / .0015);
+    return amp * e * (Math.sin(2 * Math.PI * f * tl) * Math.exp(-tl / .25) + .3 * Math.sin(2 * Math.PI * f * 3.93 * tl) * Math.exp(-tl / .03) + .08 * Math.sin(2 * Math.PI * f * 9.2 * tl) * Math.exp(-tl / .01));
+  });
+}
+function knock(t, amp){
+  let ph = 0, lp = 0;
+  add(sfx, t, .25, 0, (tl) => {
+    const f = 95 + 60 * Math.exp(-tl / .02); ph += 2 * Math.PI * f / SR;
+    lp += (noise() - lp) * lpK(1200);
+    return amp * Math.min(1, tl / .001) * (Math.exp(-tl / .07) * Math.sin(ph) + .5 * lp * Math.exp(-tl / .015));
+  });
+}
+const glow = (t, amp) => [84, 88, 91, 95].forEach((m, j) => bell(t + j * .05, m, amp * (1 - j * .1), j % 2 ? .4 : -.4, .45));   // 불 켜질 때 반짝 (Cmaj7 종소리)
 const count = {};
 cues.forEach(c => {
   const t = +c.t, soft = c.soft ? .55 : 1;
   count[c.k] = (count[c.k] || 0) + 1;
-  if (c.k === 'whoosh') whoosh(t, +c.d || .6, .16 * soft);
+  if (c.k === 'note') {
+    const n = Math.max(0, +c.n || 0), i = n % 16, tri = i <= 8 ? i : 16 - i;
+    mallet(t, 72 + PENT2[tri], c.big ? .2 : .16, n % 2 ? .3 : -.3);
+    if (c.big) knock(t, .26);
+  }
+  else if (c.k === 'chime' && LOFI) glow(t, .12 * soft);
+  else if (c.k === 'whoosh') whoosh(t, +c.d || .6, (LOFI ? .11 : .16) * soft);
   else if (c.k === 'pop') pop(t, .42);
   else if (c.k === 'thud') thud(t, .7);
   else if (c.k === 'sparkle') sparkle(t, .16);
@@ -199,7 +313,7 @@ cues.forEach(c => {
 // ---------- 섞기 · 음량 ----------
 let pm = 1e-9;
 for (let c = 0; c < 2; c++) for (let i = 0; i < N; i++) pm = Math.max(pm, Math.abs(music[c][i]));
-const gm = 1.0 / pm;   // 브금 가장 큰 소리 = 1 → 효과음을 얹고 아래 리미터로 둥글게
+const gm = (LOFI ? .8 : 1.0) / pm;   // 브금 가장 큰 소리 = 1 (로파이는 0.8 · 가구 소리가 잘 들리게) → 효과음을 얹고 아래 리미터로 둥글게
 const pcm = new Float32Array(N * 2);
 const KN = 1.15;   // 부드러운 리미터: 작은 소리는 그대로, 큰 소리(킥·쿵)는 둥글게 눌러서 가장 큰 소리 ≈ -1.2dB (휴대폰에서도 또렷하게)
 for (let i = 0; i < N; i++) for (let c = 0; c < 2; c++) pcm[2 * i + c] = Math.tanh((music[c][i] * gm + sfx[c][i]) * KN) / KN;
@@ -217,6 +331,7 @@ ff.on('close', code => {
   if (code !== 0) { console.error('ffmpeg 실패 (코드 ' + code + ')'); process.exit(1); }
   renameSync(tmp, input);
   const fx = Object.entries(count).map(([k, n]) => k + ' ' + n).join(' · ');
-  console.log('🎵 브금 입혔어요: ' + rel(input) + ' (' + dur.toFixed(2) + '초 · ' + Math.round(bpm) + ' BPM · ' + bars + '마디 C–G–Am–F · 0초부터 바로' +
-    (cues.length ? ' · 효과음 ' + fx : ' · 효과음 없음 (' + rel(cueFile) + ' 없음)') + ')');
+  const song = LOFI ? Math.round(+meta.bpm) + ' BPM 로파이 · ' + lofiBars + '마디 Fmaj7–Em7–Dm7–Cmaj9 · 첫 마디 ' + (+meta.downbeat || 0) + '초' : Math.round(bpm) + ' BPM · ' + bars + '마디 C–G–Am–F · 0초부터 바로';
+  console.log('🎵 브금 입혔어요: ' + rel(input) + ' (' + dur.toFixed(2) + '초 · ' + song +
+    (cues.length ? ' · 효과음 ' + fx : existsSync(cueFile) ? ' · 효과음 없음' : ' · 효과음 없음 (' + rel(cueFile) + ' 없음)') + ')');
 });
