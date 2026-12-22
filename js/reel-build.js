@@ -4,12 +4,14 @@
      → 방이 창문으로 쏙 → 단지 전경 + "이번 편 ○세대 입주" → 이번 편 입주 명단 → "원하는 방을 댓글로 주문하세요"
      → 주인공 창문으로 들어가 첫 장면 (마지막 프레임 = 첫 프레임 · 반복 재생이 이어져요)
    · 박자: 96 BPM (한 박 0.625초) · 방 하나 8박 = 5초 · 가구는 16분음표마다 하나 · 불은 5박째
+   · 📢 오늘의 사건 (config.reel.event · 2026-12-22~): 마지막 방 바로 앞 8박 — 그 앞 방 창문에서 단지로 물러나요 → 댓글 카드 → 사건(대왕 리스가 쿵 + 첫눈)
+     → 마지막 방 창문으로 들어가요 · 마지막 방 창밖엔 그때부터 눈이 와요 (첫 장면도 그 방이라 반복 재생이 이어져요)
    · 방 설계: data/rooms-designed.js (주민 아이디 → 벽지·바닥·가구·창밖·효과) · 순서 = config.js highlight (마지막 = 첫 장면 방)
      설계가 없는 주민은 댓글로 지어 준 원래 방(직업·취미 소품)을 그대로 지어요
    · 방은 게임 방 보기와 같은 방(js/game/myroom.js buildRoomSet)을 실내 무대(js/reel-room.js)로 · 단지는 js/world */
 import * as THREE from 'three';
 import { C, mat, boost, litColorOf, litValue, makeGrid, FH, PL, BD, makeDongShared, dongTexture, buildDong, setFloors, buildGround, placeGround,
-  makeDeco, skyTexture, addLights, makeClouds, placeClouds, basis, createRenderer, createComposer, bloomFor, pickResidents, dayMs, addRibbons, frontDong } from './world/index.js';
+  makeDeco, skyTexture, addLights, makeClouds, placeClouds, basis, createRenderer, createComposer, bloomFor, pickResidents, dayMs, addRibbons, frontDong, kit, mergeStatic } from './world/index.js';
 import { buildFacility } from './world/facility.js';
 import { createRoomStage } from './reel-room.js';
 import { ROOM_LAYOUTS } from './reel-props.js';
@@ -71,22 +73,48 @@ const nR = hl.length;
 const HERO = hl[nR - 1];
 const designOf = r => DES.get(r.key) || { order: [r.job, r.hobby].filter(Boolean), bg: 'dusk', view: 'sunset', room: null, items: [] };
 
+/* ================= 📢 오늘의 사건 (config.reel.event) =================
+   주민 댓글 하나가 단지에서 진짜로 일어나요 (좋아요 수는 우리가 못 보니 '베스트 댓글'이라고 하지 않아요)
+   { by: '아이디', text: '댓글 (/ 는 줄 바꿈)', title: '사건 자막 ([ ] 노란 글씨 · / 줄 바꿈)', small: '작은 줄 (비우면 "@아이디 님 댓글 그대로 ✨")', fx: 'wreath' }
+   fx 'wreath' = 그 주민이 사는 동 외벽에 대왕 크리스마스 리스가 쿵 + 첫눈 + 창문이 차례로 반짝 (주민이 아니면 마지막 방 동)
+   ?event=0 → 사건 없이 · ?event=demo → 예시 사건 */
+const RCF = CFG.reel || {};
+const qEv = qs.get('event');
+const EV_DEMO = { by: 'lanseon.apt', text: '단지에 대왕 리스 / 달아 주세요!', title: '[대왕 리스]가 / 진짜 걸렸어요 🎄', fx: 'wreath' };
+const EVR = qEv === '0' ? null : qEv === 'demo' ? EV_DEMO : RCF.event && typeof RCF.event === 'object' ? RCF.event : null;
+const EV_FX = ['wreath'];
+const EV = EVR && nR >= 2 && String(EVR.text || '').trim() && EV_FX.includes(EVR.fx || 'wreath') ? {
+  by: String(EVR.by || '').replace(/^@/, '').trim(), text: String(EVR.text).trim(),
+  title: String(EVR.title || '[대왕 리스]가 / 진짜 걸렸어요 🎄').trim(), small: String(EVR.small || '').trim(), fx: 'wreath' } : null;
+if (EVR && !EV) console.warn('config.reel.event: 방 짓기 릴스는 fx "wreath"만 돼요 (방이 둘 이상일 때) → 사건 없이 만들어요');
+const EV_RES = EV ? residents.find(r => r.key === norm(EV.by)) || null : null;
+
 /* ================= 타임라인 (96 BPM) =================
    0 ~ 1.25        다 지어진 주인공 방 + 첫 자막 (천천히 다가가요) → 휙
    1.25 + 5k       k번째 방 5초: 0 휙 들어오며 빈 방 + 주문서 → 0.3 벽지·바닥 → 0.625 가구가 16분음표마다 하나씩 → 3.125 불이 켜져요 + 완성 → 4.78 휙
    마지막 방 끝     방이 물러나며 빛 → 그 방 창문에서 단지 전경으로 물러나요 + "이번 편 ○세대 입주"
-   → 이번 편 입주 명단 (2.5초) → "원하는 방을 댓글로 주문하세요" → 주인공 창문으로 들어가 빛 → 첫 장면 */
+   → 이번 편 입주 명단 (2.5초) → "원하는 방을 댓글로 주문하세요" → 주인공 창문으로 들어가 빛 → 첫 장면
+   📢 사건이 있으면 마지막 방 바로 앞에 8박(5초): 0 빛 → 그 앞 방 창문에서 단지로 물러나요 → 0.25 댓글 카드 → 3박째 리스가 쿵 + 반짝 + 첫눈 + 창문 물결
+     → 자막 → 4.05 마지막 방 창문으로 들어가 빛 → 마지막 방 (전체 27.5초 · 브금 11마디) */
 const BPM = 96, BEAT = 60 / BPM;
 const T_HOOK = 2 * BEAT, ROOM = 8 * BEAT;
-const ROOM_T = k => T_HOOK + k * ROOM;
+const EVK = EV ? nR - 2 : -9;            // 사건은 이 방 다음 (마지막 방 바로 앞)
+const EV_LEN = EV ? 8 * BEAT : 0;
+const ROOM_T = k => T_HOOK + k * ROOM + (k > EVK ? EV_LEN : 0);
+const EV0 = EV ? ROOM_T(EVK) + ROOM : -1, EV1 = EV0 + EV_LEN;
+const FX0 = EV0 + 3 * BEAT;             // 리스가 쿵 (사건 3박째)
+const EV_BACK1 = EV0 + .9, EV_DIVE0 = EV1 - .95;
+const recedes = k => k === nR - 1 || k === EVK;   // 방이 빛 속으로 물러나는 방 (그다음이 단지)
+const roomAt = t => { for (let k = nR - 1; k >= 0; k--) if (t >= ROOM_T(k)) return t < ROOM_T(k) + ROOM ? k : -1; return -1; };
 const U = { in: .24, card0: .04, card1: .3, type0: .14, type1: .6, paint0: .3, paint1: .62, p0: BEAT, lights: 5 * BEAT, out: ROOM - .22 };
-const EXT0 = ROOM_T(nR);
+const EXT0 = ROOM_T(nR - 1) + ROOM;
 const ROLL_ON = newOnes.length > 0;
 const STAT_LEN = 2 * BEAT, ROLL_LEN = ROLL_ON ? 4 * BEAT : 0, CTA_LEN = 4 * BEAT;
 const ROLL0 = EXT0 + STAT_LEN, ROLL1 = ROLL0 + ROLL_LEN, CTA0 = ROLL1, DUR = CTA0 + CTA_LEN;
 const BACK1 = EXT0 + .95;               // 단지로 물러나기 끝
 const DIVE0 = DUR - 1.0, CUT_END = DUR - .14;   // 주인공 창문으로 들어가기 · 빛 속에서 방으로 바뀌는 순간
-const FLASH = [[EXT0 - .2, EXT0, EXT0 + .32], [CUT_END - .2, CUT_END, DUR]];   // 빛 (오르기 시작 · 가장 밝음 · 사라짐)
+const FLASH = [[EXT0 - .2, EXT0, EXT0 + .32], [CUT_END - .2, CUT_END, DUR],   // 빛 (오르기 시작 · 가장 밝음 · 사라짐)
+  ...(EV ? [[EV0 - .2, EV0, EV0 + .32], [EV1 - .2, EV1, EV1 + .32]] : [])];
 
 /* ================= 렌더러 · 단지 ================= */
 const W = 1080, HPX = 1920;
@@ -97,7 +125,7 @@ renderer.localClippingEnabled = true;   // 벽지·바닥이 칠해지는 장면
 const scene = new THREE.Scene();
 const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 400);
 scene.background = skyTexture(core);
-addLights(scene);
+const extL = addLights(scene), extL0 = { hemi: extL.hemi.intensity, sun: extL.sunL.intensity, fill: extL.fill.intensity };   // 📢 사건 때 밤이 내려요 (driveEvent)
 const goals = (CFG.milestones || []).filter(m => m && +m.at > 0).map(m => ({ at: +m.at, name: String(m.name || '시설'), verb: m.verb || '생겨요' })).sort((a, b) => a.at - b.at);
 const facGoals = goals.filter(g => g.at <= N).slice(-(G.PLOTS || 1)).reverse();
 const ND = G.dongCount(N), FLOORS = G.finalFloors(N), LAY = layoutFor(ND);
@@ -136,6 +164,11 @@ function updateWindows(t){
     if (i === HERO.i && HERO.key !== '예시') {   // 주인공 창문: 방이 쏙 들어갈 때 · 다시 들어갈 때 밝아요
       if (t >= EXT0 - .1 && t < BACK1 + .6) e = Math.max(e, 2.2 * Math.exp(-Math.max(0, t - EXT0) * 2.2));
       if (t >= DIVE0) e = Math.max(e, 2.2 * smr(seg(t, DIVE0, CUT_END)));
+      if (EV && t >= EV_DIVE0 && t < EV1 + .1) e = Math.max(e, 2.2 * smr(seg(t, EV_DIVE0, EV1)));   // 사건 끝: 마지막 방 창문으로 들어가요
+    }
+    if (EV) {
+      if (i === hl[EVK].i && t >= EV0 - .1 && t < EV_BACK1 + .6) e = Math.max(e, 2.2 * Math.exp(-Math.max(0, t - EV0) * 2.2));   // 사건 앞 방 창문에서 물러나요
+      if (t >= evWave[i] && t < evWave[i] + 1.6) e = Math.max(e, 1.4 * Math.exp(-(t - evWave[i]) * 4));   // 리스가 걸리면 창문이 물결처럼 반짝
     }
     const level = e < .002 ? 1 : 1 + e;
     if (D.state[k] === level) continue;
@@ -203,6 +236,15 @@ function extState(t){
   if (t < BACK1) return zoomSt(winSt(t), wideState(t), smr(seg(t, EXT0, BACK1)));
   if (t >= DIVE0) return zoomSt(wideState(t), winSt(t), easeIn(seg(t, DIVE0, CUT_END)) * .25 + .75 * smr(seg(t, DIVE0, CUT_END)));
   return wideState(t);
+}
+// 📢 사건 카메라: 앞 방 창문에서 물러나 리스 자리로 (천천히 돌며 조금씩 물러나요) → 끝에 마지막 방 창문으로 들어가요
+const evAz = t => (37 + 4 * smr(seg(t, EV0, EV1))) * deg;
+const evFromWin = EV ? winWorld(hl[EVK].i) : V(0, 4, 0);
+const evFrame = t => focusState(WREATH_C, W / 2, HPX * .5, lerp(8.0, 8.7, smr(seg(t, FX0 + .25, EV_DIVE0 + .3))), evAz(t));
+function evState(t){
+  if (t < EV_BACK1) return zoomSt(focusState(evFromWin, W / 2, HPX * .52, .7, evAz(t)), evFrame(t), smr(seg(t, EV0, EV_BACK1)));
+  if (t >= EV_DIVE0) return zoomSt(evFrame(t), focusState(heroWin, W / 2, HPX * .52, .7, evAz(t)), easeIn(seg(t, EV_DIVE0, EV1)) * .25 + .75 * smr(seg(t, EV_DIVE0, EV1)));
+  return evFrame(t);
 }
 
 /* ================= 화면 · 후처리 · 실내 무대 ================= */
@@ -322,6 +364,19 @@ function wallArtTex(kind, hex){
   return t;
 }
 
+// 📢 사건 뒤 마지막 방: 창밖(밤하늘·오로라 그림)에도 눈이 내려요 — 게임 창밖 그림(js/game/winview.js)은 그대로 두고 릴스 재료만 고쳐요
+function addSnowfall(m){
+  if (!m || !m.isShaderMaterial || !/float flakes\(/.test(m.fragmentShader)) return false;
+  const A = 'uniform float time;', B = '  float gl = smoothstep(';
+  if (!m.fragmentShader.includes(A) || !m.fragmentShader.includes(B)) return false;
+  m.uniforms.snowK = { value: 1 };
+  m.fragmentShader = m.fragmentShader.replace(A, A + ' uniform float snowK;').replace(B,
+    '  if (snowK > 0.0) { float sf = flakes(dir, 0.4, 7.0, 0.16, 1.1) + flakes(dir, 1.3, 11.0, 0.13, 0.8) * 0.8 + flakes(dir, 3.0, 16.0, 0.12, 0.6) * 0.6;\n' +
+    '    col = mix(col, vec3(1.0, 0.98, 0.95), clamp(sf, 0.0, 1.0) * snowK); }\n' + B);
+  m.needsUpdate = true;
+  return true;
+}
+
 /* ---------- 방 하나 짓기 ---------- */
 const glowBase = new WeakMap();
 function buildOne(r, k){
@@ -335,6 +390,7 @@ function buildOne(r, k){
   const L = ROOM_LAYOUTS[layout], at = (x, z) => mirror ? [z, x] : [x, z];
   // 창밖 (설계 view: night · snow · blossom · aurora · sunset)
   if (D.view && D.view !== 'sunset' && P.view) { const old = P.view.material; P.view.material = windowView(core ? core.hash('view|' + r.key) : 1, D.view); old.dispose(); }
+  if (EV && k === nR - 1 && P.view) addSnowfall(P.view.material);   // 📢 사건 뒤에 짓는 마지막 방 = 창밖에 첫눈
   if (D.bg === 'night' || D.view === 'night' || D.view === 'aurora') { P.sun.color.set(C.blue); P.shaft.material.uniforms.color.value.set(C.blue); }
   // 방 빛 색 (설계 light: hemi 위쪽 빛 · ground 바닥 반사 · sun 창으로 드는 빛) — 파란 방이 회색으로 죽지 않게
   if (D.light) {
@@ -423,6 +479,146 @@ function buildOne(r, k){
 const rooms = hl.map(buildOne);
 const heroRoom = rooms[nR - 1];
 
+/* ================= 📢 사건 무대: 대왕 크리스마스 리스 + 첫눈 (단지 장면에만 · 게임·방에는 안 남아요) =================
+   리스는 댓글 쓴 주민이 사는 동 외벽 위쪽 가운데에 걸려요 (주민이 아니면 마지막 방 동) · 색은 팔레트만 */
+const EV_D = EV ? clamp(dongOf((EV_RES || HERO).i), 0, ND - 1) : 0;
+const EV_TOP = PL + FLOORS[EV_D] * FH;    // 그 동 옥상 높이
+const WREATH_R = 1.62;
+const WREATH_C = dongPos(EV_D).add(V(0, Math.max(PL + WREATH_R + .7, EV_TOP - 2.25), BD / 2 + .34));
+const evWave = new Float32Array(N).fill(-1);   // 창문이 반짝이는 때 (리스에서 가까운 창문부터)
+if (EV) for (let i = 0; i < N; i++) evWave[i] = FX0 + .1 + .055 * winWorld(i).distanceTo(WREATH_C);
+const angFromTop = a => Math.abs(Math.atan2(Math.sin(a - Math.PI / 2), Math.cos(a - Math.PI / 2))) / Math.PI;   // 0 = 맨 위 · 1 = 맨 아래
+function makeWreath(){
+  const root = new THREE.Group(); root.position.copy(WREATH_C); root.visible = false; scene.add(root);
+  const body = new THREE.Group(); root.add(body);   // 떨어지고 튕기는 몸통 (리본·끈까지)
+  const K = kit(body), R = WREATH_R;
+  const rnd = core ? core.rng(core.hash('wreath|' + EV.by)) : Math.random;
+  K.t(C.dg, R, .3, 0, 0, -.06);                                   // 바탕 고리
+  const greens = [C.dg, C.lg, C.green, C.lg, C.dg, C.green];
+  for (let j = 0; j < 96; j++) {                                  // 잎 뭉치 (각진 공 · 크기·깊이 제각각)
+    const a = j / 96 * Math.PI * 2 + (rnd() - .5) * .07, rr = R + (rnd() - .5) * .44, s = .17 + rnd() * .13;
+    K.s(greens[j % greens.length], s, Math.cos(a) * rr, Math.sin(a) * rr, .02 + rnd() * .22, 1.2, .85, .8, rnd() * 3, rnd() * 3, a, 0);
+  }
+  for (let j = 0; j < 12; j++) {                                  // 빨간 열매 (세 알씩)
+    const a = (j + .5) / 12 * Math.PI * 2 + .15, rr = R + (rnd() - .5) * .34, x = Math.cos(a) * rr, y = Math.sin(a) * rr;
+    [[0, 0], [.075, .04], [-.03, .075]].forEach(([dx, dy]) => K.s(C.coral, .062, x + dx, y + dy, .31, 1, 1, 1, 0, 0, 0, 1));
+  }
+  for (let j = 0; j < 7; j++) { const a = (j + .3) / 7 * Math.PI * 2, rr = R + .1; K.k(C.brown, .085, .24, Math.cos(a) * rr, Math.sin(a) * rr, .27, 0, 0, a - Math.PI / 2, 6); }   // 솔방울 (바깥쪽을 봐요)
+  [C.gold, C.orange, C.blue, C.pale, C.coral, C.gold, C.peach, C.blue, C.orange, C.pale].forEach((c, j, A) => {   // 장식 공 (위에 작은 고리)
+    const a = (j + .15) / A.length * Math.PI * 2 - .45, rr = R + (j % 2 ? .19 : -.17), s = .13 + (j % 3) * .025, x = Math.cos(a) * rr, y = Math.sin(a) * rr;
+    if (angFromTop(a) < .12) return;                              // 맨 위는 리본 자리
+    K.s(c, s, x, y, .31, 1, 1, 1, 0, 0, 0, 1); K.c(C.mold, s * .32, s * .4, x, y + s * 1.02, .31, 0, 0, 0, 6);
+  });
+  // 큰 리본 (맨 위) + 옥상까지 이어진 끈 두 줄 = "리본처럼" 걸려 있어요
+  const ry = R + .04, rz = .38, rib = C.coral;
+  K.b(rib, .32, .28, .2, 0, ry, rz + .02);                        // 매듭
+  [-1, 1].forEach(sd => {
+    const lp = K.t(rib, .36, .12, sd * .4, ry + .12, rz, 0, 0, sd * .42);   // 고리
+    lp.scale.set(.36 * 1.28, .36 * .84, .36 * 1.2);
+    K.b(rib, .19, .9, .05, sd * .22, ry - .5, rz + .05, 0, 0, sd * .24);   // 꼬리
+    K.b(rib, .19, .12, .05, sd * .33, ry - .93, rz + .05, 0, 0, sd * .24 + sd * .7);   // 꼬리 끝
+  });
+  const strapH = EV_TOP + .32 - (WREATH_C.y + ry);
+  if (strapH > .1) [-1, 1].forEach(sd => K.b(rib, .14, strapH + .12, .03, sd * .11, ry + strapH / 2, .16, -.08, 0, -sd * .05));
+  mergeStatic(body);
+  // 꼬마전구 (맨 위 리본에서 양쪽으로 돌아 내려가며 켜져요)
+  const NL = 46, bulbs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }), NL);
+  const m4 = new THREE.Matrix4(), q0 = new THREE.Quaternion(), bulbAng = [], bulbCol = [];
+  const LC = [C.pale, C.gold, C.warm, C.pale, C.blue, C.warm2];
+  for (let j = 0; j < NL; j++) {
+    const a = j / NL * Math.PI * 2 + .03, rr = R + .2 * Math.sin(a * 5) + (j % 2 ? .08 : -.08);
+    bulbs.setMatrixAt(j, m4.compose(V(Math.cos(a) * rr, Math.sin(a) * rr, .36), q0, V(.062, .062, .062)));
+    bulbs.setColorAt(j, new THREE.Color(0, 0, 0));
+    bulbAng.push(angFromTop(a)); bulbCol.push(boost(new THREE.Color(LC[j % LC.length]), 2.2));
+  }
+  bulbs.frustumCulled = false; body.add(bulbs);
+  // 리스 둘레를 비추는 따뜻한 빛 (외벽이 은은하게 밝아져요) · 처음부터 장면에 두고 세기만 바꿔요 (보였다 숨었다 하면 빛 개수가 바뀌어 셰이더를 다시 만들며 재생이 멈칫해요)
+  const light = new THREE.PointLight(C.warm, 0, 0, 2); light.position.copy(WREATH_C).add(V(0, -.2, 1.5)); scene.add(light);
+  return { root, body, bulbs, bulbAng, bulbCol, light, NL };
+}
+// 첫눈: 단지 전체 + 리스 둘레(더 촘촘히) · 작은·중간·큰 눈송이 · 시간 t로 바로 계산 (어느 장면부터 봐도 같아요)
+function makeSnow(){
+  const rnd = core ? core.rng(4242) : Math.random, Y0 = -1, Y1 = 20;
+  const all = { cx: LAY.x, cz: LAY.z, ext: LAY.S / 2 + 8 }, near_ = { cx: WREATH_C.x + 3, cz: WREATH_C.z + 3, ext: 10 };
+  return [{ n: 2400, size: 6, op: .75, V: all }, { n: 1200, size: 9.5, op: .9, V: all }, { n: 380, size: 14, op: 1, V: all },
+    { n: 1600, size: 6.5, op: .8, V: near_ }, { n: 700, size: 10, op: .92, V: near_ }, { n: 200, size: 15, op: 1, V: near_ }].map(L => {
+    const pos = new Float32Array(L.n * 3), base = [], { cx, cz, ext } = L.V;
+    for (let j = 0; j < L.n; j++) base.push({ x: cx + (rnd() * 2 - 1) * ext, z: cz + (rnd() * 2 - 1) * ext, y: Y0 + rnd() * (Y1 - Y0), v: .55 + rnd() * .6, a: .1 + rnd() * .28, w: .5 + rnd() * 1.1, p: rnd() * 6.28 });
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const m = new THREE.PointsMaterial({ map: softDot(), color: new THREE.Color(C.cream).multiplyScalar(1.25), size: L.size, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, toneMapped: false });
+    const pts = new THREE.Points(geo, m); pts.frustumCulled = false; pts.visible = false; scene.add(pts);
+    return { pts, pos, base, n: L.n, op: L.op, size: L.size, near: L.V === near_, Y0, Y1 };
+  });
+}
+// 쿵 할 때 리스 둘레로 반짝이가 퍼져요
+function makeBurst(){
+  const n = 72, pos = new Float32Array(n * 3), P = [];
+  const rnd = core ? core.rng(777) : Math.random;
+  for (let j = 0; j < n; j++) { const a = rnd() * Math.PI * 2, sp = 2.4 + rnd() * 3.2; P.push({ a, r0: WREATH_R + (rnd() - .5) * .45, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp + .8, vz: .4 + rnd() * 1.4 }); }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const m = new THREE.PointsMaterial({ map: softDot(), color: boost(new THREE.Color(C.gold), 2), size: 22, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, toneMapped: false, blending: THREE.AdditiveBlending });
+  const pts = new THREE.Points(geo, m); pts.frustumCulled = false; pts.visible = false; scene.add(pts);
+  return { pts, pos, P };
+}
+const wreath = EV ? makeWreath() : null, snow = EV ? makeSnow() : null, burstFx = EV ? makeBurst() : null;
+const tmpBulb = new THREE.Color();
+function driveEvent(t, camH = 8.7){
+  if (!EV) return;
+  // 리스가 걸리는 순간 단지에 밤이 내려요 (창문·전구·눈이 또렷하게) · 끝 단지 장면까지 그대로
+  const nk = smr(seg(t, FX0 - .3, FX0 + .5));
+  extL.hemi.intensity = extL0.hemi * (1 - .58 * nk); extL.sunL.intensity = extL0.sun * (1 - .8 * nk); extL.fill.intensity = extL0.fill * (1 - .45 * nk);
+  scene.backgroundIntensity = 1 - .3 * nk;
+  // 리스: 하늘에서 툭 떨어져 쿵 → 살짝 눌렸다 펴지며 흔들흔들 → 전구가 켜져요
+  const a = t - FX0, b = wreath.body;
+  wreath.root.visible = a >= -.34;
+  if (wreath.root.visible) {
+    b.position.set(0, 0, 0); b.rotation.set(0, 0, 0); b.scale.set(1, 1, 1);
+    if (a < 0) { const x = 1 + a / .34; b.position.y = 7.5 * (1 - x * x); }
+    else if (a < 1.8) {
+      const sq = 1 - .12 * Math.exp(-a * 9) * Math.cos(a * 24);
+      b.scale.set(1 / Math.sqrt(sq), sq, 1);
+      b.position.y = -.16 * Math.exp(-a * 6) * Math.sin(a * 16);
+      b.rotation.z = .05 * Math.exp(-a * 2.6) * Math.sin(a * 7.5);
+    }
+    for (let j = 0; j < wreath.NL; j++) {
+      const on = smr(seg(a, .12 + wreath.bulbAng[j] * .45, .22 + wreath.bulbAng[j] * .45)), tw = .74 + .26 * Math.sin(t * 6.2 + j * 2.4);
+      wreath.bulbs.setColorAt(j, tmpBulb.copy(wreath.bulbCol[j]).multiplyScalar(.1 + .9 * on * tw));
+    }
+    wreath.bulbs.instanceColor.needsUpdate = true;
+  }
+  wreath.light.intensity = wreath.root.visible ? 5 * smr(seg(a, .1, .6)) : 0;
+  // 첫눈 · 멀리서 볼수록 작고 성기게 (화면 크기가 고정된 점이라 그대로 두면 단지 전경이 지지직 화면처럼 보여요)
+  const k = smr(seg(t, FX0 + .05, FX0 + 1.1)), zf = clamp(8.7 / camH, 0, 1);
+  snow.forEach(S => {
+    const op = S.op * k * (S.near ? smr(seg(zf, .5, .92)) : .5 + .5 * zf);
+    S.pts.visible = op > .002;
+    if (!S.pts.visible) return;
+    S.pts.material.opacity = op;
+    S.pts.material.size = S.size * (.55 + .45 * zf);
+    S.pts.geometry.setDrawRange(0, Math.round(S.n * Math.max(.2, zf * zf)));
+    const H = S.Y1 - S.Y0;
+    S.base.forEach((p, j) => {
+      S.pos[j * 3] = p.x + Math.sin(p.p + t * p.w) * p.a;
+      S.pos[j * 3 + 1] = S.Y0 + ((p.y - p.v * t - S.Y0) % H + H) % H;
+      S.pos[j * 3 + 2] = p.z + Math.cos(p.p * 1.3 + t * p.w * .8) * p.a;
+    });
+    S.pts.geometry.attributes.position.needsUpdate = true;
+  });
+  // 반짝이
+  const B = burstFx;
+  B.pts.visible = a >= 0 && a < 1.1;
+  if (B.pts.visible) {
+    B.pts.material.opacity = Math.pow(1 - a / 1.1, 1.6);
+    const d = 1 - Math.exp(-a * 3);
+    B.P.forEach((p, j) => {
+      B.pos[j * 3] = WREATH_C.x + Math.cos(p.a) * p.r0 + p.vx * d * .55;
+      B.pos[j * 3 + 1] = WREATH_C.y + Math.sin(p.a) * p.r0 + p.vy * d * .55 - 1.1 * a * a;
+      B.pos[j * 3 + 2] = WREATH_C.z + .3 + p.vz * d * .4;
+    });
+    B.pts.geometry.attributes.position.needsUpdate = true;
+  }
+}
+
 /* ---------- 방 움직이기 (u = 그 방 안에서 지난 시간 · done = 다 지어진 모습) ---------- */
 function animPiece(pc, u){
   const a = u - pc.t0, o = pc.obj;
@@ -482,12 +678,12 @@ const WHIP = 38;
 function poseScale(P, f){ P.pos = P.target.clone().add(P.pos.clone().sub(P.target).multiplyScalar(f)); return P; }
 function roomPose(R, u){
   const whipIn = u < U.in ? -WHIP * (1 - easeOut(seg(u, 0, U.in))) : 0;
-  const last = R.k === nR - 1;
-  const whipOut = !last && u > U.out ? WHIP * easeIn(seg(u, U.out, ROOM)) : 0;
+  const back = recedes(R.k);
+  const whipOut = !back && u > U.out ? WHIP * easeIn(seg(u, U.out, ROOM)) : 0;
   const az = (34 + 14 * smr(clamp01(u / ROOM)) + whipIn + whipOut) * deg, el = (28 - 2 * smr(clamp01(u / ROOM))) * deg;
   const P = rs.fitPose(R.set, az, el, 30, RRECT);
   poseScale(P, 1 - .07 * smr(seg(u, U.lights, ROOM)));
-  if (last) poseScale(P, 1 + .9 * easeIn(seg(u, ROOM - .3, ROOM)));   // 마지막 방: 빛 속으로 물러나요
+  if (back) poseScale(P, 1 + .9 * easeIn(seg(u, ROOM - .3, ROOM)));   // 마지막 방 · 사건 앞 방: 빛 속으로 물러나요 (그다음이 단지)
   return P;
 }
 // 첫 장면 (다 지어진 주인공 방) · 끝에서 이어지는 순간(음수 시간)까지
@@ -500,7 +696,8 @@ let rectOff = 0;
 /* ================= 글자 ================= */
 const $ = id => document.getElementById(id);
 const el = { hook: $('hook'), order: $('order'), oUser: $('oUser'), oText: $('oText'), oDone: $('oDone'), stat: $('stat'), rollHead: $('rollHead'), roll: $('roll'), rollIn: $('rollIn'),
-  cta: $('cta'), ctaS: $('ctaS'), veil: $('veil'), flash: $('flash'), hint: $('hint') };
+  cta: $('cta'), ctaS: $('ctaS'), veil: $('veil'), flash: $('flash'), hint: $('hint'),
+  evCard: $('evCard'), evUser: $('evUser'), evText: $('evText'), evCap: $('evCap'), evCapS: $('evCapS') };   // 📢 오늘의 사건
 const HOOK_TXT = String((CFG.reel && CFG.reel.buildHook) || '').trim() || '댓글 한 줄로 / [이 방]을 지었어요';
 const CTA_TXT = '원하는 방을 / [댓글]로 주문하세요', CTA_S = '다음 편에 ' + nR + '개 골라서 지어 드려요 🏠';
 const STAT_HTML = n => '🏠 이번 편 <b>' + n + '</b>세대 입주 · 총 <b>' + N.toLocaleString('ko-KR') + '</b>세대';
@@ -523,6 +720,17 @@ function setCaptions(){
   el.stat.innerHTML = '<span class="pill">' + STAT_HTML(newOnes.length) + '</span>';
   fitLine(el.stat.firstChild, 830, 50, 30);
   el.ctaS.style.top = (300 + el.cta.offsetHeight + 18) + 'px';
+  if (EV) {   // 📢 사건: 댓글 카드 (주문서 모양) · 사건 자막 두 줄 + 작은 줄
+    el.evUser.textContent = '@' + EV.by;
+    el.evText.innerHTML = lines(EV.text).map(s => '<div>' + esc(s) + '</div>').join('');
+    let fs = 66; el.evText.style.fontSize = fs + 'px';
+    while (fs > 40 && [...el.evText.children].some(n => n.scrollWidth > 762)) { fs -= 2; el.evText.style.fontSize = fs + 'px'; }
+    el.evCap.innerHTML = lines(EV.title).map(s => '<div class="ln">' + hiTxt(s) + '</div>').join('');
+    el.evCap.querySelectorAll('.ln').forEach(n => fitLine(n, 830, 88, 50));
+    el.evCapS.innerHTML = '<div class="ln">' + hiTxt(EV.small || '@' + EV.by + ' 님 댓글 그대로 ✨') + '</div>';
+    el.evCapS.querySelectorAll('.ln').forEach(n => fitLine(n, 830, 46, 30));
+    el.evCapS.style.top = (300 + el.evCap.offsetHeight + 16) + 'px';
+  }
 }
 // 주문서: 한 방마다 (아이디 · 주문 내용 · 완성 배지)
 const orderFs = [];
@@ -593,7 +801,7 @@ function textAt(t){
   const ha = t < T_HOOK ? 1 - seg(t, T_HOOK - .25, T_HOOK - .05) : smr(seg(t, CUT_END, DUR));   // 끝에서 빛이 걷히며 다시 나와요 (반복 재생이 이어지게)
   show(el.hook, ha, 'translateY(' + (-8 * seg(t, 0, T_HOOK)).toFixed(1) + 'px)');
   // 주문서
-  const k = t >= T_HOOK && t < EXT0 ? Math.min(nR - 1, Math.floor((t - T_HOOK) / ROOM)) : -1;
+  const k = roomAt(t);
   if (k >= 0) orderAt(rooms[k], t - ROOM_T(k)); else hideEl(el.order);
   // 단지 · 명단 · 주문 안내
   const sa = seg(t, EXT0 + .35, EXT0 + .6) * (1 - seg(t, ROLL1 - .2, ROLL1));
@@ -612,18 +820,29 @@ function textAt(t){
   show(el.cta, ca, 'translateY(' + (12 * (1 - easeOut(seg(t, CTA0, CTA0 + .3)))).toFixed(1) + 'px)');
   const cs = seg(t, CTA0 + .35, CTA0 + .6) * (1 - seg(t, CUT_END - .25, CUT_END - .05));
   show(el.ctaS, cs);
+  // 📢 오늘의 사건: 댓글 카드 (쏙 → 리스가 떨어지는 순간 뽁) → 쿵 하면 자막 "[대왕 리스]가 진짜 걸렸어요" → 창문으로 들어가기 전에 사라져요
+  if (EV) {
+    const c0 = EV0 + .25, ca = easeOut(seg(t, c0, c0 + .25)) * (1 - seg(t, FX0 - .16, FX0 + .02));
+    const sc = t < FX0 - .16 ? 1 : 1 + .1 * easeOut(seg(t, FX0 - .16, FX0 + .02));
+    show(el.evCard, ca, 'translateX(' + (-60 * (1 - easeOut(seg(t, c0, c0 + .3)))).toFixed(1) + 'px) scale(' + sc.toFixed(3) + ')');
+    const out = 1 - seg(t, EV_DIVE0 - .1, EV_DIVE0 + .15);
+    show(el.evCap, seg(t, FX0 + .12, FX0 + .34) * out, 'translateY(' + (14 * (1 - easeOut(seg(t, FX0 + .12, FX0 + .42)))).toFixed(1) + 'px)');
+    show(el.evCapS, seg(t, FX0 + .4, FX0 + .62) * out);
+  }
   el.flash.style.opacity = flashAt(t).toFixed(3);
 }
 
 /* ================= 한 장면 그리기 ================= */
 let curT = 0, fxKey = '';
-const WHIPS = [[T_HOOK - .22, T_HOOK + U.in], ...rooms.slice(0, -1).map(R => [ROOM_T(R.k) + U.out, ROOM_T(R.k + 1) + U.in])];
+const WHIPS = [[T_HOOK - .22, T_HOOK + U.in], ...rooms.filter(R => !recedes(R.k)).map(R => [ROOM_T(R.k) + U.out, ROOM_T(R.k + 1) + U.in]),
+  ...(EV ? [[EV1 - .24, EV1 + U.in]] : [])];   // 사건 뒤 마지막 방은 빛 속에서 휙 들어와요
 function camFx(t){
   // 휙 넘어갈 때만 살짝 흐리게 (글자는 캔버스 밖이라 또렷해요) · 불이 켜지는 순간 화면이 살짝 '톡'
   let blur = 0;
   WHIPS.forEach(([a, b]) => { if (t > a && t < b) { const m = (a + b) / 2, w = (b - a) / 2; blur = Math.max(blur, 5 * Math.max(0, 1 - Math.abs(t - m) / w)); } });
   let bump = 0;
   rooms.forEach(R => { const a = t - (ROOM_T(R.k) + U.lights); if (a >= 0 && a < .4) bump = Math.max(bump, Math.sin(Math.PI * Math.min(1, a / .1)) * (a < .1 ? 1 : Math.exp(-(a - .1) * 12))); });
+  if (EV) { const a = t - FX0; if (a >= 0 && a < .5) bump = Math.max(bump, 1.6 * Math.sin(Math.PI * Math.min(1, a / .1)) * (a < .1 ? 1 : Math.exp(-(a - .1) * 10))); }   // 리스가 쿵 = 화면도 쿵 (3.5%)
   const sc = 1 + .022 * bump;
   const key = blur.toFixed(2) + '|' + sc.toFixed(4);
   if (key === fxKey) return;
@@ -641,18 +860,20 @@ function roomFrame(R, u, t, pose){
 function renderAt(tIn){
   const t = clamp(+tIn || 0, 0, DUR);
   curT = t;
+  const k = roomAt(t);
   if (t < T_HOOK || t >= CUT_END) {                       // 첫 장면 · 끝에서 이어지는 순간 = 다 지어진 주인공 방
     const th = t < T_HOOK ? t : t - DUR;
     roomFrame(heroRoom, ROOM + 1, t < T_HOOK ? t : t - DUR, hookPose(th));
-  } else if (t < EXT0) {                                   // 방 짓기
-    const k = Math.min(nR - 1, Math.floor((t - T_HOOK) / ROOM)), R = rooms[k], u = t - ROOM_T(k);
+  } else if (k >= 0) {                                     // 방 짓기
+    const R = rooms[k], u = t - ROOM_T(k);
     roomFrame(R, u, t, roomPose(R, u));
-  } else {                                                 // 단지
+  } else {                                                 // 단지 (📢 사건 · 마지막)
     rooms.forEach(o => { o.set.group.visible = false; });
     updateWindows(t);
-    const st = extState(t);
+    const st = EV && t < EV1 ? evState(t) : extState(t);
     applyCam(st);
     placeClouds(clouds, LAY, t, Math.PI / 2 - st.az);
+    driveEvent(t, st.H);
     rs.use(false, bloom);
     bloom.strength = bloomFor(N, winTotal, Math.pow(clamp(st.H / wideState(t).H, .12, 1), .7));
   }
@@ -699,11 +920,16 @@ const sections = [
   ...rooms.map(R => ({ from: r2(ROOM_T(R.k)), to: r2(ROOM_T(R.k) + ROOM),
     what: '방 짓기 ' + (R.k + 1) + '/' + nR + ': 주문서 "' + R.order.join(' / ') + '" · 빈 방 → 벽지·바닥 → 가구 ' + R.pieces.length + '개가 박자마다 → ' + r2(ROOM_T(R.k) + U.lights) + '초 불이 켜지며 "완성 ✨ ' + unitName(R.r.i) + '"',
     unit: unitName(R.r.i), job: R.r.job || '', hobby: R.r.hobby || '' })),
-  { from: r2(EXT0), to: r2(ROLL0), what: '방이 빛 속으로 물러나 ' + unitName(HERO.i) + ' 창문 → 단지 전경 · 칩 "이번 편 ' + newOnes.length + '세대 입주 · 총 ' + N + '세대"' },
+  ...(EV ? [{ from: r2(EV0), to: r2(EV1), event: true,
+    what: '📢 오늘의 사건: 방이 빛 속으로 물러나 ' + unitName(hl[EVK].i) + ' 창문 → 단지 · ' + r2(EV0 + .25) + '초 댓글 카드 "📢 오늘의 사건 @' + EV.by + ' · ' + EV.text.replace(/\s*\/\s*/g, ' ') + '"'
+      + ' → ' + r2(FX0) + '초 ' + (EV_D + 1) + '동 외벽에 대왕 크리스마스 리스가 쿵 (반짝이 · 꼬마전구) + 첫눈 + 창문이 물결처럼 반짝 · 자막 "' + EV.title.replace(/[\[\]]/g, '').replace(/\s*\/\s*/g, ' ') + '"'
+      + ' → ' + r2(EV_DIVE0) + '초 ' + unitName(HERO.i) + ' 창문으로 들어가요 (그 방 창밖에도 눈)' }] : []),
+  { from: r2(EXT0), to: r2(ROLL0), what: '방이 빛 속으로 물러나 ' + unitName(HERO.i) + ' 창문 → 단지 전경' + (EV ? ' (눈 · 리스 그대로)' : '') + ' · 칩 "이번 편 ' + newOnes.length + '세대 입주 · 총 ' + N + '세대"' },
   ...(ROLL_ON ? [{ from: r2(ROLL0), to: r2(ROLL1), what: '이번 편 입주 명단 ' + rollList.length + '명 (' + ROLL_COLS + '열) · "' + ROLL_HEAD + '" · 새 집 창문이 탁탁탁' }] : []),
   { from: r2(CTA0), to: r2(DUR), what: '"' + CTA_TXT.replace(/[\[\]]/g, '').replace(/\s*\/\s*/g, ' ') + '" + 작게 "' + CTA_S + '" → 주인공 창문으로 들어가 빛 → 첫 장면 (마지막 프레임 = 첫 프레임)' }
-];
-// k: whoosh(d초 휙) · note(가구가 놓일 때 · n = 음 높이 차례 · big = 큰 가구) · chime(불이 켜짐) · tick(창문 탁) · pop(완성 배지)
+].sort((a, b) => a.from - b.from);
+// k: whoosh(d초 휙) · note(가구가 놓일 때 · n = 음 높이 차례 · big = 큰 가구) · chime(불이 켜짐) · tick(창문 탁) · pop(카드 · soft면 작게)
+//    · thud(쿵) · sparkle(반짝이) · jingle(d초 동안 썰매 방울 · 📢 사건 첫눈)
 const cues = [
   { t: r2(T_HOOK - .22), k: 'whoosh', d: .46 },
   ...rooms.flatMap(R => {
@@ -712,9 +938,17 @@ const cues = [
       { t: r2(s0 + U.paint0), k: 'whoosh', d: .32, soft: 1 },
       ...R.pieces.map((pc, j) => ({ t: r2(s0 + pc.t0 + (pc.kind === 'drop' ? .24 : pc.kind === 'hang' ? .1 : .04)), k: 'note', n: j, big: pc.kind === 'drop' ? 1 : 0 })),
       { t: r2(s0 + U.lights), k: 'chime' },
-      ...(R.k < nR - 1 ? [{ t: r2(s0 + U.out), k: 'whoosh', d: .46 }] : [{ t: r2(s0 + ROOM - .3), k: 'whoosh', d: .6, soft: 1 }])
+      ...(!recedes(R.k) ? [{ t: r2(s0 + U.out), k: 'whoosh', d: .46 }] : [{ t: r2(s0 + ROOM - .3), k: 'whoosh', d: .6, soft: 1 }])
     ];
   }),
+  ...(EV ? [
+    { t: r2(EV0 + .27), k: 'pop', soft: 1 },                 // 댓글 카드 쏙
+    { t: r2(FX0 - .34), k: 'whoosh', d: .34 },               // 리스가 떨어져요
+    { t: r2(FX0), k: 'thud' },                               // 쿵
+    { t: r2(FX0 + .02), k: 'sparkle' },                      // 반짝이 + 꼬마전구
+    { t: r2(FX0 + .14), k: 'jingle', d: r2(EV_DIVE0 - FX0 + .2) },   // 첫눈 동안 썰매 방울
+    { t: r2(EV_DIVE0), k: 'whoosh', d: r2(EV1 - EV_DIVE0) }   // 마지막 방 창문으로 쏙
+  ] : []),
   ...[...new Set(TICKS.map(r2))].slice(0, 8).map(x => ({ t: x, k: 'tick' })),
   { t: r2(CTA0 + .05), k: 'chime', soft: 1 },
   { t: r2(DIVE0), k: 'whoosh', d: r2(CUT_END - DIVE0) }
@@ -722,7 +956,9 @@ const cues = [
 
 window.REEL = { page: 'build', duration: r2(DUR), bpm: BPM, music: 'lofi', downbeat: T_HOOK, demo: DEMO_ON ? DEMO : 0, cues, open: false, residents: N, newToday: newOnes.length,
   highlights: hl.map(r => r.id), first: '', day: dayNo, nextGoal: null, next: '', gamtu: null, emptyUnit: '', sections,
+  event: EV ? Object.assign({}, EV, { dong: (EV_D + 1) + '동', resident: !!EV_RES }) : null,
   timeline: { hook: [0, r2(T_HOOK)], slots: rooms.map(R => ({ id: R.r.id, unit: unitName(R.r.i), seq: (R.k + 1) + '/' + nR, from: r2(ROOM_T(R.k)), lights: r2(ROOM_T(R.k) + U.lights), pieces: R.pieces.length })),
+    event: EV ? { card: [r2(EV0 + .25), r2(FX0)], fx: [r2(FX0), r2(EV1)], dive: r2(EV_DIVE0) } : null,
     ext: [r2(EXT0), r2(ROLL0)], roll: ROLL_ON ? [r2(ROLL0), r2(ROLL1)] : null, cta: [r2(CTA0), r2(DUR)] },
   info: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, t: curT, playing }) };
 

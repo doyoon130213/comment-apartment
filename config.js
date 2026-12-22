@@ -70,10 +70,15 @@ window.APT_CONFIG = {
   //   next = 끝부분 '다음 편 예고' 한 줄 (명단 뒤 약 1.5초 · [ ]는 노란 글씨, / 뒤는 작은 둘째 줄) · 비우면 감투 발표일(gamtuDate) 전 편에 저절로 감투 예고 · 'off' = 예고 없음
   //     예) next: '다음 편: [단지 축제] 오픈 🎉 / 1,000세대가 되는 날'
   //   next 를 비우면 끝부분 예고는 "다음 편 사건은 [댓글]로 정해요 💬 / 좋아요 1등 댓글이 진짜로 일어나요" (감투 예고 편만 감투 예고)
-  //   event = 📢 오늘의 사건: 지난 편 베스트 댓글(좋아요 1등)이 이번 편에 진짜로 일어나요 (마지막 방 앞 4초 · 이 편은 게임 맛보기 대신) · 없으면 null
-  //     예) event: { by: '아이디', text: '옥상에서 단지 불꽃놀이 해요! / 다 같이 보게', title: '[단지 불꽃놀이] 🎆', emoji: '🎆', fx: 'burst' }
-  //     fx: 'burst' 불꽃처럼 터져요 · 'rain' 하늘에서 쏟아져요 (emoji가 비처럼) · 'giant' emoji가 단지에 거대하게 쿵
-  reel: { floors: 20, perFloor: 5, useCustomRooms: false, opener: 'dive', hook2: '댓글 한 줄 썼더니 / [이런 방]이 생겼어요', gamePromo: false, promoOnline: '', next: '', event: null },
+  //   event = 📢 오늘의 사건: 주민 댓글 하나가 이번 편에 진짜로 일어나요 · 없으면 null
+  //     🏗️ 방 짓기 릴스(build.html · 기본): fx 'wreath' = 마지막 방 앞 5초 — 댓글 카드 → 그 주민이 사는 동 외벽에 대왕 크리스마스 리스가 쿵 + 첫눈
+  //        (마지막 방 창밖에도 눈 · 끝 단지 장면까지 리스·눈 그대로) · 카드 칩은 "📢 오늘의 사건" (좋아요 수를 못 보니 '베스트 댓글'이라 하지 않아요)
+  //        title = 쿵 한 뒤 자막 ([ ] 노란 글씨 · / 줄 바꿈) · small = 그 아래 작은 줄 (비우면 "@아이디 님 댓글 그대로 ✨")
+  //     예전 reel.html: fx 'burst' 불꽃처럼 터져요 · 'rain' 하늘에서 쏟아져요 (emoji가 비처럼) · 'giant' emoji가 단지에 거대하게 쿵 ('wreath'는 예전 형식에 안 나와요)
+  //       예) event: { by: '아이디', text: '옥상에서 단지 불꽃놀이 해요! / 다 같이 보게', title: '[단지 불꽃놀이] 🎆', emoji: '🎆', fx: 'burst' }
+  //   2026-12-22 편: 5동 1101호 helly._0217 님의 12월 6일 댓글 (크리스마스 사흘 전이라 리스 + 첫눈)
+  reel: { floors: 20, perFloor: 5, useCustomRooms: false, opener: 'dive', hook2: '댓글 한 줄 썼더니 / [이런 방]이 생겼어요', gamePromo: false, promoOnline: '', next: '',
+    event: { by: 'helly._0217', text: '밖에 리본처럼 / 대왕 크리스마스 리스 / 달아주세요! ❤️', title: '[대왕 리스]가 / 진짜 걸렸어요 🎄', emoji: '🎄', fx: 'wreath' } },
 
   // 동네 수다(채팅) · 내 방 인증 · 내 방 꾸미기 · 👤 간단 계정 · 🟢 온라인 표시 — Supabase 무료 프로젝트 (README의 'Supabase 만들기' 참고)
   //   url = Project URL (https://○○○.supabase.co), anonKey = anon public 키. 둘 다 비어 있으면 이 기능들은 숨고 게임은 지금처럼 돌아요

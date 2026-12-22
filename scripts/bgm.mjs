@@ -11,8 +11,9 @@
        .json 이 없으면 브금만 입혀요
      · 가장 큰 소리 약 -1.5dB
    방 짓기 릴스(.json music 'lofi' · npm run render -- --page build):
-     · .json 의 bpm(96)·downbeat(첫 마디 초) 그대로 · 로파이 화음 9마디 (Fmaj7–Em7–Dm7–Cmaj9 …) · 붐뱁 드럼 · 레코드 잡음 아주 작게
+     · .json 의 bpm(96)·downbeat(첫 마디 초) 그대로 · 로파이 화음을 영상 길이만큼 (2.5초 = 1마디 · 사건 없는 편 9마디 · 📢 사건 편 11마디) · 붐뱁 드럼 · 레코드 잡음 아주 작게
      · note(가구가 놓일 때) = 마림바 한 음씩 (도레미솔라 · 큰 가구는 나무 '톡') · chime(불 켜짐) = 반짝 종소리 · whoosh = 부드러운 휙
+     · 📢 사건(리스): pop soft(댓글 카드) · thud(쿵) · sparkle(반짝이) · jingle(첫눈 동안 썰매 방울 찰랑찰랑 · 16분음표)
    필요한 것: ffmpeg · ffprobe */
 import { spawn, spawnSync } from 'node:child_process';
 import { readdirSync, statSync, renameSync, readFileSync, existsSync } from 'node:fs';
@@ -154,7 +155,8 @@ if (!LOFI) for (let bi = 0; bi < bars; bi++) {
 // ---------- 곡 (로파이 · 방 짓기 릴스) ----------
 // 96 BPM 같은 느린 박 · 첫 마디는 downbeat 초부터 (훅 2박이 마지막 마디의 뒤 절반 → 반복 재생 때 그대로 이어져요)
 // 부드러운 전자 피아노 화음 + 따뜻한 베이스 + 붐뱁 드럼(스윙 하이햇) + 아주 작은 레코드 잡음 · 전체를 살짝 어둡게(저역 통과)
-// 화음 9마디: Fmaj7 Em7 Dm7 Cmaj9 | Fmaj7 Em7 Am7 Dm7→G13 | Cmaj9 (방 하나 = 2마디 · 전경 = Am7 · 명단 = Dm7→G13 · 주문 안내·훅 = Cmaj9)
+// 화음: Fmaj7 Em7 Dm7 Cmaj9 를 되풀이하다가 끝 세 마디는 늘 Am7 | Dm7→G13 | Cmaj9 (전경 = Am7 · 명단 = Dm7→G13 · 주문 안내·훅 = Cmaj9)
+//   9마디 = Fmaj7 Em7 Dm7 Cmaj9 Fmaj7 Em7 | Am7 Dm7→G13 Cmaj9 · 11마디(📢 사건 편) = Fmaj7 Em7 Dm7 Cmaj9 Fmaj7 Em7 Dm7 Cmaj9 | Am7 Dm7→G13 Cmaj9
 const LOFI_PROG = [
   { r: 41, v: [53, 57, 60, 64] }, { r: 40, v: [52, 55, 59, 62] }, { r: 38, v: [53, 57, 60, 62] }, { r: 36, v: [52, 55, 59, 62] },
   { r: 41, v: [53, 57, 60, 64] }, { r: 40, v: [52, 55, 59, 62] }, { r: 45, v: [55, 57, 60, 64] }, { r: 38, v: [53, 57, 60, 62], r2: 43, v2: [53, 55, 59, 64] }
@@ -210,7 +212,7 @@ if (LOFI) {
   const B = 60 / +meta.bpm, BARL = 4 * B, off = +meta.downbeat || 0, swing = .58;
   lofiBars = Math.max(1, Math.round(dur / BARL));
   for (let k = 0; k < lofiBars; k++) {
-    const t0 = off + k * BARL, ch = k === lofiBars - 1 ? LOFI_HOME : LOFI_PROG[k % LOFI_PROG.length];
+    const t0 = off + k * BARL, ch = k === lofiBars - 1 ? LOFI_HOME : k === lofiBars - 2 ? LOFI_PROG[7] : k === lofiBars - 3 ? LOFI_PROG[6] : LOFI_PROG[k % 4];
     kickL(t0, .55); kickL(t0 + 1.5 * B, .4); if (k % 2) kickL(t0 + 2.75 * B, .28);
     snareL(t0 + B, .3); snareL(t0 + 3 * B, .3);
     for (let e = 0; e < 8; e++) hatL(t0 + (Math.floor(e / 2) + (e % 2 ? swing : 0)) * B, e % 2 ? .045 : .07, e === 7 && k % 2 === 1);
@@ -292,6 +294,25 @@ function knock(t, amp){
   });
 }
 const glow = (t, amp) => [84, 88, 91, 95].forEach((m, j) => bell(t + j * .05, m, amp * (1 - j * .1), j % 2 ? .4 : -.4, .45));   // 불 켜질 때 반짝 (Cmaj7 종소리)
+// 썰매 방울 (📢 사건 첫눈): 작은 방울 다섯이 조금씩 어긋나며 찰랑 (높은 금속 배음 + 아주 짧은 쉭) · 16분음표 박자에 맞춰 d초 동안 점점 작게
+//   (처음 만든 0.075는 브금에 묻혀 안 들렸어요 → 따로 재 보니 RMS -47dB · 지금은 약 -33dB = 하이햇보다 또렷하게)
+function jbell(t, amp, pan){
+  const fr = [0, 1, 2, 3, 4].map(() => 3200 + rnd() * 4600), p0 = fr.map(() => rnd() * 6.28), dl = fr.map(() => rnd() * .012);
+  let lp = 0, prev = 0, hp = 0;
+  add(sfx, t, .26, pan, (tl) => {
+    let v = 0;
+    for (let j = 0; j < 5; j++) { const u = tl - dl[j]; if (u > 0) v += Math.sin(2 * Math.PI * fr[j] * u + p0[j]) * Math.min(1, u / .0006) * Math.exp(-u / (.045 + j * .012)); }
+    const x = noise(); lp += (x - lp) * lpK(10000); const h = .8 * (hp + lp - prev); prev = lp; hp = h;
+    return amp * (.3 * v + .7 * Math.min(1, tl / .0008) * h * Math.exp(-tl / .02));
+  });
+}
+function jingle(t, d, amp){
+  const S = (LOFI ? 60 / +meta.bpm : .5) / 4, o = LOFI ? +meta.downbeat || 0 : 0, ACC = [1, .42, .68, .42];
+  for (let i = Math.ceil((t - o) / S - 1e-6); o + i * S < t + d; i++) {
+    const tt = o + i * S, x = clamp01((tt - t) / d);
+    jbell(tt, amp * ACC[(i % 4 + 4) % 4] * Math.pow(1 - x, 1.2), i % 2 ? .3 : -.3);
+  }
+}
 const count = {};
 cues.forEach(c => {
   const t = +c.t, soft = c.soft ? .55 : 1;
@@ -303,7 +324,8 @@ cues.forEach(c => {
   }
   else if (c.k === 'chime' && LOFI) glow(t, .12 * soft);
   else if (c.k === 'whoosh') whoosh(t, +c.d || .6, (LOFI ? .11 : .16) * soft);
-  else if (c.k === 'pop') pop(t, .42);
+  else if (c.k === 'pop') pop(t, .42 * soft);
+  else if (c.k === 'jingle') jingle(t, +c.d || 2, .3);
   else if (c.k === 'thud') thud(t, .7);
   else if (c.k === 'sparkle') sparkle(t, .16);
   else if (c.k === 'tick') tick(t, .07);

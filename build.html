@@ -8,6 +8,7 @@
 <!--
   🏗️ 방 짓기 릴스 (2026-12-21~ · 사용자 "영상이 재미없다 / 유치하다" → 예쁜 방을 짓는 과정을 보여 주는 편)
   · 0초 다 지어진 주인공 방 + "이 방, 댓글 한 줄로 지었어요" → 방 셋을 빈 방부터 하나씩 지어요 (가구가 박자마다 하나씩 · 마지막에 불이 켜져요)
+  · 📢 사건이 있으면(config.reel.event) 마지막 방 앞 5초: 단지로 물러나 주민 댓글 카드 → 대왕 크리스마스 리스가 쿵 + 첫눈 → 마지막 방 창문으로
     → 밤 단지 전경 + "이번 편 ○세대 입주" → 이번 편 입주 명단 → "원하는 방을 댓글로 주문하세요" → 첫 장면으로 (반복 재생이 이어져요)
   · 방 설계는 data/rooms-designed.js (주민 아이디 → 벽지·바닥·가구·창밖·특수효과) · 하이라이트 순서는 config.js highlight
   · 주소 끝 ?t=8 → 8초 장면 · window.renderAt(초) · mp4: node scripts/render.mjs --page build
@@ -31,12 +32,16 @@ em{font-style:normal;color:#ffc061}
 .small{font-weight:800}
 /* 주문서 (방을 짓는 동안 위에) */
 #order{top:300px}
-#order .card{display:inline-block;max-width:830px;box-sizing:border-box;padding:24px 34px 28px;border-radius:38px;background:rgba(20,26,64,.78);border:3px solid rgba(255,192,97,.6);box-shadow:0 16px 40px rgba(20,26,64,.45)}
-#oHead{display:flex;align-items:center;gap:14px;white-space:nowrap;font-size:40px;font-weight:800;color:#ffe3a6;line-height:1.2}
-#oHead .k{padding:4px 18px;border-radius:999px;background:#ffc061;color:#141a40;font-weight:900;font-size:34px}
-#oHead .u{color:#ffc061;font-weight:900}
-#oText{margin-top:12px;font-weight:900;letter-spacing:-.025em;line-height:1.2}
-#oText div{white-space:nowrap}
+#order .card,#evCard .card{display:inline-block;max-width:830px;box-sizing:border-box;padding:24px 34px 28px;border-radius:38px;background:rgba(20,26,64,.78);border:3px solid rgba(255,192,97,.6);box-shadow:0 16px 40px rgba(20,26,64,.45)}
+#oHead,#eHead{display:flex;align-items:center;gap:14px;white-space:nowrap;font-size:40px;font-weight:800;color:#ffe3a6;line-height:1.2}
+#oHead .k,#eHead .k{padding:4px 18px;border-radius:999px;background:#ffc061;color:#141a40;font-weight:900;font-size:34px}
+#oHead .u,#eHead .u{color:#ffc061;font-weight:900}
+#oText,#evText{margin-top:12px;font-weight:900;letter-spacing:-.025em;line-height:1.2}
+#oText div,#evText div{white-space:nowrap}
+/* 📢 오늘의 사건: 댓글 카드 (주문서와 같은 모양 · 칩만 주황) */
+#evCard{top:300px;transform-origin:30% 40%}
+#evCard .card{border-color:rgba(255,122,69,.75)}
+#eHead .k{background:#ff7a45;color:#fff}
 #oDone{display:inline-block;margin-top:16px;padding:8px 24px;border-radius:999px;background:#ff7a45;color:#fff;font-size:40px;font-weight:900;white-space:nowrap;line-height:1.2}
 #stat{top:300px}
 .pill{display:inline-block;padding:20px 38px;border-radius:999px;background:rgba(20,26,64,.72);border:4px solid #ffc061;font-size:50px;font-weight:700;letter-spacing:-.02em;box-shadow:0 10px 30px rgba(20,26,64,.45);white-space:nowrap}
@@ -67,6 +72,9 @@ em{font-style:normal;color:#ffc061}
   <div id="flash"></div>
   <div class="ov cap" id="hook"></div>
   <div class="ov" id="order"><div class="card"><div id="oHead"><span class="k">💬 댓글 주문</span><span class="u" id="oUser"></span></div><div id="oText"></div><div id="oDone"></div></div></div>
+  <div class="ov" id="evCard"><div class="card"><div id="eHead"><span class="k">📢 오늘의 사건</span><span class="u" id="evUser"></span></div><div id="evText"></div></div></div>
+  <div class="ov cap" id="evCap"></div>
+  <div class="ov cap small" id="evCapS"></div>
   <div class="ov" id="stat"></div>
   <div class="ov cap" id="rollHead"></div>
   <div id="roll"><div id="rollIn"></div></div>

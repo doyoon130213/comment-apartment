@@ -105,7 +105,7 @@ const EV_DEMO = {
 const qE = qs.get('event');
 const EVR = qE === '0' ? null : qE === 'demo' ? EV_DEMO.burst : EV_DEMO[qE] ? EV_DEMO[qE]
   : RC.event && typeof RC.event === 'object' ? RC.event : null;
-const EVENT = !OPEN && !!EVR && !!String(EVR.title || '').trim();
+const EVENT = !OPEN && !!EVR && !!String(EVR.title || '').trim() && (!EVR.fx || ['burst', 'rain', 'giant'].includes(EVR.fx));   // 방 짓기 릴스 전용 fx('wreath')는 여기엔 안 나와요
 const EV = EVENT ? { by: String(EVR.by || '').replace(/^@/, '').trim(), text: String(EVR.text || '').trim(), title: String(EVR.title).trim(),
   emoji: String(EVR.emoji || '🎉').trim() || '🎉', fx: ['burst', 'rain', 'giant'].includes(EVR.fx) ? EVR.fx : 'burst' } : null;
 // 2/3과 3/3 사이 '게임 맛보기' (4초) — 감투 발표 편·사건 편에는 그 자리에 감투 발표·사건이 나와요 (너무 길어지지 않게)
